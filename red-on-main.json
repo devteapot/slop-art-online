@@ -1,1 +1,14 @@
-{}
+{
+  "nightly:death-names": {
+    "case": "nightly:death-names",
+    "first_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
+    "first_seen": "2026-11-29T06:51:23+01:00",
+    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1129-death-names",
+    "last_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
+    "last_seen": "2026-11-29T06:51:23+01:00",
+    "owner": "unassigned",
+    "reason": "nightly 2026-11-29: the victim yielded before the killing blow",
+    "skill": "verify-core",
+    "times": 0
+  }
+}
