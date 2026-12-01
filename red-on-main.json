@@ -1,14 +1,1 @@
-{
-  "nightly:look_bands": {
-    "case": "nightly:look_bands",
-    "first_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
-    "first_seen": "2026-11-30T06:50:25+01:00",
-    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1130-look-bands",
-    "last_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
-    "last_seen": "2026-11-30T06:50:25+01:00",
-    "owner": "unassigned",
-    "reason": "nightly 2026-11-30: PASS housekeeping reads looks through the due index; PASS look rows are iterated only in retime_all and relook; PASS his death deleted his look row",
-    "skill": "verify-core",
-    "times": 0
-  }
-}
+{}
