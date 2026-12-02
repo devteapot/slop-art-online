@@ -156,12 +156,16 @@ class Scene:
 def tick(s):
     a, b = s.people(2)
     s.call("place_near", b, a)
+    # Use authority timestamps and a longer window to average brief scheduling stalls.
+    cadence_window = 20
     c0 = s.rows("SELECT * FROM clock", "clock-before")[0]
-    time.sleep(5)
+    time.sleep(cadence_window)
     c1 = s.rows("SELECT * FROM clock", "clock-after")[0]
     seconds = (c1["last_ms"] - c0["last_ms"]) / 1000
-    hz = (c1["tick"] - c0["tick"]) / seconds
-    s.expect("nominal 60 Hz ticks advance", 52 <= hz <= 65, {"hz": hz, "seconds": seconds})
+    ticks = c1["tick"] - c0["tick"]
+    hz = ticks / seconds if seconds > 0 else 0.0
+    s.expect("nominal 60 Hz ticks advance", seconds >= cadence_window - 2 and 50 <= hz <= 65,
+             {"hz": hz, "seconds": seconds, "ticks": ticks})
     stats0 = s.rows("SELECT * FROM stats", "stats-before")[0]
     time.sleep(2)
     stats1 = s.rows("SELECT * FROM stats", "stats-after")[0]
@@ -3286,8 +3290,11 @@ def remains(s):
     rot = s.rows(f"SELECT * FROM rot WHERE structure = {r_a['id']}", "admin-death-rot")
     s.expect("its remains are due after the remains_h law, in real time for the day", len(rot) == 1 and rot[0]["due_ms"] - r_a["built_ms"] == REMAINS_H * s.rows("SELECT day_ms FROM world")[0]["day_ms"] // 24, rot)
 
-    # A wolf's kill: the carcass goes into the remains, not into the killer's pack.
-    b, killer, other, walker = deer[1], wolves[0], wolves[1], wolves[2]
+    # A wolf's kill: the carcass goes into the remains, not into the killer's pack. Pick a deer
+    # far from the first carcass so both wolves take from this kill under `nearest remains`.
+    deer_at = {d["id"]: (d["x"], d["y"]) for d in s.rows("SELECT id, x, y FROM body") if d["id"] in deer[1:]}
+    b = max(deer[1:], key=lambda d: math.dist(deer_at[d], (r_a["x"], r_a["y"])))
+    killer, other, walker = wolves[0], wolves[1], wolves[2]
     s.call("place_near", killer, b)
     before = s.inventory(killer, "killer-before")
     s.graph(killer, {"first": [{"do": "attack", "target": {"id": b}}, {"wait": 1}]})
@@ -4759,6 +4766,100 @@ def doing_seen(s):
         off_the_line(s, line, cast, dy=56)
 
 
+def perceived_threat(s):
+    """`threatened` under the `perceived_threat_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md): read from what the character perceives (a hostile move
+    winding up at it, or a menace, by someone in its scene), never from the private
+    `activity.victim` of someone unseen. On an open line W faces east, A 2 m ahead, B 2 m behind,
+    with sight on a field (`fov_on`, near ring 0.5 m) so B is unseen. W's routine dodges when
+    `threatened`, as a graph condition (`cond`) or as a desire's weight (`weight`). Law off
+    (control): A's attack is dodged by both; B's attack from behind is not dodged by the condition
+    (its old fov gate) but is by the weight (the leak: the weight never checked sight). Law on: A's
+    attack and A's threat are dodged by both; B's attack and B's threat by neither. About 4
+    minutes."""
+    people = {c["id"] for c in s.rows("SELECT id, kind FROM character WHERE alive = true") if c["kind"] == "person"}
+    line = open_line(s, length=12, avoid=[(b["x"], b["y"]) for b in s.rows("SELECT id, x, y FROM body") if b["id"] in people])
+    (s.out / f"{s.name}-line.json").write_text(json.dumps(line) + "\n")
+    w, a, b = cast = s.people(3)
+    e = line[4]
+    home = {w: e, a: line[6], b: line[2]}
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"W": w, "A": a, "B": b}) + "\n")
+    rounds = iter(range(1000))
+    now = lambda: s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
+
+    def place():
+        for c, at in home.items():
+            s.call("place_at", c, at[0], at[1])
+
+    def routine(how):
+        # A graph of its own each time (the same graph again would not start over); W faces east first.
+        face = {"first": [{"do": {"skill": "face", "target": {"at": [e[0] + 4.0, e[1]]}}}, {"wait": 0.1}]}
+        if how == "cond":
+            body = {"first": {"label": "threat", "children": [{"if": {"cond": {"threatened": True}, "then": {"do": "dodge"}}}, {"wait": 0.2 + 0.001 * next(rounds)}]}}
+        else:
+            body = {"desires": [{"want": "evade", "weight": {"base": 0.0, "threatened": 2.0}, "do": {"do": "dodge"}},
+                                {"want": "stand", "weight": {"base": 1.0}, "do": {"wait": 0.2 + 0.001 * next(rounds)}}]}
+        # Desires are scored only at a graph's top: W turns first, then takes the routine.
+        s.graph(w, {"seq": [face, {"wait": 60 + next(rounds)}]})
+        time.sleep(2)
+        s.graph(w, body)
+        time.sleep(1)
+
+    def case(law, how, who, skill):
+        place()
+        routine(how)
+        t0 = now()
+        at = home[w]
+        s.graph(who, {"seq": [{"first": [{"do": {"skill": "face", "target": {"at": [at[0], at[1]]}}}, {"wait": 0.1}]},
+                              {"do": {"skill": skill, "target": {"id": w}}}, {"wait": 60 + next(rounds)}]})
+        if skill == "threaten":
+            # A menace is no timed move (no `skill_use` row): its chronicle line, written as it begins.
+            done = s.wait(lambda: [dict(x, accepted_ms=x["at_ms"]) for x in s.story("threat", who) if x["at_ms"] >= t0 and x["b"] == w] or None, seconds=30, every=1)
+        else:
+            done = s.wait(lambda: [x for x in s.rows("SELECT * FROM skill_use") if x["at_ms"] >= t0 and x["actor"] == who and x["skill"] == skill and x["outcome"]] or None, seconds=30, every=1)
+        time.sleep(0.5 if skill == "attack" else 2.5)
+        uses = [x for x in s.rows("SELECT * FROM skill_use", f"uses-{law}-{how}-{skill}-{who}") if x["at_ms"] >= t0]
+        s.graph(who, {"wait": 60 + next(rounds)})
+        s.graph(w, {"wait": 60 + next(rounds)})
+        time.sleep(1.5)
+        return done[0], [x for x in uses if x["actor"] == w and x["skill"] == "dodge"]
+
+    try:
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+        set_law(s, "fov_on", True)
+        set_law(s, "fov_near_m", 0.5)
+        set_law(s, "fov_near_dark_m", 0.5)
+        set_law(s, "perceived_threat_on", False)
+        # A body is not second-guessed for 45 s after arrival (`brain.rs`).
+        time.sleep(46)
+        for how in ("cond", "weight"):
+            use, dodges = case("off", how, a, "attack")
+            s.expect(f"law off, {how}: A's attack in sight is dodged", use["accepted_ms"] > 0 and dodges, {"attack": use, "dodges": dodges})
+        use, dodges = case("off", "cond", b, "attack")
+        s.expect("law off, cond: B's attack from behind (unseen) is not dodged (the condition's fov gate)", use["accepted_ms"] > 0 and not dodges, {"attack": use, "dodges": dodges})
+        use, dodges = case("off", "weight", b, "attack")
+        s.expect("law off, weight: B's attack from behind (unseen) is dodged: the leak, the weight never checked sight", use["accepted_ms"] > 0 and dodges, {"attack": use, "dodges": dodges})
+
+        set_law(s, "perceived_threat_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_threat_on") == "true", 10)
+        for how in ("cond", "weight"):
+            for skill in ("attack", "threaten"):
+                use, dodges = case("on", how, a, skill)
+                s.expect(f"law on, {how}: A's {skill} in sight is dodged", use["accepted_ms"] > 0 and dodges, {skill: use, "dodges": dodges})
+                use, dodges = case("on", how, b, skill)
+                s.expect(f"law on, {how}: B's {skill} from behind (unseen) gives no threatened", use["accepted_ms"] > 0 and not dodges, {skill: use, "dodges": dodges})
+    finally:
+        set_law(s, "perceived_threat_on", False, check=False)
+        set_law(s, "fov_on", False, check=False)
+        set_law(s, "fov_near_m", 3.0, check=False)
+        set_law(s, "fov_near_dark_m", 2.0, check=False)
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+        off_the_line(s, line, cast, dy=60)
+
+
+
 def committed(s):
     """A committed move runs its whole course whoever controls the body (committed-moves; the
     `committed` trait of `<skill>_combat()`, `combat::committed`), and ends early only by
@@ -5299,7 +5400,9 @@ def owners_away(s, house, owner, owner_name, fellow, newcomer):
         s.expect("a storage that shows its owner (shows_owner) names the owner to the newcomer", by_id.get(store["id"], {}).get("by") == owner_name, by_id.get(store["id"]))
         s.expect("the newcomer notices the storage as built by the owner, by name", any(f"storage built by {owner_name}" in t for t in lines), [t for t in lines if "storage" in t])
         since = s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
-        s.call("place_at", fellow, hx + 2.0, hy + 6.5)
+        # Place the fellow beside the newcomer (on the same side of the house wall, in sight of
+        # the store): a fixed +y offset snaps behind a north-facing house's wall.
+        s.call("place_near", fellow, newcomer)
         s.act(newcomer, {"do": "take", "item": "berries", "qty": 1, "target": {"id": store["id"]}})
         seen = s.wait(lambda: [e["text"] for e in s.rows(f"SELECT at_ms, kind, text FROM experience WHERE observer = {fellow}") if e["at_ms"] >= since and e["kind"] == "took"], seconds=40)
         (s.out / f"{s.name}-theft-seen.json").write_text(json.dumps(seen, indent=1) + "\n")
@@ -5862,10 +5965,12 @@ def making(s):
     lit_after = s.rows(f"SELECT lit_until_ms FROM structure WHERE id = {hearth['id']}", "hearth-after-cooking")[0]["lit_until_ms"]
     s.expect("cooking draws no fuel from the hearth", lit_after == lit_before, {"before": lit_before, "after": lit_after})
 
-    # Refused in the old words until known.
+    # Refused in the old words until known (one act at a time: a second `mind_act` replaces an
+    # active act under `act_replace_on`).
     t0 = now()
     s.graph(a, {"wait": 120})
     s.act(a, {"do": "smoke", "item": "meat", "target": {"nearest": "hearth"}})
+    s.wait(lambda: len(heard(a, "did not work out", t0)) >= 1, seconds=30)
     s.act(a, {"do": "craft", "item": "spear"})
     s.wait(lambda: len(heard(a, "did not work out", t0)) >= 2, seconds=30)
     s.expect("smoking unknown is refused as before", heard(a, "you don't know how to smoke food", t0), heard(a, "", t0))
@@ -5874,8 +5979,9 @@ def making(s):
     s.call("grant_know_how", a, "smoking")
     s.call("grant_know_how", a, "spear")
     s.act(a, {"do": "smoke", "item": "meat", "target": {"nearest": "hearth"}})
+    s.wait(lambda: s.inventory(a).get("smoked_meat", 0) >= 1, seconds=60)
     s.act(a, {"do": "craft", "item": "spear"})
-    s.wait(lambda: s.inventory(a).get("spear", 0) >= 1 and s.inventory(a).get("smoked_meat", 0) >= 1, seconds=60)
+    s.wait(lambda: s.inventory(a).get("spear", 0) >= 1, seconds=60)
     inv = s.inventory(a, "after")
     s.expect("smoke meat makes smoked meat; craft spear uses 2 wood and 1 stone", inv.get("smoked_meat") == 1 and inv.get("meat", 0) == 0 and inv.get("spear") == 1 and inv.get("wood", 0) == before.get("wood", 0) - 2 and inv.get("stone", 0) == before.get("stone", 0) - 1, {"before": before, "after": inv})
 
@@ -5949,6 +6055,7 @@ SCENES["stamina"] = stamina
 SCENES["fights"] = fights
 SCENES["chase"] = chase
 SCENES["doing_seen"] = doing_seen
+SCENES["perceived_threat"] = perceived_threat
 SCENES["committed"] = committed
 SCENES["doing_cost"] = doing_cost
 SCENES["owners"] = owners
@@ -7097,6 +7204,7 @@ def sweep_kept(s):
         s.call("place_at", fight_b, *ray[7])
         s.call("place_at", talker, *ray[3])
         s.call("place_at", dying, *ray[10])
+        _sweep_face(s, ray[1])
         name = s.rows(f"SELECT name FROM character WHERE id = {talker}")[0]["name"]
         for k in range(6):
             present()
@@ -7314,6 +7422,16 @@ def status_parts(s):
 SCENES["status_parts"] = status_parts
 
 
+def _sweep_face(s, pt):
+    """Turn the run's player to face `pt` (needed on Cullet, where fov_on narrows sight off facing)."""
+    st = json.loads((s.out / "state.json").read_text())
+    verify = str(ROOT / ".agents/skills/verify/scripts/verify.py")
+    subprocess.run(["python3", verify, "player", "--run", st["run"], "act",
+                    json.dumps({"do": {"skill": "face", "target": {"at": list(pt)}}})],
+                   check=False, capture_output=True)
+    time.sleep(0.8)
+
+
 def _sweep_player(s, name):
     """The run's player, joined and present, and its character id (as `sweep_kept`)."""
     st = json.loads((s.out / "state.json").read_text())
@@ -7384,6 +7502,7 @@ def sweep_rollback(s):
         s.call("place_at", b, *ray[far])
         s.call("place_at", c, *ray[6])
         s.call("place_at", d, *ray[3])
+        _sweep_face(s, ray[1])
         present()
         time.sleep(3)
         # (1) Ticks fail after their sweep while a and b cross the cut.

@@ -157,7 +157,7 @@ set -o pipefail; just living-merge plan-3 -m "Merge plan-3: what it brings"
 
 [`merge.py`](../living/tools/merge.py):
 
-1. Refuses a dirty worktree (untracked files included), an unfinished merge or rebase, `main` checked out here, the owner's checkout, and commits that `origin/main` lacks. Before fetching, it checks free space on the worktree and Cargo target filesystems ([disk policy](#disk)). It checks again before retrying a merge. A disk refusal names the path, free space, required space, and how much allocated target space it subtracted (exit 12).
+1. Refuses a dirty worktree (untracked files included), an unfinished merge or rebase, `main` checked out here, the owner's checkout, and commits that `origin/main` lacks. Before fetching, it checks free space on the worktree and Cargo target filesystems ([disk policy](#disk)). It checks again before retrying a merge. A disk refusal names the path, free space, required space, and how much allocated target space it subtracted (exit 12). On the dev-box, that retry check can refuse a merge that has already passed: when `main` moves during a long two-wave gate, the in-run retry counts the gate's own build target against the floor (batches 85 and 90, 2026-11-27). The dev-box queue (`~/.local/state/devbox-queue/run.sh`) then deletes the target and runs the branch once more from a clean start, exactly once and for that branch only; it does so only for exit 12 with "push refused: origin/main moved" in the log, and keeps the first attempt's log as `<branch>.first.log`. Nothing is pushed or marked green except by that second, complete run.
 2. Fetches `main` and the branch, and pins the branch to the commit it has now. It prefers `origin/<branch>` and otherwise takes a local branch, saying so.
 3. Moves HEAD to `origin/main` (`git reset --keep`) and runs `git merge --no-ff`. On a conflict it aborts the merge, restores HEAD and stops (exit 4).
 3a. **Checks that the compiled seeds are fresh** ([seed freshness](#seed-freshness)) on every merge, with or without `--scenes`: `scene_gate.py seeds`, files only, a fraction of a second. A stale seed that the red-on-main list does not hold restores HEAD and stops before the check (exit 13), naming the seed, the block and the command that recompiles it. `LIVING_MERGE_SEEDS=off` skips it, saying so.
@@ -288,6 +288,30 @@ The render group needs the game client's git-ignored assets. The gate does not g
   - `stale` (exit 2): the checkout's generator tree (`git rev-parse HEAD:living/tools/{blender,characters,textures}`, hashed together) is not the set's, or a world's look generation (`living/seeds/worlds/<w>/looks.json`) is not in the set's book. The gate says `asset set stale`. A branch that changes a generator passes only with a set built from its own head, given with `LIVING_GATE_RENDER_ASSETS`; its worker builds that set, and after the merge dev-box pins it.
 - **Link** (`render_set.py link SET --repo <checkout>`): `lookdev`, `view`, `textures`, `characters/looks.json` and each `envs/<name>` as symlinks into `living/game/assets`, refusing to replace anything that is not a link. The ignore patterns match the links as they matched folders, so a gate's checkout stays clean; the links stay until the next link replaces them.
 - **What a set does not cover yet:** main's defaults only (no `SLOP_PORT` hair or ink pages until char-port-2's S8), so the KTX2 path is exercised through the bundle's other pictures, not a hair-mask page.
+
+### The nightly suite
+
+The scene gate runs only what a merge's paths select. [`nightly_suite.py`](../living/tools/nightly_suite.py) runs, once a night on the Spark, against the current `origin/main`, every verify-core scene and driver that no gate case reaches. Each entry runs on a fresh world of its own seed on a private server (`slop-nightly-<date>`, port 3690, CPUs 0-4 and 10-14). They include:
+- the body and life (needs, alarms, sleeper, infant, lifecycle, family laws, sex);
+- wildlife (wildlife, grazing, remains, flee, pack reflex on and off);
+- laws and the clock (laws, decay, winter, law_override, look bands);
+- perception and battle scale (the sweep scenes on Cullet, doing, cues, first sight, the notice and witness scenes);
+- goods (goods, stock, making, workplace on the goods fixture);
+- speech (`speech.py` regress, ways, channels, crowd);
+- town (town.py, lives.py, rhythm.py), closed_gate, verify_steering and the rest.
+
+The entries are `plan_entries()`. `nightly_suite.py plan` lists tonight's, without the gate's own cases.
+
+- **Left out, with the reason in `EXCLUDED`:** the measurement drivers with no pass mark (`doing_cost`, `intents_cost`, `fights`, `chase`, `doing_deltas.py`); `arrival` (the wildlife rerun helper); `updates.py` (it needs chains of prebuilt modules); `cover.py` (its fixture is not in the skill); `speech.py diff` (it needs a baseline run).
+- **Coverage is checked.** A scene that is neither an entry, a gate case nor excluded fails `nightly_suite.py selftest` and is named in the night's record. When adding a verify-core scene, register it in the nightly plan with its seed and area, register a scene-gate case that drives it, or add it to `EXCLUDED` with a reason. Run `python3 living/tools/nightly_suite.py plan --repo .` on the branch before pushing. This check needs only source files.
+- **Guards.** It takes `battle.lock` first, exclusively, holding nothing else, and keeps it for the night. It runs each entry's launch and drive under the trial-activity lock, shared, and builds through `build-slot`. The world guard watches the nightly runner's PID, so long scenes using raw CLI or HTTP keep running while the runner lives. It starts no entry while the merge queue is at work (its `drain.lock` or `lock` is held, detected through `/proc/locks`, or `drain.sh`, `merge2.sh` or `scene_gate.py` runs) or while the 1-minute load is over 8. Branches waiting in `queue.txt` with nothing draining them do not hold it back: on 2026-11-23 the file kept a branch merged five hours before. They are noted in the record (`queue_at_start`). SIGINT or SIGTERM (systemd stops the service with SIGINT) starts nothing more, interrupts the running entries with SIGINT to their process groups (their cleanup runs), and stops the server. It starts nothing after `--until` (10:00); an entry not started by then is recorded "not run". The longest entries start first; 3 run at once (`--lanes`).
+- **Its checkout.** A detached worktree of the repository at `origin/main` (`~/.local/state/slop-nightly/main`, made once), built in `~/.local/state/slop-nightly/target`.
+- **Results** go to `~/.local/state/slop-nightly/<date>/`:
+  - `record.json` and `record.md`: per entry its seed, run, exit codes, first failed checks, minutes and evidence;
+  - `reds.txt`: one line per red for the owning machine's queue the next morning (owners from `~/.config/slop-nightly/owners.json`, by entry or area, else "unassigned");
+  - `server.log`, the server's log; the server is stopped with SIGINT, and a forced stop is recorded as forced.
+- **Reds on the list.** A red entry goes onto the red-on-main list as `nightly:<entry>` (`scene_gate.py reds --add`), and a listed entry that is green again is dropped (`--no-reds` writes nothing to that list). Set `SLOP_NIGHTLY_STATE` to a private directory for validation evidence and build targets while using the same queue guards.
+- **Installing.** `living/tools/nightly_suite_install.sh` installs the systemd user timer `slop-nightly.timer` at 04:40. That is after the trial reclaim's 04:00 window, which needs `battle.lock` free. `--print` shows the units and changes nothing; `--uninstall` removes them. Before writing units, the installer tests the runner it will copy against the scene and gate registries from freshly fetched `origin/main`.
 
 ### Seed freshness
 
@@ -768,3 +792,56 @@ Every part arrives with `main` once `tool-7` is merged; `just living-check` keep
    4. Run the trim once by hand under watch: `python3 living/tools/disk_clean.py --apply --floor-gb 40 --trim-margin-gb 1000`, which forces the margin. Note free space before and after, and `Docker.raw`'s allocated size.
    5. Reinstall: `living/tools/disk_clean_install.sh --floor-gb 40` (the installed copy in `~/.local/share/slop-tools/` predates `disk-vm`). The launchd agent then trims near the floor on its own.
    6. The restart, at a quiet moment only: first a dry run, `python3 living/tools/disk_clean.py --containers-only --restart-stdb <container> [--stdb-db NAME]...`. Read every refusal and the plan. Then the same with `--apply` instead of `--containers-only`, and check its "started; N of N databases answer SQL" line and the trim after it. Never name the `sao-living` server; the tool refuses it anyway.
+
+## Look-dev shoots (`living/tools/lookdev_shoot.py`)
+
+`living/tools/lookdev_shoot.py` (or `just living-lookdev-shoot ...`) reproduces the standard look-dev scene under identical Cullet atmosphere, clear weather, lighting, and camera poses on both macOS (laptop) and Linux/AMD (dev-box), with no host-specific paths:
+
+- **Offline character stage (`--mode characters`, default):** runs `living-game` with `LIVING_GAME_VIEW` + `LIVING_GAME_VIEW_ENV=cullet` + `LIVING_GAME_VIEW_ATMO=1` across `noon` (`12.0`), `dusk` (`17.7`), and `night` (`22.5`) at the five locked camera poses (portrait close-up, 3/4 full-body, 3/4 back-rim, Play Near, Play Middle), stitches one 3×5 contact sheet per character (via Pillow, ImageMagick `montage`, or `uv` + Pillow), and writes `manifest.json`. Add `--ortho` for the orthographic measuring view (`front,side`). Default `--models` are the three Cullet calibration residents (`look:lk_5715bc7d45d32adf`, `look:lk_650c702f194b7d76`, `look:lk_5edbeda57773525d`).
+- **Live Cullet plaza (`--mode plaza`, or `--mode both`):** launches a scratch `verify-ui-lookdev-*` Cullet world via `verify.py`, drives `drive.py` at the Counting House yard plaza `(536.5, 767.5)` with 14 held residents across Middle and Near at Noon, Dusk and Night (6 stills + `plaza_sheet.png`), and cleans up the scratch database on exit. Add `--bench` for uncapped steady-state frame-time capture (`LIVING_GAME_FPS_CAP=0`, `LIVING_GAME_FRAMES`), outputting `frametime_summary.json`.
+- **Settings and binary discovery:** accepts `--quality low|medium|high`, `--render-scale 67|75|85|100|auto`, `--film`, `--hair-shine`, `--weather`, `--look`, `--perf`, `--size`, and repeatable `--env KEY=VAL` (or inherits `LIVING_GAME_*` from the environment). Finds the release binary from `--bin`, `$LIVING_GAME_BIN`, `$CARGO_TARGET_DIR/release/living-game`, `.local/target/release/living-game`, or `living/target/release/living-game`. Run `python3 living/tools/lookdev_shoot.py --help` for full usage.
+- **Live 2x captures:** headless shoots render at scale factor 1, so lines are 1 px at every render scale. To see what a Retina player sees, add `--env LIVING_GAME_WINDOW=1 --env LIVING_GAME_FULLSCREEN=1 --size 1512x982`: the client opens borderless on the whole primary display (`main.rs`; 3024x1898 physical on the laptop's notched panel) and `shot:` photographs the window. Add `--env LIVING_GAME_VSYNC=0` with `--bench` for a live frame-time run. `--perf upscale=bilinear` or `--perf sharpen=S` A/B the scaled composite (`graphics.rs` `Upscale`).
+
+## Battle frame times (`living/tools/bench_battle.py`)
+
+[The battle benchmark](../living/tools/bench_battle.py) launches a fresh Cullet scratch world through `verify.py`. It stages two sides of 100 spear fighters on a fixed starting layout at clear noon, places one player 9 m south of the opening centroid, and drives the release client at Play Middle with camera auto-framing off. Each rep uses High quality, runs uncapped, and samples 12 seconds after a 3.5-second warmup. Combat and player perception continue during capture.
+
+Use a dedicated SpacetimeDB server with a `/wasm` mount as described in the [verify skill](../.agents/skills/verify/SKILL.md#launch). Set `LIVING_STDB_CONTAINER`, `LIVING_STDB_URL`, and a worktree-local `CARGO_TARGET_DIR`. Link and check the composed render set before running. Hold the shared build gate once per configuration if running a matrix on the dev-box.
+
+```sh
+python3 living/tools/bench_battle.py --run ui-battle-bench-01 \
+  --out .local/battle-bench/01 --size 1920x1080 --look classic --scale 100
+```
+
+Use a fresh `--run` name for each rep. `--look` chooses `classic` or `lookdev`, and `--scale` fixes the internal render scale at 75 or 100 percent. `--bin` overrides the release client search shared with `lookdev_shoot.py`, which also checks `$LIVING_GAME_BIN` and `$CARGO_TARGET_DIR/release/living-game`. For diagnostic logging, set `LIVING_GAME_PERF=diag,hitch=16.7`.
+
+`--out` holds the whole run in `frames.csv`, the measured window in `sample.csv`, its statistics in `frametime_summary.json`, plus the screenshot, scene dumps, fighter snapshots, and logs. The wrapper deletes the scratch database through `verify.py`. Run `python3 living/tools/bench_battle_selftest.py` to check the arguments and sample boundaries without launching a server.
+
+The wrapper strips the client log's ANSI colour codes before it looks for the sample marker: on the laptop the log is coloured, and the marker's timestamp did not parse.
+
+**The 200 ms spikes (battle-spikes, 2026-11-27; simplified 2026-11-28).** On both machines the tail came on the authority's perception sweep. Each sweep moved a few fighters at the edge of the player's sight in or out of the sent set, and the client built a new body for everyone coming back into sight. Each new body ran `anim::bind`, which read and parsed the shared clip file's glTF JSON again (`anim::clip_root`, about 5 ms on the laptop). A sweep that brought ten people back made a 30–50 ms frame.
+
+`battle-spikes` originally made two changes: caching `anim::clip_root` per clip file, and keeping left-sight bodies hidden for 6 s to reuse them (`anim::afresh`, `LIVING_GAME_PERF=nokeepbodies`). Laptop results for the combined change against pre-fix main (`b95e80d08`, M4 Pro, 3 reps per row, 12 s sample; `.local/living/battle-spikes/laptop/`):
+
+| Output | Client | Mean ms | p99 ms | Over 16.7 ms | Worst ms |
+|---|---|---:|---:|---:|---:|
+| 1920×1080 | main (`b95e80d08`) | 6.52 | 12.7 | 21 of 5,521 | 25.8 |
+| 1920×1080 | battle-spikes | 6.48 | 8.3 | 4 of 5,557 | 23.0 |
+| 3024×1964 | main (`b95e80d08`) | 8.55 | 13.0 | 17 of 4,209 | 28.0 |
+| 3024×1964 | battle-spikes | 8.59 | 10.0 | 2 of 4,191 | 18.5 |
+
+On pre-fix main, 59 of the 70 gaps between slow frames (more than 1.8× the median) fell on multiples of 200 ms at 1080p. With the clip-root cache in place, 11 slow frames remained at 1080p (against 78) and 3 at native resolution (against 22). The plaza bench was unchanged: High 100% at 1080p, mean 5.12 against 5.24 ms and p99 6.2 against 6.3 ms. Under `LIVING_GAME_PERF=diag`, each laptop run also had one 640–660 ms frame where the render thread waited for a drawable while a new character's files first arrived; it appeared in every arm and never without `diag`.
+
+Controlled A/B runs on both platforms then isolated hidden-body reuse (`default` vs `LIVING_GAME_PERF=nokeepbodies`) and showed it added nothing measurable over the cached `clip_root`:
+
+- **dev-box (AMD 8060S):** p99 12.46 ms with `nokeepbodies` against 12.44 ms with reuse.
+- **laptop (Apple M4 Pro, `.local/living/battle-spikes/laptop/control/summary.md`, 3 reps interleaved):** 1080p p99 7.77 ms off against 8.30 ms on (0/5,755 vs 1/5,515 frames >16.7 ms); native 3024×1964 p99 9.97 ms off against 9.75 ms on (0/4,167 vs 0/4,197 frames >16.7 ms).
+
+`battle-simplify` (2026-11-28) therefore removed hidden-body reuse and `anim::afresh`, restored fade-out-then-despawn in `live.rs`, kept the single `anim::clip_root` parse, and kept `verify-ui` `body-return` as a regression test. Interleaved laptop bench against main (`f4eab28f3`, Classic, High 100%, 3 reps per row, 1-minute load < 4 before each rep; `.local/living/battle-spikes/laptop/simplify/`):
+
+| Output | Client | Mean ms (rep range) | p99 ms (rep range) | Over 16.7 ms (rep range) | Worst ms (rep max range) |
+|---|---|---:|---:|---:|---:|
+| 1920×1080 | main (`f4eab28f3`) | 6.40 (6.22–6.61) | 8.06 (7.92–8.17) | 1/5,620 (0–1) | 244.93 (9.14–244.93) |
+| 1920×1080 | battle-simplify | 6.20 (6.06–6.30) | 7.76 (7.40–8.12) | 0/5,806 (0–0) | 11.29 (9.50–11.29) |
+| 3024×1964 | main (`f4eab28f3`) | 8.63 (8.58–8.66) | 9.87 (9.78–10.05) | 0/4,172 (0–0) | 11.66 (11.21–11.66) |
+| 3024×1964 | battle-simplify | 8.63 (8.58–8.70) | 9.92 (9.71–10.03) | 0/4,170 (0–0) | 12.48 (10.51–12.48) |

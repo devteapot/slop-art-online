@@ -114,6 +114,11 @@ fn laws() {
         // labelled "stranger". On: anyone whose name one does not know, the rule that names
         // people in scenes, percepts and memory (`perception::knows_name`).
         stranger_by_name: false,
+        // What `threatened` (a graph's condition and weight, heed's) reads (perception parity,
+        // docs/PERCEPTION_PARITY_AUDIT.md): on, a hostile move winding up at one, or a menace,
+        // by someone one perceives (sight, its line, its field), as a player sees it; off, any
+        // move aimed at one, seen or not (sight checked only under `fov_on`).
+        perceived_threat_on: false,
         // Whom one fights (relation-fight, docs/WORLD_RULES.md "Whom one fights"): a graph's
         // `relation: enemy`/`friend` takes what the character said (`relation_fight`), then a
         // personal relation only when it is clear (trust -25 or less or a hostile word; 25 or more
@@ -215,6 +220,10 @@ fn laws() {
         heed_trace: false,
         familiar_limit: 2048.0, familiar_regard: false,
         heed_players: false,
+        // docs/NEURAL_BODY.md
+        body_delegate_on: false, body_lease_ms: 750.0, body_brief_max_s: 300.0,
+        // A test switch (docs/PERCEPTION.md, "Module memory and rollback"), 0 in play: a step the
+        // world fails on purpose, to prove nothing kept in module memory outlives a failed one.
         memory_test: 0.0,
         det_clock: false, det_stop: 0.0,
         // Fold onlookers’ combat lines (docs/BATTLE_SCALE.md).
@@ -1905,6 +1914,9 @@ fn smoke_ui() { making_look(making_grid("smoke", "Smoking {item}"), "pot") }
 fn face_ui() { #{ on: [], tip: "You face where you look." } }
 // Saying no to an offer looks like dealing (the trade icon); what it does is its spec and check.
 fn decline_ui() { #{ on: ["person", "thing", "offer"], look: #{ icon: "trade" } } }
+// Conceive is also an answer on a courting offer's card (their window): toward the offer's
+// maker. It keeps its default places (person, thing); what it does is its spec, check and done.
+fn conceive_ui() { #{ on: ["person", "thing", "bond"] } }
 // The person wheel's acts look as they read (an icon each; what they do is their spec and check).
 fn give_ui() { #{ look: #{ icon: "give" } } }
 fn offer_ui() { #{ look: #{ icon: "trade" } } }
@@ -3269,6 +3281,9 @@ fn law_about(l, name) {
         "familiar_regard" => if l.familiar_regard { "strangers are forgotten first, the known never" } else { "the oldest is forgotten first" },
         "heed_trace" => "A test switch that logs how each mind's character keeps track of others in a fight; it is off in play.",
         "heed_players" => if l.heed_players { "a player keeps track of only so many others as individuals too; everyone else in sight is a throng" } else { "a player perceives everyone in sight as an individual" },
+        "body_delegate_on" => if l.body_delegate_on { "a plan may hand a step's moves to the body" } else { "a plan makes its own moves" },
+        "body_lease_ms" => `a body unheard ${short(l.body_lease_ms)} ms stands`,
+        "body_brief_max_s" => `a body's brief lasts ${short(l.body_brief_max_s)} s at most`,
         "far_cap" => if l.far_cap > 0.0 { `a player sees at most ${short(l.far_cap)} others at once, the nearest` } else { "a player sees everyone in sight" },
         "crowd_sweep_n" => if l.crowd_sweep_n > 0.0 { `what a player sees is looked at again less often in a crowd of more than ${short(l.crowd_sweep_n)}` } else { "what a player sees is looked at again at the same pace in any crowd" },
         "crowd_frame_max_ms" => if l.crowd_frame_max_ms > 0.0 { `in a crowd, a player's view of others follows at least every ${short(l.crowd_frame_max_ms)} ms` } else { "in a crowd, a player's view of others follows at least every 100 ms" },
@@ -3330,6 +3345,7 @@ fn law_about(l, name) {
         "fast_lane_stale_s" => `a reason for one that waits ${short(l.fast_lane_stale_s)} s is let go`,
         "force_outcomes" => if l.force_outcomes { "whoever strikes, shoots or casts learns how it came out, as far as they see" } else { "a blow, shot or bolt tells its maker how it came out only when it fails, or for a few skills" },
         "alert_after_hit_s" => `a body struck within the last ${short(l.alert_after_hit_s)} s cannot fall asleep`,
+        "perceived_threat_on" => if l.perceived_threat_on { "one sees a blow or a threat coming only from someone one sees" } else { "one knows of every blow or threat aimed at one, seen or not" },
         "renew_in_place" => if l.renew_in_place { "a rest, a sleep or work is still seen while it is taken up again" } else { "between one rest, sleep or piece of work and the next, nothing is seen for a moment" },
         "alert_while_attacker_near" => if l.alert_while_attacker_near { "nor while the one who struck it is close and the fight is on" } else { "even with the one who struck it close by" },
         "gaze_on" => "whether creatures can change their gaze band",

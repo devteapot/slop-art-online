@@ -1044,6 +1044,22 @@ pub fn visibly(ctx: &ReducerContext, sc: &Scripts, id: u32, now: u64) -> Option<
     Some(Visibly { skill, phase, target: d.target, aim: (0.0, 0.0), combat: false })
 }
 
+/// Whether `maker`, a creature `me` perceives standing at `at`, visibly threatens `me` (standing at
+/// `me_at`) now: a hostile move of its still winding up and aimed at me (its target, or its drawn
+/// aim, as `seen_fighters` shows a player), or a menace at me under way (weapon raised, closing
+/// in: `act::threatened`, which has no row of its own and is told to its target). The
+/// `perceived_threat_on` law's `threatened` (graph condition, desire weight, heed): the caller
+/// passes only creatures in its scene, so an unseen attacker never counts.
+pub fn threat_seen(ctx: &ReducerContext, sc: &Scripts, maker: u32, at: (f32, f32), me: u32, me_at: (f32, f32), now: u64) -> bool {
+    use living_rules::doing::Phase;
+    if let Some(v) = visibly(ctx, sc, maker, now) {
+        if v.combat && matches!(v.phase, Phase::WindingUp | Phase::AboutToRelease) && sc.shapes().get(&v.skill).is_some_and(|s| s.hostile) && v.at(me, me_at, at) {
+            return true;
+        }
+    }
+    ctx.db.activity().id().find(maker).is_some_and(|a| a.victim == me && a.phase == 1 && a.ends_ms > now && sc.shapes().get(&a.skill).is_some_and(|s| s.menace))
+}
+
 impl Visibly {
     /// Whether it is aimed at `me` standing at `me_at`, the doer at `at`: at me as its target,
     /// or (a move aimed at a point) facing me within about 18°, as its drawn aim shows.
@@ -1167,7 +1183,8 @@ pub fn sweep(ctx: &ReducerContext, now: u64, tick: u64) -> Swept {
     // Heed for players off: every `seen_throng` row goes, in this tick (nothing read while none
     // can exist).
     crate::throng::off_tick(ctx);
-    let humans = crate::combat::humans(ctx);
+    // The people's characters and live body controller sessions (docs/NEURAL_BODY.md).
+    let humans = crate::combat::viewers(ctx);
     // PERCEPTION_OFF_THREAD prototype (branch perc-offthread only): with `perc_external` the sets
     // come from `perc_apply`; no scheduled sweep for players.
     if humans.is_empty() || common::laws(ctx).perc_external {
@@ -1276,6 +1293,17 @@ fn even_turn(last: &HashMap<u32, u64>, now: u64) -> u64 {
 /// sight itself).
 pub fn last_sight_has(id: u32, body: u32) -> Option<bool> {
     SIGHT_LAST.with(|s| s.borrow().get(&id).map(|set| set.contains(&body)))
+}
+
+/// Work out a body controller session's perceived set now, as `sweep_now` does for a player
+/// (docs/NEURAL_BODY.md): its first frame has what its character perceives. No lines are staged for
+/// it (a body controller reads perceptions, not the character's lines).
+pub fn sweep_viewer_now(ctx: &ReducerContext, id: u32, viewer: Identity, now: u64) {
+    crate::combat::clear_feed(ctx, viewer);
+    LAST.with(|l| l.borrow_mut().insert(id, turn_before(id, now)));
+    PROJECTED.with(|p| p.borrow_mut().remove(&id));
+    KEPT.with(|k| k.borrow_mut().remove(&id));
+    sweep_one(ctx, id, viewer, &common::world(ctx), &common::map(ctx), now, None);
 }
 
 /// Work out one player's perceived set now (also right after a join or a return).
@@ -2419,7 +2447,7 @@ pub fn gone(ctx: &ReducerContext, id: u32) {
     if rows.is_empty() {
         return;
     }
-    let players: HashMap<Identity, u32> = crate::combat::humans(ctx).into_iter().map(|(c, who)| (who, c)).collect();
+    let players: HashMap<Identity, u32> = crate::combat::viewers(ctx).into_iter().map(|(c, who)| (who, c)).collect();
     for p in rows {
         if let Some(viewer) = players.get(&p.viewer) {
             crate::frame::drop_copies(ctx, *viewer, p.viewer, id);
@@ -2486,7 +2514,12 @@ pub(crate) fn current(ctx: &ViewContext) -> Option<Character> {
     let me = ctx.sender();
     match ctx.db.player().identity().find(me) {
         Some(p) => ctx.db.character().id().find(p.character).filter(|c| c.controller == me && !c.ai),
-        None => ctx.db.character().controller().filter(me).filter(|c| !c.ai).max_by_key(|c| (c.alive, c.id)),
+        None => match ctx.db.body_session().identity().find(me).filter(|s| s.live) {
+            // A live body controller session perceives as its character (docs/NEURAL_BODY.md):
+            // the same views a player reads answer it with that character.
+            Some(s) => ctx.db.character().id().find(s.actor).filter(|c| c.ai && c.controller == s.controller),
+            None => ctx.db.character().controller().filter(me).filter(|c| !c.ai).max_by_key(|c| (c.alive, c.id)),
+        },
     }
 }
 
