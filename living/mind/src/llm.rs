@@ -810,8 +810,19 @@ impl Drop for Admission<'_> {
 }
 
 impl Scheduler {
+    // Match the timer's virtual clock in unit tests without changing the production clock.
+    #[cfg(test)]
+    fn now() -> Instant {
+        tokio::time::Instant::now().into_std()
+    }
+
+    #[cfg(not(test))]
+    fn now() -> Instant {
+        Instant::now()
+    }
+
     fn new(models: &ModelsFile, concurrency: usize, global_rpm: f64) -> Self {
-        let now = Instant::now();
+        let now = Self::now();
         Self {
             queue: crate::prof::Mx::new("llm_queue", Queue {
                 rates: models.profiles.iter().map(|(name, p)| (name.clone(), Rate::new(p, now))).collect(),
@@ -864,7 +875,7 @@ impl Scheduler {
                 if rate.tpm.is_some_and(|limit| cost > limit) || rate.tpm_hard.is_some_and(|hard| worst > hard) {
                     return Err(anyhow!("estimated request tokens {cost} (at most {worst}) exceed {profile} tokens_per_minute"));
                 }
-                let now = Instant::now();
+                let now = Self::now();
                 q.watch(now);
                 let candidate = q.candidate(now);
                 if candidate == Some(id) {
@@ -898,12 +909,12 @@ impl Scheduler {
                 }
             }
             let poll = Duration::from_millis(50);
-            let wake = deadline.map_or(poll, |d| d.saturating_duration_since(Instant::now()).min(poll));
+            let wake = deadline.map_or(poll, |d| d.saturating_duration_since(Self::now()).min(poll));
             tokio::select! {
                 _ = changed => {},
                 _ = tokio::time::sleep(wake) => {
                     if let Some(deadline) = deadline {
-                        let late = deadline.elapsed().as_micros();
+                        let late = Self::now().saturating_duration_since(deadline).as_micros();
                         spacing_poll_us += late.min(poll.as_micros());
                         spacing_overrun_us += late.saturating_sub(poll.as_micros());
                     }
@@ -946,7 +957,7 @@ impl Scheduler {
     }
 
     fn feedback(&self, profile: &str, id: u64, limited: bool, headers: &reqwest::header::HeaderMap, usage: Option<u64>) {
-        let now = Instant::now();
+        let now = Self::now();
         let mut q = self.queue.lock().unwrap();
         let rate = q.rates.get_mut(profile).unwrap();
         rate.feedback(id, limited, headers, usage, now);
@@ -1742,7 +1753,7 @@ mod tests {
         q.lower_in_flight -= usize::from(lane != Lane::Interactive);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_lane_head_held_by_pacing_is_granted_at_its_deadline_not_the_next_poll() {
         // 6,000 a minute: 10 ms between grants. Before 2026-11-20 the second call waited for
         // the 50 ms poll.
@@ -1752,10 +1763,14 @@ mod tests {
         .unwrap();
         let scheduler = Scheduler::new(&models, 4, 0.0);
         let _first = scheduler.admit("p", Lane::Urgent, 10, 10).await.unwrap();
-        let t = Instant::now();
+        let first_sent = scheduler.queue.lock().unwrap().rates["p"].last_sent;
+        let deadline = first_sent + Duration::from_millis(10);
         let _second = scheduler.admit("p", Lane::Urgent, 10, 10).await.unwrap();
-        let waited = t.elapsed();
-        assert!(waited >= Duration::from_millis(5) && waited < Duration::from_millis(35), "second grant after {waited:?}");
+        let second_sent = scheduler.queue.lock().unwrap().rates["p"].last_sent;
+        // Tokio rounds a timer deadline up to its next millisecond tick. Only that rounding
+        // is allowed here: waking on the fallback poll would grant at 50 ms, not 10 ms.
+        assert!(second_sent >= deadline && second_sent <= deadline + Duration::from_millis(1),
+            "second grant after {:?}, expected the 10 ms deadline", second_sent.duration_since(first_sent));
     }
 
     #[test]
@@ -2197,13 +2212,17 @@ mod tests {
         assert_eq!(Lane::for_purpose("fast"), Lane::Fast);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_cancelled_waiter_uses_no_network_slot_and_leaves_no_ticket() {
+        use std::{future::Future, task::{Context, Waker}};
+
         let models: ModelsFile = serde_json::from_value(json!({"default": "p", "profiles": {"p": {"base_url": "x", "model": "m", "key_env": "unused"}}})).unwrap();
         let scheduler = Scheduler::new(&models, 1, 0.0);
-        scheduler.queue.lock().unwrap().rates.get_mut("p").unwrap().next = Instant::now() + Duration::from_secs(60);
-        let call = scheduler.admit("p", Lane::Background, 10, 10);
-        assert!(tokio::time::timeout(Duration::from_millis(10), call).await.is_err());
+        scheduler.queue.lock().unwrap().rates.get_mut("p").unwrap().next = Scheduler::now() + Duration::from_secs(60);
+        let mut call = Box::pin(scheduler.admit("p", Lane::Background, 10, 10));
+        assert!(call.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        assert_eq!(scheduler.queue.lock().unwrap().waiting.len(), 1);
+        drop(call);
         let q = scheduler.queue.lock().unwrap();
         assert_eq!(q.in_flight, 0);
         assert!(q.waiting.is_empty());

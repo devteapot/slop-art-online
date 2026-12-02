@@ -17,3 +17,6 @@ toml = "1"
 spacetimedb-sdk = { workspace = true }
 living-bindings = { path = "../bindings" }
 living-rules = { path = "../rules", default-features = false, features = ["scripting"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
