@@ -2,6 +2,7 @@
 """Photograph five generated foundation GLBs in the game and compose a head judging sheet."""
 
 import argparse
+from array import array
 import hashlib
 import json
 import os
@@ -19,7 +20,7 @@ ROOT = TOOLS.parents[1]
 VIEW = ROOT / "living/game/assets/view"
 sys.path.insert(0, str(TOOLS))
 
-from merge_primitives import read_glb, write_glb  # noqa: E402
+from merge_primitives import append_accessor, read_glb, write_glb  # noqa: E402
 
 MIXES = ("base", "woman", "man", "elder", "child")
 EXPRESSIONS = (
@@ -86,13 +87,17 @@ def prepare(source, staging):
                         control["weights"][index] = float(name == expression)
             write_variant(staging, mix, expression, document, buf, sidecars)
 
-        # Remove the body mesh for the face-only comparison. Leave the nodes
-        # and skins in place so the rig and clip retain their original indices.
-        for node in document["nodes"]:
-            if "mesh" in node and node["mesh"] not in face_meshes:
-                node.pop("mesh")
-                node.pop("skin", None)
-                node.pop("weights", None)
+        # Hide the body for the face-only comparison by leaving each of its
+        # primitives one zero-area triangle. The vertices stay, so the viewer
+        # measures and grounds the same body as in the other shots. With the
+        # body's meshes removed it grounded the bare head's bind bounds; the
+        # posed head of a short mix then dipped under the ground, whose edge
+        # cast a shadow across the face.
+        hidden = append_accessor(document, buf, array("H", [0, 0, 0]), 5123, "SCALAR", False)
+        for i, mesh in enumerate(document["meshes"]):
+            if i not in face_meshes:
+                for primitive in mesh["primitives"]:
+                    primitive["indices"] = hidden
         write_variant(staging, mix, "face-only", document, buf, sidecars)
     return inputs
 
@@ -121,7 +126,7 @@ def render(staging, captures, stems, cameras, *, ortho=False, face_only=False):
         LIVING_GAME_VIEW_ORTHO="1" if ortho else "0",
         LIVING_GAME_VIEW_ORTHO_M=str(ORTHO_METRES),
     )
-    if ortho and not face_only:
+    if ortho:
         env["LIVING_GAME_VIEW_ORTHO_Y"] = "1.02"
     lock = Path.home() / ".local/state/slop-build/gate.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
