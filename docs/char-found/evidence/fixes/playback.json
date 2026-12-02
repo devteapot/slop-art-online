@@ -1,0 +1,172 @@
+{
+  "base-l1": {
+    "sha256": "c4f8eb39d789648b5a87a31719b8f7003119ed83561400be360098272d07c285",
+    "triangles": 8864,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.1,
+      "sit_ground": 1.4,
+      "sword_slash": -0.5
+    }
+  },
+  "base-l2": {
+    "sha256": "ec4c376de8199f51cd42fb95ad9d2066bd5f05e26ed163da64855d2007c65663",
+    "triangles": 35456,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.1,
+      "sit_ground": 1.4,
+      "sword_slash": -0.5
+    }
+  },
+  "child-l1": {
+    "sha256": "caea939594f82d0c302ed5b728b24ebd0976ace52c1550ffa1e671b040471bdb",
+    "triangles": 8864,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": -1.2,
+      "run": -1.0,
+      "sit_ground": -0.5,
+      "sword_slash": -0.2
+    }
+  },
+  "child-l2": {
+    "sha256": "2b059ca06ec112c66dfb7a3081ce0c0214d15539c2eab8a6eb2d2e2740ca4d2b",
+    "triangles": 35456,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": -1.2,
+      "run": -1.0,
+      "sit_ground": -0.5,
+      "sword_slash": -0.2
+    }
+  },
+  "elder-l1": {
+    "sha256": "06a2efad7fabe0aa127444e17ccba7058594d827412757ea4a59529cea5988cd",
+    "triangles": 8864,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.0,
+      "sit_ground": 1.2,
+      "sword_slash": -0.5
+    }
+  },
+  "elder-l2": {
+    "sha256": "3e85aa598605c7978bce8675cd61f4f23ab731d57cf30111b7c5d54160f14d87",
+    "triangles": 35456,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.0,
+      "sit_ground": 1.2,
+      "sword_slash": -0.5
+    }
+  },
+  "man-l1": {
+    "sha256": "af592b38b64a8f5d950b38866d5468c9d1b36de2bc769bdfa3d57e3dad2dc146",
+    "triangles": 8864,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 0.3,
+      "sit_ground": 0.5,
+      "sword_slash": -0.5
+    }
+  },
+  "man-l2": {
+    "sha256": "9ca57df3a6b46ef0a9c7483654dd07187da68e864247c9ebd2ca6a364b74c166",
+    "triangles": 35456,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 0.2,
+      "sit_ground": 0.5,
+      "sword_slash": -0.5
+    }
+  },
+  "woman-l1": {
+    "sha256": "7447c08392e3ccb1b8fda793d9879cee51c86f026070dea072c2535b2b3d391c",
+    "triangles": 8864,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.0,
+      "sit_ground": 1.3,
+      "sword_slash": -0.4
+    }
+  },
+  "woman-l2": {
+    "sha256": "bf8dd300352239968f3d806c7c0fed0665b1103328ba58306f8d19c5c5142766",
+    "triangles": 35456,
+    "materials": 6,
+    "joints": 82,
+    "morphs": 9,
+    "played": 87,
+    "identical_source_clips": true,
+    "worst_rotation_deg": 0.0,
+    "worst_translation_cm": 0.0,
+    "minimum_surface_vs_bind_floor_cm": {
+      "walk": 0.2,
+      "run": 1.0,
+      "sit_ground": 1.3,
+      "sword_slash": -0.4
+    }
+  }
+}
