@@ -1,0 +1,28 @@
+{
+  "frames": {
+    "idle": 240,
+    "talk": 50
+  },
+  "picked": {
+    "rest": {
+      "frame": "01-front.png",
+      "eye_white_px": 184,
+      "mouth_inside_px": 27
+    },
+    "blink, lids shut": {
+      "frame": "18-front.png",
+      "eye_white_px": 0,
+      "mouth_inside_px": 27
+    },
+    "speech, mouth open": {
+      "frame": "15-front.png",
+      "eye_white_px": 184,
+      "mouth_inside_px": 33
+    }
+  },
+  "eye_white_px_open": 184,
+  "eye_shown_px": {
+    "open": 2946,
+    "blink": 1107
+  }
+}

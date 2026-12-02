@@ -13,6 +13,26 @@
 # blender: measurements and check renders
 blender/clip_check.py
 blender/outfits_check.py
+# blender/found: the char-found generator (body, hands and head, judged on its own sheets), not yet an
+# input of the composed characters or the render set: nothing outside found/ imports it (bind_pose.py
+# is read by clip_check.py and found/strain.py, both listed). Listed while it is developed in stages;
+# when found/ replaces the composed characters, its generators come off this list (general
+# coordinator, 2026-12-03, the head stage's merge).
+blender/bind_pose.py
+blender/found/body.py
+blender/found/cage.py
+blender/found/hand_check.py
+blender/found/hands.py
+blender/found/head.py
+blender/found/head_pitch.py
+blender/found/head_sheet.py
+blender/found/lineup.py
+blender/found/live_face.py
+blender/found/mixes.sh
+blender/found/proportions.py
+blender/found/session_guard.py
+blender/found/session_guard_selftest.py
+blender/found/strain.py
 # blender/authored: counts, photographs and their sheets (the masters' generators stay)
 blender/authored/audit.py
 blender/authored/proof.py
