@@ -1,0 +1,1198 @@
+{
+  "commit": "fe0ea6b7a630e04b58f3fabce32bf2fe49aea12b",
+  "inputs_sha256": {
+    "base": {
+      "base.glb": "7c7b921ff8face902ad04e6f8dd6ac1cefcd460a5c23637fa591693f4822668a",
+      "base.face.png": "fccc5a3d5ab02a9b1c06a46160c17372cc009f010274ce7fd6f9b67cbc99908d"
+    },
+    "woman": {
+      "woman.glb": "ee75958b3d1521b2dfb1f0f4ebd22e7ff7fef5bdc0bb1b049d9a3727270c2db1",
+      "woman.face.png": "60eeab63b8df2c659d272ec473c8e9aa4897e3c8cb45f3cd10a88ea130c79689"
+    },
+    "man": {
+      "man.glb": "7c4f56c61e86cd6ce6a3477b85ca8a5b55e623d85c47d94870ac407d95c49cab",
+      "man.face.png": "47bebfd3517008802dcddac0f3e5f4caf99952e74b1a519bed5ffc651e2cea76"
+    },
+    "elder": {
+      "elder.glb": "2f4d10dc399159273c29d03b4d5ec567bafdce494ee36e87717ac8ab54d20aaa",
+      "elder.face.png": "46e26ca5e1ddef34a82188b19d2c64559e26b9b3d7d3070550f3eae4af2e8cde"
+    },
+    "child": {
+      "child.glb": "83b3018cfb05f5b336e013a70263209fd3efb0a4eae5e774f8feb6068a90ad81",
+      "child.face.png": "ae13f17fd459242d25cc96c68274b3d45deef1c4497617e54488a8b76a126a62"
+    }
+  },
+  "light_hour": 11,
+  "shots": [
+    {
+      "mix": "base",
+      "view": "Face-only front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        617,
+        621,
+        831,
+        835
+      ],
+      "sheet_xy_px": [
+        8,
+        66
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Face-only front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        616,
+        626,
+        830,
+        840
+      ],
+      "sheet_xy_px": [
+        296,
+        66
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Face-only front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        617,
+        625,
+        831,
+        839
+      ],
+      "sheet_xy_px": [
+        584,
+        66
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Face-only front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        624,
+        647,
+        838,
+        861
+      ],
+      "sheet_xy_px": [
+        872,
+        66
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Face-only front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        616,
+        687,
+        830,
+        901
+      ],
+      "sheet_xy_px": [
+        1160,
+        66
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        412
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        412
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        412
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        412
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Front",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        412
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Three-quarter",
+      "expression": "neutral",
+      "shot": "idle@1/three-quarter",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        628,
+        188,
+        896,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        726
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Three-quarter",
+      "expression": "neutral",
+      "shot": "idle@1/three-quarter",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        624,
+        274,
+        892,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        726
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Three-quarter",
+      "expression": "neutral",
+      "shot": "idle@1/three-quarter",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        628,
+        148,
+        896,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        726
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Three-quarter",
+      "expression": "neutral",
+      "shot": "idle@1/three-quarter",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        605,
+        245,
+        873,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        726
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Three-quarter",
+      "expression": "neutral",
+      "shot": "idle@1/three-quarter",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        619,
+        586,
+        887,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        726
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Left profile",
+      "expression": "neutral",
+      "shot": "idle@1/90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        647,
+        188,
+        915,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        1040
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Left profile",
+      "expression": "neutral",
+      "shot": "idle@1/90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        642,
+        274,
+        910,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        1040
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Left profile",
+      "expression": "neutral",
+      "shot": "idle@1/90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        647,
+        148,
+        915,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        1040
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Left profile",
+      "expression": "neutral",
+      "shot": "idle@1/90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        605,
+        245,
+        873,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        1040
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Left profile",
+      "expression": "neutral",
+      "shot": "idle@1/90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        635,
+        586,
+        903,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        1040
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Right profile",
+      "expression": "neutral",
+      "shot": "idle@1/-90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        524,
+        188,
+        792,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        1354
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Right profile",
+      "expression": "neutral",
+      "shot": "idle@1/-90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        529,
+        274,
+        797,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        1354
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Right profile",
+      "expression": "neutral",
+      "shot": "idle@1/-90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        525,
+        148,
+        793,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        1354
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Right profile",
+      "expression": "neutral",
+      "shot": "idle@1/-90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        566,
+        245,
+        834,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        1354
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Right profile",
+      "expression": "neutral",
+      "shot": "idle@1/-90:0",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        537,
+        586,
+        805,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        1354
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "neutral",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        1700
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "neutral",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        1700
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "neutral",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        1700
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "neutral",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        1700
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "neutral",
+      "expression": "neutral",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        1700
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Fcl_EYE_Close",
+      "expression": "Fcl_EYE_Close",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        2014
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Fcl_EYE_Close",
+      "expression": "Fcl_EYE_Close",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        2014
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Fcl_EYE_Close",
+      "expression": "Fcl_EYE_Close",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        2014
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Fcl_EYE_Close",
+      "expression": "Fcl_EYE_Close",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        2014
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Fcl_EYE_Close",
+      "expression": "Fcl_EYE_Close",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        2014
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Fcl_MTH_A",
+      "expression": "Fcl_MTH_A",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        2328
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Fcl_MTH_A",
+      "expression": "Fcl_MTH_A",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        2328
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Fcl_MTH_A",
+      "expression": "Fcl_MTH_A",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        2328
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Fcl_MTH_A",
+      "expression": "Fcl_MTH_A",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        2328
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Fcl_MTH_A",
+      "expression": "Fcl_MTH_A",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        2328
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Fcl_EYE_Joy",
+      "expression": "Fcl_EYE_Joy",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        2642
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Fcl_EYE_Joy",
+      "expression": "Fcl_EYE_Joy",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        2642
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Fcl_EYE_Joy",
+      "expression": "Fcl_EYE_Joy",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        2642
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Fcl_EYE_Joy",
+      "expression": "Fcl_EYE_Joy",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        2642
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Fcl_EYE_Joy",
+      "expression": "Fcl_EYE_Joy",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        2642
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Fcl_BRW_Angry",
+      "expression": "Fcl_BRW_Angry",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        2956
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Fcl_BRW_Angry",
+      "expression": "Fcl_BRW_Angry",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        2956
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Fcl_BRW_Angry",
+      "expression": "Fcl_BRW_Angry",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        2956
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Fcl_BRW_Angry",
+      "expression": "Fcl_BRW_Angry",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        2956
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Fcl_BRW_Angry",
+      "expression": "Fcl_BRW_Angry",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        2956
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Fcl_BRW_Surprised",
+      "expression": "Fcl_BRW_Surprised",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        188,
+        858,
+        456
+      ],
+      "sheet_xy_px": [
+        8,
+        3270
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Fcl_BRW_Surprised",
+      "expression": "Fcl_BRW_Surprised",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        274,
+        857,
+        542
+      ],
+      "sheet_xy_px": [
+        296,
+        3270
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Fcl_BRW_Surprised",
+      "expression": "Fcl_BRW_Surprised",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        590,
+        148,
+        858,
+        416
+      ],
+      "sheet_xy_px": [
+        584,
+        3270
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Fcl_BRW_Surprised",
+      "expression": "Fcl_BRW_Surprised",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        597,
+        245,
+        865,
+        513
+      ],
+      "sheet_xy_px": [
+        872,
+        3270
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Fcl_BRW_Surprised",
+      "expression": "Fcl_BRW_Surprised",
+      "shot": "idle@1/front",
+      "projection": "orthographic",
+      "capture_px_per_m": 669.7673950195312,
+      "crop_px": [
+        589,
+        586,
+        857,
+        854
+      ],
+      "sheet_xy_px": [
+        1160,
+        3270
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Near",
+      "expression": "neutral",
+      "shot": "idle@1/near@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        8,
+        3616
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Near",
+      "expression": "neutral",
+      "shot": "idle@1/near@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        296,
+        3616
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Near",
+      "expression": "neutral",
+      "shot": "idle@1/near@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        584,
+        3616
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Near",
+      "expression": "neutral",
+      "shot": "idle@1/near@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        872,
+        3616
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Near",
+      "expression": "neutral",
+      "shot": "idle@1/near@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        1160,
+        3616
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "Middle",
+      "expression": "neutral",
+      "shot": "idle@1/middle@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        8,
+        3930
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "Middle",
+      "expression": "neutral",
+      "shot": "idle@1/middle@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        296,
+        3930
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "Middle",
+      "expression": "neutral",
+      "shot": "idle@1/middle@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        584,
+        3930
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "Middle",
+      "expression": "neutral",
+      "shot": "idle@1/middle@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        872,
+        3930
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "Middle",
+      "expression": "neutral",
+      "shot": "idle@1/middle@0",
+      "projection": "perspective",
+      "capture_px_per_m": null,
+      "crop_px": [
+        660,
+        310,
+        940,
+        590
+      ],
+      "sheet_xy_px": [
+        1160,
+        3930
+      ]
+    }
+  ]
+}
