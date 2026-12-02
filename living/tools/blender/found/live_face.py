@@ -6,8 +6,8 @@
 The asset view opens the file in its bind pose, which is the path that registers the face with
 the game's rig. The driver closes the lids for 0.15 s of every 3.7 s, and a photograph takes
 about a quarter of a second, so the tool takes a long run of frames that fall all over the
-blink's cycle and picks by what they show: the eyes open, and the frame with the least eye
-white, the lids shut. A second, shorter run with the look-dev Talk act gives the mouth at its
+blink's cycle and picks by what they show: the eyes open, and the frame with no eye
+white and the least showing between the lids, the lids shut. A second, shorter run with the look-dev Talk act gives the mouth at its
 widest. `--y` is the head's middle in metres, which head.py prints as `middle_y`.
 The game binary is the one head_sheet.py builds (`.local/head-sheet-target`).
 """
@@ -42,7 +42,8 @@ def capture(glb, y, frames, settle, out, act):
 
 
 def measure(path):
-    """A frame's eye white, the mouth's inside (teeth and dark) and the skin it shows, in pixels."""
+    """A frame's eye white, what shows between and round the lids (white, iris and lashes), the
+    mouth's inside (teeth and dark) and the skin it shows, in pixels."""
     a = np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
     pale = (a.min(2) > 205) & (a.max(2) - a.min(2) < 30)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
@@ -50,8 +51,10 @@ def measure(path):
     eyes = pale[: int(SIZE * 0.55)].sum()
     box = np.s_[int(SIZE * 0.58) : int(SIZE * 0.75), int(SIZE * 0.36) : int(SIZE * 0.64)]
     mouth = pale[box].sum() + dark[box].sum()
-    skin = ((r > 190) & (r - b > 35)).sum()
-    return int(eyes), int(mouth), int(skin)
+    skin = (r > 190) & (r - b > 35)
+    band = np.s_[int(SIZE * 0.36) : int(SIZE * 0.55), int(SIZE * 0.2) : int(SIZE * 0.8)]
+    shown = (~skin[band] & (b[band] <= r[band] + 5)).sum()  # neither skin nor the backdrop
+    return int(eyes), int(mouth), int(skin.sum()), int(shown)
 
 
 def main():
@@ -71,11 +74,13 @@ def main():
             frames = capture(a.glb.resolve(), a.y, n, a.settle, Path(tmp) / act, act)
             stats = np.array([measure(f) for f in frames])
             shown = stats[:, 2] > 0.5 * stats[:, 2].max()  # the first frames come before the model
-            runs[act] = frames, np.where(shown, stats[:, 0], stats[:, 0].max()), stats[:, 1], shown
-        frames, white, mouth, shown = runs["idle"]
+            runs[act] = frames, np.where(shown, stats[:, 0], stats[:, 0].max()), stats[:, 1], shown, np.where(shown, stats[:, 3], stats[:, 3].max())
+        frames, white, mouth, shown, eye = runs["idle"]
         rest = int(np.argmax(np.where(shown, white, -1)))
-        blink = int(np.argmin(white))
-        talk_frames, talk_white, talk_mouth, talk_shown = runs["talk"]
+        # shut lids show no white and the least of anything else: an iris still peeps through a
+        # blink that is only nearly shut
+        blink = int(np.argmin(np.where(white == white.min(), eye, eye.max() + 1)))
+        talk_frames, talk_white, talk_mouth, talk_shown, _ = runs["talk"]
         speech = int(np.argmax(np.where(talk_shown & (talk_white >= 0.9 * talk_white.max()), talk_mouth, -1)))
         picks = (
             ("rest", frames[rest], white[rest], mouth[rest]),
@@ -94,6 +99,7 @@ def main():
             "frames": {"idle": len(frames), "talk": len(talk_frames)},
             "picked": {label: {"frame": frame.name, "eye_white_px": int(w), "mouth_inside_px": int(m)} for label, frame, w, m in picks},
             "eye_white_px_open": int(white.max()),
+            "eye_shown_px": {"open": int(eye[rest]), "blink": int(eye[blink])},
         }
         a.output.with_suffix(".json").write_text(json.dumps(record, indent=2) + "\n")
         print(json.dumps(record))
