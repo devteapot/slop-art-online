@@ -101,7 +101,7 @@ MORPHS = {
         brow_dy=-0.006, brow_tilt=-0.006, brow_t=0.001, socket=0.012, ridge=0.012, age=1.0,
         pale=1.0, blush=-0.12, lips=-0.4, underchin=0.014, x_cheek=-0.006, z_cheek=-0.006,
         # the profile of age: the lips fall back, the chin and the brow stay, the eyes sink
-        z_lip=-0.009, z_mouth=-0.009, z_crease=-0.004, z_chin=0.004, chin_bump=0.006, z_eye=-0.006,
+        z_lip=-0.009, z_mouth=-0.009, z_crease=0.003, z_chin=0.0, chin_bump=0.003, z_eye=-0.006,
     ),
     "Build_Heavy": dict(cheek=0.014, gx=0.016, x_mouth=0.012, underchin=0.016, jowl=0.006),
     "Build_Slim": dict(cheek=-0.008, gx=-0.008, x_mouth=-0.006, cheekbone=0.004),
@@ -355,24 +355,28 @@ def build(P, ring, E=None):
     at = ring_sampler(ring)
     base, centre = at(th)
     for r, (grow, dy) in ((R_THROAT, (1.06, (0.03 - P.underchin, 0.1, 0.105))), (R_NECK, (1.02, (0.012, 0.05, 0.055)))):
-        p = centre + (base - centre) * [grow, 1, grow]
         c = np.cos(th)
+        # wider than the body's ring at the sides and back; at the front the throat runs straight
+        # up from the body, or its top would show as a second bump under the chin
+        g = lerp(grow, 0.985, np.clip(c, 0, 1) ** 2)[:, None]
+        p = centre + (base - centre) * np.concatenate([g, np.ones_like(g), g], 1)
         p[:, 1] += np.where(c >= 0, lerp(dy[1], dy[0], c * c), lerp(dy[1], dy[2], c * c))
         half[r] = p
     # The skull's base meets the nape: under the ears the back of each ring closes on the neck's
     # own back, so the occiput runs into the neck without a shelf.
     nape = half[R_THROAT, -1]
-    for r in range(R_WB + 1, R_JAW + 1):
-        w = sstep((r - R_WB) / (R_JAW - R_WB)) ** 1.5
-        table[r, 6] = lerp(table[r, 6], nape[2] - 0.012, w)
     table[R_JAW, 5] = min(table[R_JAW, 5], lerp(nape[1], table[R_CUP, 5], 0.55))
+    for r in range(R_WB + 1, R_JAW + 1):
+        # by height, not by row: the lowest rows lie close together and run straight into the neck
+        w = sstep((table[R_WB, 5] - table[r, 5]) / (table[R_WB, 5] - table[R_JAW, 5])) ** 1.3
+        table[r, 6] = lerp(table[r, 6], nape[2] - 0.003, w)
     for r, row in enumerate(table):
         chin = P.chin_w * {R_JAW: 1.0, R_CUP: 0.85, R_CHIN: 0.55}.get(r, 0.0)
         half[r] = ring_points(th, row, chin, 0.42 * sstep((r - R_WB) / (R_JAW - R_WB)))
     # Under the jaw: at the front it runs back near the jaw's height before the throat drops away.
     fr = np.clip(np.cos(th), 0, 1) ** 2
     half[R_UJ] = lerp(half[R_JAW], half[R_THROAT], lerp(0.42, 0.62, fr)[:, None])
-    half[R_UJ, :, 1] = lerp(half[R_JAW, :, 1], half[R_THROAT, :, 1], lerp(0.5, 0.2, fr)) - (0.004 + P.underchin) * fr
+    half[R_UJ, :, 1] = lerp(half[R_JAW, :, 1], half[R_THROAT, :, 1], lerp(0.5, 0.1, fr)) - P.underchin * fr
     half0 = half.copy()
     face = slice(R_BROW, R_JAW)
     half[face] += features(P, half[face])
@@ -414,19 +418,29 @@ def build(P, ring, E=None):
         for t in PATCH_T[1:]:
             xy = lerp(boundary[:, :2], rim, t)
             rings.append(np.c_[xy, Q(xy[:, 0], xy[:, 1])])
-        rings.append(rings[-1] - [0, 0, 0.012])
+        # The eye's own plane, behind the lids: it meets the skin at the outer corner and turns
+        # less far aside than the face does, so the inner corner is set deep. Seen from across
+        # the nose the iris then sits toward the viewer, and the far eye keeps the near eye's gaze.
+        cx0, xo = np.array([side * P.ecx]), np.array([side * (P.ecx + P.ea)])
+        cy0, h = np.array([P.ecy]), 1e-3
+        sx = (Q(cx0 + h, cy0) - Q(cx0 - h, cy0)) / (2 * h)
+        sy = (Q(cx0, cy0 + h) - Q(cx0, cy0 - h)) / (2 * h)
+        plane = lambda x, y: np.minimum(Q(x, y), Q(xo, cy0) + EYE_FLAT * sx * (x - xo) + sy * (y - P.ecy))
+        wall = rings[-1].copy()
+        wall[:, 2] = np.minimum(wall[:, 2] - 0.012, plane(wall[:, 0], wall[:, 1]) - 0.0072)
+        rings.append(wall)
         eye_rings.append(np.array(rings[1:]))
-        # the white and the iris, behind the lids
+        # the white and the iris
         gx = side * np.linspace(P.ecx - P.ea - 0.014, P.ecx + P.ea + 0.014, 6)
         gy = np.linspace(P.ecy - P.ehl - 0.014, P.ecy + P.ehu + 0.014, 5)
         X, Y = np.meshgrid(gx, gy)
-        whites.append(np.stack([X, Y, Q(X, Y) - 0.0052], -1).reshape(-1, 3))
+        whites.append(np.stack([X, Y, plane(X, Y) - 0.0052], -1).reshape(-1, 3))
         a = np.linspace(0, 2 * np.pi, 17)[:-1]
         irx = P.iris * P.ea
         iry = max(irx, (P.ehu + P.ehl) / 1.62)  # tall enough to reach the lower lid: no white under it
         cx, cy = side * P.ecx, P.ecy + P.ehu - 0.62 * iry
         ix, iy = np.r_[cx, cx + irx * np.cos(a)], np.r_[cy, cy + iry * np.sin(a)]
-        irises.append(np.stack([ix, iy, Q(ix, iy) - 0.0038], -1))
+        irises.append(np.stack([ix, iy, plane(ix, iy) - 0.0038], -1))
         # lashes: the upper lash with its wing, the lower lash's outer half, the lid's crease
         u = np.linspace(-1, 1, LASH_N)
         yu, yl = lids(u, blink, joy)
@@ -447,7 +461,10 @@ def build(P, ring, E=None):
         pc = np.stack([ex(uc), yc + (0.013 + 0.006 * (1 - uc * uc)) * (1 - 0.5 * max(blink, joy))], -1)
         cth = 0.0016 * P.crease * (1 - uc * uc * 0.7)
         pts = np.vstack([inner, outer, [tip], pl + [0, 0.001], pl - np.c_[np.zeros(8), lthick], pc - np.c_[np.zeros(8), cth], pc + np.c_[np.zeros(8), cth]])
-        lash.append(np.c_[pts, Q(pts[:, 0], pts[:, 1]) + 0.0035])
+        # off the skin by less toward the outer end, so the tips do not stand out of the outline
+        seat = lambda v: 0.0035 - 0.0023 * sstep((v - 0.45) / 0.55)
+        off = np.r_[seat(u), seat(u), 0.0012, seat(ul), seat(ul), np.full(16, 0.0035)]
+        lash.append(np.c_[pts, Q(pts[:, 0], pts[:, 1]) + off])
     out["eye_rings"] = np.array(eye_rings)
     out["white"] = np.vstack(whites)
     out["iris"] = np.vstack(irises)
@@ -466,7 +483,8 @@ def build(P, ring, E=None):
         x += E["b_angry"] * -0.014 * inn
         t = P.brow_t * (0.35 + 0.65 * sstep((u + 1.25) / 0.6)) * (1 - 0.72 * np.clip((u + 0.1) / 1.1, 0, 1) ** 1.3)
         pts = np.vstack([np.stack([side * x, y - t], -1), np.stack([side * x, y + t], -1)])
-        brows.append(np.c_[pts, Q(pts[:, 0], pts[:, 1]) + 0.005])
+        off = np.tile(0.005 - 0.0034 * sstep((u - 0.1) / 0.9), 2)  # the tail lies close to the skin
+        brows.append(np.c_[pts, Q(pts[:, 0], pts[:, 1]) + off])
     out["brow"] = np.vstack(brows)
 
     # ---- mouth
@@ -505,8 +523,8 @@ def build(P, ring, E=None):
     back = np.array([[0.0, P.my - 0.005 - 0.02 * E["open"], bag[:, 2].min() - 0.02]])
     out["mouth"] = np.vstack([ring1, line, inner, bag, back])
     # The upper teeth: a strip hung behind the upper lip, hidden by the lower lip until it drops.
-    top = inner[: 2 * MC + 3] + [0, 0.002, 0.008]
-    tooth = 0.016 * (1 - 0.55 * np.abs(s_all[: 2 * MC + 3]) ** 3)
+    top = inner[: 2 * MC + 3] * [0.82, 1, 1] + [0, 0.002, 0.004]
+    tooth = 0.016 * (1 - 0.8 * np.abs(s_all[: 2 * MC + 3]) ** 3)
     out["teeth"] = np.vstack([top, top - np.c_[np.zeros(len(top)), tooth, np.zeros(len(top))]])
     mu = np.linspace(-1, 1, 11)
     ml = np.stack([np.interp(mu, s_all[: 2 * MC + 3], line[: 2 * MC + 3, k]) for k in range(3)], -1)
@@ -528,7 +546,7 @@ def build(P, ring, E=None):
         xs = np.interp(ey + oy, table[::-1, 3], table[::-1, 2])  # the head's half width at that height
         back = sstep((ca + 1) / 2 * 1.15)  # 1 at the back edge, 0 where the ear meets the cheek
         up, down = np.clip(sa, 0, 1), np.clip(-sa, 0, 1)
-        flare = 0.007 + 0.034 * back * (1 - 0.5 * up**2 - 0.35 * down**2)  # widest at mid height
+        flare = 0.007 + 0.034 * back * (1 - 0.72 * up**2 - 0.35 * down**2)  # widest at mid height
         curl = 0.007 * up * back  # the upper rim rolls forward and in
         ring = lambda k, dx, dy=0.0, dz=0.0: np.stack([xs + dx, ey + dy + oy * k, cz + dz + oz * k], -1)
         e = np.vstack([
@@ -838,7 +856,7 @@ def paint_atlas(P, pos, mask):
         for y0, x0, x1, gap, wob in ((0.118, -0.125, 0.105, 0.03, 1.0), (0.088, -0.075, 0.13, -0.045, -0.8)):
             for xa, xb in ((x0, gap - 0.012), (gap + 0.012, x1)):
                 xs_ = np.linspace(xa, xb, 7)
-                stroke(np.stack([xs_, brow_top + y0 + 0.007 * wob * np.cos(xs_ * 11) - 0.05 * xs_**2 / 0.13], -1), 0.003, 0.5, px=x)
+                stroke(np.stack([xs_, brow_top + y0 + 0.007 * wob * np.cos(xs_ * 11) - 0.05 * xs_**2 / 0.13], -1), 0.0034, 0.62, px=x)
         stroke([(0.02, P.ecy + 0.06), (0.024, P.ecy + 0.08), (0.023, P.ecy + 0.098)], 0.0028, 0.4)
         # crow's feet, the bag under the eye, the fold from the nose and the one from the mouth
         ox, oy = P.ecx + P.ea + 0.012, P.ecy + P.etilt
@@ -922,21 +940,57 @@ def normals(v, tris):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
+EYE_FLAT = 0.7  # the eye plane's turn aside, as a share of the face's own at the eye
+CROWN_LIFT = 0.55  # how far the back of the skull's lighting normals lean up
+
+
 def designed_normals(p, geometric, keep=0.15, own_from=None):
-    """The face's lighting normals (head units): those of an upright, nearly cylindrical proxy,
-    so the toon step sweeps across the face as the light turns and a high sun does not shade the
-    chin. The crown keeps its own normals; `keep` is the share of the surface's own elsewhere."""
+    """The head's lighting normals (head units): those of an upright, nearly cylindrical proxy
+    for the face, so the toon step sweeps across it as the light turns and a high sun does not
+    shade the chin, and of an ellipsoid for the cranium. `keep` is the share of the surface's
+    own normals."""
     q = (p - [0.0, 0.45, -0.03]) / np.array([0.46, 0.5, 0.40]) ** 2
     q[:, 1] *= lerp(0.3, 1.0, sstep((p[:, 1] - 0.52) / 0.2))  # a cylinder for the face, an ellipsoid above the brow
     q[:, 1] = np.where(q[:, 1] < 0, q[:, 1] * 0.3, q[:, 1])  # the lower face barely turns down
     q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9)
-    # Behind the ears the skull is round and shades as it is: the shade's edge there is an arc.
-    own = np.clip(keep + sstep((p[:, 1] - 0.66) / 0.3) + sstep((-0.03 - p[:, 2]) / 0.16), 0, 1)
+    # The whole skull shades by this one proxy, so no edge marks where the face's lighting ends.
+    # Round the back its normals lean up: a high sun lights the cranium whole, and the shade
+    # begins low on the occiput, where the neck's own shade takes over. The nape itself keeps
+    # the surface's normals, as the neck below it does.
+    back = sstep((-0.02 - p[:, 2]) / 0.24)
+    q[:, 1] += CROWN_LIFT * back * sstep((p[:, 1] - 0.16) / 0.34)
+    q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9)
+    own = np.clip(keep + back * (1 - sstep((p[:, 1] - 0.10) / 0.24)), 0, 1)
     if own_from is not None:
         own[own_from:] = np.maximum(own[own_from:], 0.45)  # the ears
     own = own[:, None]
     n = q * (1 - own) + geometric * own
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def close_shadow_map(png, P, posmap, mask):
+    """Close the face's shadow shape over the temple and behind the ear.
+
+    The map (face_normals.py) says up to which horizontal light angle each texel stays lit, and
+    was made for a face under hair. On a whole skull it shades the far half from the cheek round
+    to the back's midline and straight over the crown, so a bald head is cut in two down its
+    back. Here the crown and the back of the head stay lit by the map, and the face's shade ends
+    in one curve above the temple and behind the ear."""
+    img = Image.open(png).convert("RGB")
+    n = img.size[0]
+    th = np.asarray(img, dtype=np.float64) / 255
+    k = ATLAS // n
+    pos, known = posmap[k // 2 :: k, k // 2 :: k], mask[k // 2 :: k, k // 2 :: k]
+    # an arc about the cheek: over the temple, down behind the ear
+    d = np.hypot(np.maximum(pos[..., 1] - (P.ecy - 0.06), 0) / 0.34, np.maximum(0.12 - pos[..., 2], 0) / 0.26)
+    w = np.where(known, sstep((d - 0.5) / 0.5), 0.0)
+    # texels beside the chart take their neighbours' share, so filtering at its edge reads no step
+    for _ in range(8):
+        spread = np.max([np.roll(w, d, a) for a in (0, 1) for d in (-1, 1)], axis=0)
+        w = np.where(known, w, np.maximum(w, spread))
+        known = known | (spread > 0)
+    th[..., :2] += (1 - th[..., :2]) * w[..., None]
+    Image.fromarray(np.round(th * 255).astype(np.uint8)).save(png)
 
 
 def fit(source, output, expression=None):
@@ -1068,6 +1122,13 @@ def fit(source, output, expression=None):
         return out
 
     local = assemble(parts)
+    # Behind the jaw's corner the skin and the neck are one surface: there the jaw ring takes one
+    # normal from both, so no line or change of shade marks it. Forward of the corner each keeps
+    # its own, and the jaw's edge stays a change of plane.
+    both = normals(np.vstack([local["skin"], local["neck"]]), np.vstack([tri["skin"], tri["neck"] + len(local["skin"])]))
+    jaw_ids = NK + R_JAW * NK + np.arange(NK)
+    jaw_joint = both[jaw_ids] * [-1, 1, -1]
+    jaw_back = sstep((half_thetas(P)[np.abs(np.arange(NK) - C_BACK)] - np.pi / 2) / (np.pi / 5))[:, None]
     for key, mat, tex, outline, colour in prims:
         v = base[key]
         own = normals(local[key], tri[key])
@@ -1075,6 +1136,9 @@ def fit(source, output, expression=None):
             own = np.tile([0.0, 0.0, 1.0], (len(v), 1))
         ears = len(v) - 2 * (len(EAR_R) * EAR_N + 1) if key == "skin" else None
         shading = designed_normals(local[key], own, 0.0, ears) * [-1, 1, -1]
+        if key == "skin":
+            shading[jaw_ids] = lerp(shading[jaw_ids], jaw_joint, jaw_back)
+            shading[jaw_ids] /= np.linalg.norm(shading[jaw_ids], axis=1, keepdims=True)
         attrs = {
             "POSITION": acc(v, "VEC3"),
             "NORMAL": acc(shading, "VEC3"),
@@ -1116,6 +1180,8 @@ def fit(source, output, expression=None):
     neck_tris = np.vstack([tri["neck"], zipper])
     nn = normals(probe, neck_tris)
     nn[n_neck:] = ring["normal"][order]
+    nn[:NK] = lerp(nn[:NK], jaw_joint, jaw_back)
+    nn[:NK] /= np.linalg.norm(nn[:NK], axis=1, keepdims=True)
     rows = np.repeat(np.arange(R_JAW, NR), NK)
     head_w = np.interp(rows, [R_JAW, R_UJ, R_THROAT, R_NECK], [1.0, 1.0, 0.92, 0.78])
     js = np.vstack([np.tile([head_j, neck_j, 0, 0], (n_neck, 1)), ring["joints"][order]])
@@ -1176,6 +1242,7 @@ def fit(source, output, expression=None):
     write_glb(output, doc, buf)
     # The face's shading data: flattened normals, head forward, the shadow map beside the file.
     subprocess.run([sys.executable, str(TOOLS / "face_normals.py"), str(output), str(output), "--flat", "0"], check=True, stdout=subprocess.DEVNULL)
+    close_shadow_map(output.with_suffix(".face.png"), P, posmap, mask)
     counts = {k: len(t) for k, t in tri.items()} | {"zipper": len(zipper)}
     scale = doc["nodes"][root].get("scale", [1])[0]
     middle = (shown["skin"][:, 1].min() + shown["skin"][:, 1].max()) / 2 * scale
