@@ -3,6 +3,8 @@
   "steps": 100,
   "cfg": [2.0, 2.0],
   "neutral": "stand#3@45",
+  "gaze_target_deg": 8,
+  "gaze_target_about": "The head pitch (degrees above level, + up) that animate.py's gaze levelling sets the neutral stance and every gait to, so idle and walk match; level heads show the crown to the 58° top-down camera. 8 is a placeholder while stills of 0, 4, 8 and 12 are reviewed; the final value and its reason are recorded in docs/CHARACTERS.md, \"The head's level\", after review.",
   "clips": [
     {"name": "stand", "prompt": "a person stands still in a relaxed neutral pose, arms hanging at the sides", "seconds": 3, "seeds": [0, 1, 2, 3], "kind": "pose"},
 

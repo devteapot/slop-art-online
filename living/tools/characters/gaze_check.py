@@ -12,8 +12,13 @@ body's heading. Columns: the mean over the clip, the value at `--at` seconds (cl
 clip), the 10th and 90th percentiles over frames sampled at 30 fps, and the mean local pitch of
 `J_Bip_C_Neck` and `J_Bip_C_Head` (a pitch about the bone's own lateral axis, from the swing of
 its forward axis). `--against` prints both files side by side with the change in the mean.
-`--max-level DEG` exits 1 when a clip named by `--level` (comma list) has a mean head pitch whose
-size is over DEG. See docs/CHARACTERS.md, "The head's level".
+
+The target: the bake sets the levelled clips' gaze to its `gaze_target_deg` (clips.json, recorded
+per clip in the sidecar `<file>.clips.json`); `--target DEG` overrides it. With a target, the
+single-file readout adds the target and `off`, the clip's mean minus it (`-` for a clip with no
+target: a take the bake kept, or a hand-keyed clip, whose overlays ride on the levelled neutral), and `--max-level DEG` exits 1 when a clip named by `--level` (comma list) has a mean head
+pitch more than DEG from its target (from 0 with no target). See docs/CHARACTERS.md, "The head's
+level".
 Plain Python, no dependencies.
 """
 
@@ -69,6 +74,21 @@ def sample(times, values, t):
 def forward_axis(j):
     """The file's forward: VRoid (VRM 0.x) characters face −Z; a node `forward` extra overrides."""
     return (0.0, 0.0, -1.0)
+
+
+def targets(path, override=None):
+    """Each clip's gaze target, from the sidecar beside the file (`gaze_target_deg`, written for the
+    clips the bake levelled), or `override` for every clip. Empty when neither has one."""
+    side = os.path.splitext(path)[0] + ".clips.json"
+    out = {}
+    if os.path.exists(side):
+        for c, info in json.load(open(side)).items():
+            if isinstance(info, dict) and "gaze_target_deg" in info:
+                out[c] = float(info["gaze_target_deg"])
+    if override is not None:
+        # The sidecar still names the clips the bake kept; without one every clip has the target.
+        out = {c: override for c in out} if out else {"*": override}
+    return out
 
 
 def readout(path, at_s):
@@ -127,15 +147,21 @@ def main():
     ap.add_argument("--at", type=float, default=1.0, help="seconds for the head_at column")
     ap.add_argument("--json", help="write the readout(s) here")
     ap.add_argument("--level", default="", help="comma list of clips that must look level")
-    ap.add_argument("--max-level", type=float, default=None, help="largest |mean head pitch| for --level clips")
+    ap.add_argument("--max-level", type=float, default=None, help="largest |mean head pitch - target| for --level clips")
+    ap.add_argument("--target", type=float, default=None, help="the gaze target for every clip, degrees (default: the sidecar's gaze_target_deg)")
     a = ap.parse_args()
     before = readout(a.glb, a.at)
     after = readout(a.against, a.at) if a.against else None
+    tgt = targets(a.against or a.glb, a.target)
+    target_of = lambda c: tgt.get(c, tgt.get("*"))
     if after is None:
-        print(f"{'clip':24s} {'s':>5s} {'head mean':>9s} {'@' + str(a.at) + 's':>7s} {'p10':>6s} {'p90':>6s} {'Neck':>6s} {'Head':>6s}")
+        extra = f" {'target':>6s} {'off':>6s}" if tgt else ""
+        print(f"{'clip':24s} {'s':>5s} {'head mean':>9s} {'@' + str(a.at) + 's':>7s} {'p10':>6s} {'p90':>6s} {'Neck':>6s} {'Head':>6s}{extra}")
         for c, r in before.items():
+            t = target_of(c)
+            cell = (f" {t:+6.1f} {r['head_mean'] - t:+6.1f}" if t is not None else f" {'-':>6s} {'':>6s}") if tgt else ""
             print(f"{c:24s} {r['seconds']:5.2f} {r['head_mean']:+9.1f} {r['head_at']:+7.1f} {r['head_p10']:+6.1f} {r['head_p90']:+6.1f} "
-                  f"{r['neck_local_mean']:+6.1f} {r['head_local_mean']:+6.1f}")
+                  f"{r['neck_local_mean']:+6.1f} {r['head_local_mean']:+6.1f}{cell}")
     else:
         print(f"{'clip':24s} | {'head mean':>9s} {'@' + str(a.at) + 's':>6s} {'Neck':>6s} {'Head':>6s} | "
               f"{'head mean':>9s} {'@' + str(a.at) + 's':>6s} {'Neck':>6s} {'Head':>6s} | {'change':>6s}")
@@ -146,13 +172,18 @@ def main():
             d = f"{f['head_mean'] - b['head_mean']:+6.1f}" if b and f else f"{'-':>6s}"
             print(f"{c:24s} | {cell(b)} | {cell(f)} | {d}")
     if a.json:
+        for side in (before, after):
+            for c, r in (side or {}).items():
+                if target_of(c) is not None:
+                    r["target"] = target_of(c)
         json.dump({"before": before, "after": after} if after else before, open(a.json, "w"), indent=1)
     if a.max_level is not None:
         check = after if after is not None else before
-        bad = [c for c in a.level.split(",") if c and c in check and abs(check[c]["head_mean"]) > a.max_level]
+        off = lambda c: check[c]["head_mean"] - (target_of(c) or 0.0)
+        bad = [c for c in a.level.split(",") if c and c in check and abs(off(c)) > a.max_level]
         missing = [c for c in a.level.split(",") if c and c not in check]
         for c in bad:
-            print(f"gaze_check: {c} mean head pitch {check[c]['head_mean']:+.1f} deg, over {a.max_level}")
+            print(f"gaze_check: {c} mean head pitch {check[c]['head_mean']:+.1f} deg, {off(c):+.1f} from its target {target_of(c) or 0.0:+.1f}, over {a.max_level}")
         for c in missing:
             print(f"gaze_check: {c} is not in the file")
         if bad or missing:

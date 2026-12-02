@@ -59,11 +59,13 @@ are made game-ready (`library_clip`):
   loop is rotated to start where its right foot comes down (`sync: "R"`, `phase_shift`: the
   fraction it was turned by), so phase 0 is the same event in every gait and the game blends
   them at one shared phase (`living/game/src/anim.rs`).
-- The head's level (`gaze_plan`, every Kimodo clip): the neutral pose's head pitch is taken out,
-  clips anchored to the neutral get the same correction, a gait its own mean, a start or a stop a
-  fade between the two; the Neck and the Head share it. The summary gets `gaze_down_deg` (how far
-  the gaze was lowered: one number, or [start, end]) and `head_pitch_deg` (the baked clip's mean
-  head pitch above level). `"gaze": "keep"` keeps a take's own gaze.
+- The head's level (`gaze_plan`, every Kimodo clip): the neutral pose's head pitch is set to the
+  library's `gaze_target_deg` (+ up; `--gaze-target-deg` overrides it for one bake), clips anchored
+  to the neutral get the same correction, a gait its own mean set to the same target, a start or a
+  stop a fade between the two; the Neck and the Head share it. The summary gets `gaze_down_deg`
+  (how far the gaze was lowered: one number, or [start, end]), `gaze_target_deg` (the target it
+  aimed at) and `head_pitch_deg` (the baked clip's mean head pitch above level).
+  `"gaze": "keep"` keeps a take's own gaze.
 - `layer: "upper"` is copied to the summary: the game plays that clip on the spine, arms and
   head only while the body moves, over its gait; otherwise (and standing) on the whole body.
 Hand-keyed entries: `keyed: <CLIPS name>`, or `overlay` (eased key curves on central bones over
@@ -1925,7 +1927,10 @@ def unturn(frames, heading):
 # (a person on the move looks where they go); a start or a stop fades from the one to the other.
 # A one-shot anchored to nothing (the running jumps) keeps its take's gaze, as does an entry with
 # `"gaze": "keep"`. The correction is shared by the Neck and the Head, each turned about its own
-# side axis. docs/CHARACTERS.md, "The head's level"; `living/tools/characters/gaze_check.py`.
+# side axis. "Level" is the library's `gaze_target_deg` (+ up, default 0): level heads show the
+# crown to the 58° top-down camera, so the stance and the gaits alike aim a few degrees above
+# level, and idle and walk still match. docs/CHARACTERS.md, "The head's level";
+# `living/tools/characters/gaze_check.py`.
 GAZE_ITERATIONS = 4
 GAZE_CHAIN = [bone("C", b) for b in CENTRAL]
 
@@ -1952,11 +1957,11 @@ def tilt_head(q, down):
     return q
 
 
-def gaze_down(frames):
-    """How far to lower the gaze (degrees) so the frames' mean head pitch is level."""
+def gaze_down(frames, target=0.0):
+    """How far to lower the gaze (degrees) so the frames' mean head pitch is `target` (+ up)."""
     down = 0.0
     for _ in range(GAZE_ITERATIONS):
-        down += sum(head_pitch(tilt_head(q, down)) for q, _ in frames) / len(frames)
+        down += sum(head_pitch(tilt_head(q, down)) for q, _ in frames) / len(frames) - target
     return down
 
 
@@ -1992,9 +1997,10 @@ def joins_a_gait(spec):
     return spec.get("travel") == "path" and ("hop" in spec or "travel_deg" in spec or "#" in ends)
 
 
-def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, base_frames=None, gaze=None):
+def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, base_frames=None, gaze=None, gaze_target=0.0):
     """A Kimodo NPZ made game-ready by its library entry. Returns frames and a summary. `gaze` is
-    the entry's `gaze_plan` (the head's level); None keeps the take's gaze."""
+    the entry's `gaze_plan` (the head's level); None keeps the take's gaze. `gaze_target` is the
+    mean head pitch a gait ("own") is set to; a (start, end) plan already carries it."""
     m = load_soma(path)
     T = m["P"].shape[0]
     kind = spec["kind"]
@@ -2033,13 +2039,15 @@ def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, ba
         info.update(seam_deg=round(rot_err, 2), seam_m=round(off_err / sk.unit, 4))
     # The head's level, before easing to the neutral pose (already levelled) so the ends meet it.
     if gaze == "own":
-        down = gaze_down(frames)
+        down = gaze_down(frames, gaze_target)
         frames = [(tilt_head(q, down), off) for q, off in frames]
         info["gaze_down_deg"] = round(down, 2)
     elif gaze is not None:
         ga, gb = gaze
         frames = [(tilt_head(q, ga + (gb - ga) * smooth(f / n)), off) for f, (q, off) in enumerate(frames)]
         info["gaze_down_deg"] = round(ga, 2) if abs(ga - gb) < 1e-6 else [round(ga, 2), round(gb, 2)]
+    if gaze is not None:
+        info["gaze_target_deg"] = round(gaze_target, 2)
     # Ease into and out of the neutral pose only at ends keyframed to it (a death or a sit-down
     # ends elsewhere; a stand-up starts elsewhere).
     default = (0.25 if spec.get("start") == "neutral" else 0.0, 0.3 if spec.get("end") == "neutral" else 0.0)
@@ -2331,6 +2339,7 @@ def main():
     home = os.path.join(REPO, ".local", "kimodo", "library")
     ap.add_argument("--kimodo-dir", default=home if os.path.isdir(home) else os.path.join(REPO, ".local", "kimodo", "outputs", "library"), help="the library's generated NPZs (default: .local/kimodo/library, else .local/kimodo/outputs/library)")
     ap.add_argument("--only", default="", help="comma-separated library entries")
+    ap.add_argument("--gaze-target-deg", type=float, default=None, help="the head pitch the gaze levelling aims at, degrees, + up (default: the library's gaze_target_deg, else 0)")
     ap.add_argument("--seeds", choices=["pick", "all"], default="pick", help="all: write every seed as <name>_s<seed>, for review")
     ap.add_argument("--summary", help="write each clip's length, speed and source as JSON")
     ap.add_argument("--blend", help="also save the .blend with the NLA tracks")
@@ -2380,11 +2389,15 @@ def main():
         neutral = neutral_frame(sk, soma, lib["neutral"], a.kimodo_dir) if lib.get("neutral") else None
         # The head's level: the neutral stance's own pitch is taken out first, so the idles, the
         # overlays and every clip easing to it share it (`gaze_plan`).
+        # `gaze_target_deg` is the pitch they are set to (+ up), the stance's and the gaits' alike.
+        gaze_target = float(a.gaze_target_deg if a.gaze_target_deg is not None else lib.get("gaze_target_deg", 0.0))
         neutral_down = None
         if neutral is not None:
-            neutral_down = gaze_down([neutral])
+            was = head_pitch(neutral[0])
+            neutral_down = gaze_down([neutral], gaze_target)
             neutral = (tilt_head(neutral[0], neutral_down), neutral[1])
-            print(f"GAZE neutral {lib['neutral']}: head {neutral_down:+.2f}° above level, lowered to {head_pitch(neutral[0]):+.2f}°")
+            print(f"GAZE neutral {lib['neutral']}: head {was:+.2f}° above level, lowered by {neutral_down:+.2f}° "
+                  f"to {head_pitch(neutral[0]):+.2f}° (target {gaze_target:+.2f}°)")
         gait_cache = {}
 
         def gait_down(g):
@@ -2392,7 +2405,7 @@ def main():
             if g not in gait_cache:
                 ge = next(x for x in lib["clips"] if x["name"] == g)
                 p = os.path.join(a.kimodo_dir, f"{g}_s{ge['pick']}.npz")
-                gait_cache[g] = library_clip(sk, soma, ge, p, neutral, speeds, a.max_scale, gaze="own")[1]["gaze_down_deg"]
+                gait_cache[g] = library_clip(sk, soma, ge, p, neutral, speeds, a.max_scale, gaze="own", gaze_target=gaze_target)[1]["gaze_down_deg"]
             return gait_cache[g]
 
         only = {x for x in a.only.split(",") if x}
@@ -2432,7 +2445,7 @@ def main():
                         q, off = seated.ground_pose(rig, pose, points, legs, HIPS, fk_pose, solve_leg)
                         refs = seated.sole_refs(rig, (q, off), points, legs, fk_pose)
                         seats[key] = ((q, off), legs, points, refs)
-                    frames, info = library_clip(rig, soma, e, path, neutral, speeds, a.max_scale, seats.get(key), base_frames, plan)
+                    frames, info = library_clip(rig, soma, e, path, neutral, speeds, a.max_scale, seats.get(key), base_frames, plan, gaze_target)
                     if not family:
                         base_frames = frames
                         if plan == "own" and seed == e.get("pick"):

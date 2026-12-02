@@ -37,6 +37,8 @@
 #                       library's home; .local/kimodo/outputs/library only where there is no
 #                       home). The log says which was used, and names every take the bake
 #                       reads that it lacks
+#   GAZE_TARGET_DEG=<deg> the head pitch the clip bake's gaze levelling aims at (+ up; default:
+#                       clips.json's gaze_target_deg), to bake a variant for review
 #   ONLY=<clips>        comma-separated library entries (default: the whole library, clips.json);
 #                       `present` takes every entry whose picked take is in KIMODO_DIR, for a
 #                       machine whose copy of the library is behind clips.json
@@ -144,7 +146,7 @@ for p in "${people[@]}"; do
         family_args=(--female-seat-mesh "$seat_dir/contact.glb")
       fi
       if ! "$blender" -b --python-exit-code 1 -P "$animate" -- --in "$dir/$name.glb" --out "$dir/anim/$name.glb" \
-        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" "${family_args[@]}" ${only:+--only "$only"} > "$log" 2>&1; then
+        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" "${family_args[@]}" ${only:+--only "$only"} ${GAZE_TARGET_DEG:+--gaze-target-deg "$GAZE_TARGET_DEG"} > "$log" 2>&1; then
         grep -v "OpenColorIO\|^ANIM" "$log" | tail -30; rm -f "$log"; exit 1
       fi
       if (( ${#family_args[@]} )); then rm -rf -- "$seat_dir"; trap - EXIT; fi
