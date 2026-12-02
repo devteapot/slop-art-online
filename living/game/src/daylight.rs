@@ -58,6 +58,14 @@ pub struct Key {
     pub zenith: [f32; 3],
     pub horizon: [f32; 3],
     pub fog: [f32; 3],
+    /// Optional Look-dev sky & aerial-haze stops (gated on `style::Look::Lookdev`, step 3.4);
+    /// Classic ignores them completely.
+    #[serde(default)]
+    pub lookdev_zenith: Option<[f32; 3]>,
+    #[serde(default)]
+    pub lookdev_horizon: Option<[f32; 3]>,
+    #[serde(default)]
+    pub lookdev_fog: Option<[f32; 3]>,
     /// Shadows' target hue (0..1), and how much the sky's fill lifts dark surfaces.
     pub shadow_hue: f32,
     pub lift: f32,
@@ -198,6 +206,11 @@ pub struct Atmo {
     pub zenith: Vec3,
     pub horizon: Vec3,
     pub fog: Vec3,
+    /// Look-dev sky & aerial-haze colours (linear, gated on `style::Look::Lookdev`, step 3).
+    pub ld_zenith: Vec3,
+    pub ld_horizon: Vec3,
+    pub ld_fog: Vec3,
+    pub shadow_hue: f32,
     pub fog_far: f32,
     /// The sky's fill (linear, added to dark surfaces) and the glow factor.
     pub fill: Vec3,
@@ -383,6 +396,13 @@ fn key_at(keys: &[Key], hour: f32) -> Key {
     let t = ((hour - a.hour).rem_euclid(24.0) / span).clamp(0.0, 1.0);
     let t = t * t * (3.0 - 2.0 * t);
     let f = |x: f32, y: f32| x + (y - x) * t;
+    let lerp_opt = |oa: Option<[f32; 3]>, fa: [f32; 3], ob: Option<[f32; 3]>, fb: [f32; 3]| {
+        if oa.is_some() || ob.is_some() {
+            Some(lerp3(oa.unwrap_or(fa), ob.unwrap_or(fb), t))
+        } else {
+            None
+        }
+    };
     Key {
         hour,
         light: lerp3(a.light, b.light, t),
@@ -390,6 +410,9 @@ fn key_at(keys: &[Key], hour: f32) -> Key {
         zenith: lerp3(a.zenith, b.zenith, t),
         horizon: lerp3(a.horizon, b.horizon, t),
         fog: lerp3(a.fog, b.fog, t),
+        lookdev_zenith: lerp_opt(a.lookdev_zenith, a.zenith, b.lookdev_zenith, b.zenith),
+        lookdev_horizon: lerp_opt(a.lookdev_horizon, a.horizon, b.lookdev_horizon, b.horizon),
+        lookdev_fog: lerp_opt(a.lookdev_fog, a.fog, b.lookdev_fog, b.fog),
         shadow_hue: hue_lerp(a.shadow_hue, b.shadow_hue, t),
         lift: f(a.lift, b.lift),
         saturation: f(a.saturation, b.saturation),
@@ -436,6 +459,15 @@ fn compose(
         k.zenith = toward(k.zenith);
         k.horizon = toward(k.horizon);
         k.fog = toward(k.fog);
+        if let Some(c) = k.lookdev_zenith {
+            k.lookdev_zenith = Some(toward(c));
+        }
+        if let Some(c) = k.lookdev_horizon {
+            k.lookdev_horizon = Some(toward(c));
+        }
+        if let Some(c) = k.lookdev_fog {
+            k.lookdev_fog = Some(toward(c));
+        }
         k.fog_far *= shift.fog_far;
         k.lift += shift.lift;
         k.shadow_hue = hue_lerp(k.shadow_hue, shift.hue, shift.hue_mix.clamp(0.0, 1.0));
@@ -474,6 +506,10 @@ fn compose(
         zenith: lin(k.zenith) * (1.0 + flash * 2.0),
         horizon: lin(k.horizon) * (1.0 + flash * 1.5),
         fog: lin(k.fog) * (1.0 + flash * 0.8),
+        ld_zenith: lin(k.lookdev_zenith.unwrap_or(k.zenith)) * (1.0 + flash * 2.0),
+        ld_horizon: lin(k.lookdev_horizon.unwrap_or(k.horizon)) * (1.0 + flash * 1.5),
+        ld_fog: lin(k.lookdev_fog.unwrap_or(k.fog)) * (1.0 + flash * 0.8),
+        shadow_hue: k.shadow_hue,
         fog_far: k.fog_far.max(0.2),
         fill: {
             // The fill's hue is the shadows' target hue (toon.wesl reads it back).
@@ -543,35 +579,67 @@ fn apply(
     }
 }
 
-/// A lamp's point light (envs::local_light): its full intensity, and whether it is a lamp people
-/// light at night (else a glowing plant or crystal, which glows by day too).
+/// A lamp's point light (envs::local_light / envs::lookdev_local_light): its full intensity,
+/// whether it is a lamp people light at night (else a glowing plant or crystal, which glows by
+/// day too), and whether it is gated on Look-dev (`style::Look::Lookdev`, step 2.2) so Classic
+/// stays identical to main.
 #[derive(Component, Clone, Copy)]
 pub struct Lamp {
     pub lumens: f32,
     pub lit_at_night: bool,
+    pub lookdev_only: bool,
 }
 
-/// Most lamps lit at once, and how far from you.
+/// Most lamps lit at once, and how far from you (Classic and Look-dev).
 const LAMPS: usize = 14;
 const LAMP_REACH: f32 = 48.0;
+const LD_LAMPS: usize = 10;
+const LD_LAMP_REACH: f32 = 40.0;
 
 /// Point lights only near you, nearest first and capped, brighter at night; lamps people light
-/// are out by day. Without the atmosphere every lamp stays as authored.
-fn lamps(atmo: Res<Atmo>, target: Res<crate::controls::Target>, mut q: Query<(Entity, &Lamp, &mut PointLight, &GlobalTransform, &mut Visibility)>, mut order: Local<Vec<(f32, Entity)>>) {
-    let night = ((atmo.glow - 1.0) / 1.0).clamp(0.0, 1.0);
+/// are out by day. Without the atmosphere every lamp stays as authored. Look-dev-only lamps stay
+/// off in Classic so Classic draws identically to main.
+fn lamps(atmo: Res<Atmo>, look: Res<crate::style::Look>, target: Res<crate::controls::Target>, mut q: Query<(Entity, &Lamp, &mut PointLight, &GlobalTransform, &mut Visibility)>, mut order: Local<Vec<(f32, Entity)>>) {
+    let lookdev = *look == crate::style::Look::Lookdev;
+    // In Look-dev, dusk lamps warm up through golden hour (glow 1.06 -> 1.60, so 17.7h dusk
+    // glow=1.40 sits at ~0.63 while noon glow=1.00 stays 0.0); Classic keeps its exact ramp.
+    let night = if lookdev {
+        ((atmo.glow - 1.06) / 0.54).clamp(0.0, 1.0)
+    } else {
+        ((atmo.glow - 1.0) / 1.0).clamp(0.0, 1.0)
+    };
+    let (cap, reach) = if lookdev { (LD_LAMPS, LD_LAMP_REACH) } else { (LAMPS, LAMP_REACH) };
     let me = target.0.unwrap_or(Vec3::ZERO);
     order.clear();
+    let mut cap_reach = reach;
     if atmo.active {
         for (e, lamp, _, g, _) in &q {
+            if lamp.lookdev_only && !lookdev {
+                continue;
+            }
             let d = g.translation().distance(me);
-            if d < LAMP_REACH && (!lamp.lit_at_night || night > 0.02) {
+            if d < reach && (!lamp.lit_at_night || night > 0.02) {
                 order.push((d, e));
             }
         }
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        order.truncate(LAMPS);
+        if lookdev {
+            if let Some(&(d_cap, _)) = order.get(cap) {
+                cap_reach = d_cap.min(reach);
+            }
+        }
+        order.truncate(cap);
     }
     for (e, lamp, mut light, _, mut vis) in &mut q {
+        if lamp.lookdev_only && !lookdev {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
+            if light.intensity != 0.0 {
+                light.intensity = 0.0;
+            }
+            continue;
+        }
         let (on, want) = if !atmo.active {
             (true, lamp.lumens)
         } else {
@@ -581,10 +649,14 @@ fn lamps(atmo: Res<Atmo>, target: Res<crate::controls::Target>, mut q: Query<(En
                 }
                 continue;
             };
-            // Fade out toward the edge of the reach, so the cap never pops a light.
-            let edge = 1.0 - ((d - LAMP_REACH * 0.7) / (LAMP_REACH * 0.3)).clamp(0.0, 1.0);
+            // Fade out toward the edge of the reach (and in Look-dev, toward the cap cutoff),
+            // so dense streets never pop a light on cap swaps.
+            let edge = 1.0 - ((d - cap_reach * 0.7) / (cap_reach * 0.3).max(1e-3)).clamp(0.0, 1.0);
             let level = if lamp.lit_at_night { night } else { 0.55 + 0.45 * night };
-            (true, lamp.lumens * level * edge)
+            // Existing quay lamps (`fixtures.json`, 60k lm) join the richer Look-dev pool level
+            // without changing their Classic brightness.
+            let scale = if lookdev && !lamp.lookdev_only && lamp.lit_at_night { 3.4 } else { 1.0 };
+            (true, lamp.lumens * scale * level * edge)
         };
         let want_vis = if on { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want_vis {
