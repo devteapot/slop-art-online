@@ -89,8 +89,17 @@ def plan_entries():
                "heed", "sex_seen_bound", "familiar_regard"]
     for s in default:
         e.append({"id": s, "seed": W, "area": "core", "cmds": SCENE(s), "scene": s})
-    e.append({"id": "perceived_threat", "seed": W, "area": "perception",
-              "cmds": SCENE("perceived_threat"), "scene": "perceived_threat"})
+    # Perception parity, phase 1 (each law off as shipped; the scene drives it off and on).
+    for s in ("perceived_threat", "perceived_can", "outsider", "perceived_commotion", "perceived_holds",
+              "perceived_sound", "perceived_private"):
+        e.append({"id": s, "seed": W, "area": "perception", "cmds": SCENE(s), "scene": s})
+    # prompt_parity's prompts (verify-minds, fake model): verify_minds.py launches its own world
+    # and builds living-mind (through the build slot), so it is a driver entry with a minds-* run.
+    slot = [str(MQ / "build-slot")] if (MQ / "build-slot").exists() else []
+    e.append({"id": "prompts", "seed": W, "area": "perception", "driver_name": "verify_minds.py prompts", "driver": True,
+              "prefix": "minds",
+              "cmds": [slot + ["python3", ".agents/skills/verify-minds/scripts/verify_minds.py", "--run", "{run}-suite",
+                               "--case", "prompts", "--no-unit-tests"]]})
     for s in ("seen_remains_gaze", "sweep_kept", "sweep_rollback", "sweep_marks"):
         e.append({"id": s, "seed": "cullet", "area": "perception", "cmds": SCENE(s), "scene": s})
     for s in ("low", "dealings"):
@@ -590,7 +599,13 @@ def selftest(root):
     expect("launches watch the nightly process", launch[-2:] == ["--driver-pid", str(os.getpid())])
     expect("measurements are left out", not {"doing_cost", "intents_cost", "fights", "chase"} & set(ids))
     expect("the long waits are in (wildlife, laws, decay, winter, infant)", {"wildlife", "laws", "decay", "winter", "infant"} <= set(ids))
-    expect("run names fit verify.py (core-*, client-*; at most 56 characters)",
+    parity = {"perceived_threat", "perceived_can", "outsider", "perceived_commotion", "perceived_holds", "perceived_sound",
+              "perceived_private", "prompts"}
+    expect("perception parity phase 1 runs nightly (its core scenes and verify-minds prompts)", parity <= set(ids),
+           sorted(parity - set(ids)))
+    prompts = next((x for x in entries if x["id"] == "prompts"), {})
+    expect("the prompts entry is a minds-* driver entry", prompts.get("driver") and prompts.get("prefix") == "minds")
+    expect("run names fit verify.py (core-*, client-*, minds-*; at most 56 characters)",
            all(re.fullmatch(r"[a-z0-9-]+", re.sub(r"[^a-z0-9]+", "-", x["id"].lower())) for x in entries))
     with tempfile.TemporaryDirectory() as t:
         mq = Path(t)
