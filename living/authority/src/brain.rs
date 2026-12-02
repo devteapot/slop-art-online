@@ -170,6 +170,8 @@ struct Ev<'a> {
     /// Whether this character perceives through heed (`heed::applies`): its individual queries
     /// read its heeded set, its counts the individuals and the throng.
     heed: bool,
+    /// The `delegate` leaf running in this evaluation, if one is (docs/NEURAL_BODY.md §3(c)).
+    delegating: Option<crate::delegation::Delegated>,
 }
 
 /// Work that, once begun under an `if`, is finished even after the `if`'s condition stops
@@ -212,7 +214,7 @@ pub fn evaluate(ctx: &ReducerContext, id: u32, now: u64) {
     let part = common::detail_span("load.ev");
     let acting = cur.as_ref().map_or(false, |a| act::held(a.node));
     let heed = crate::heed::applies(ctx, id);
-    let mut ev = Ev { ctx, now, w, me, at, needs, vit, orig: st.clone(), st, g, scene: None, smelled: None, smell: false, running: None, path: Vec::new(), status: String::new(), visits: 0, last_fail: String::new(), want: (String::new(), 0), answers: (0, 0), run: None, spacing: Default::default(), latched: None, acting, done: None, heed };
+    let mut ev = Ev { ctx, now, w, me, at, needs, vit, orig: st.clone(), st, g, scene: None, smelled: None, smell: false, running: None, path: Vec::new(), status: String::new(), visits: 0, last_fail: String::new(), want: (String::new(), 0), answers: (0, 0), run: None, spacing: Default::default(), latched: None, acting, done: None, heed, delegating: None };
     // A pace aside (an `aside` skill in the script) is a short walk that finishes on its own too.
     let sc = common::scripts(ctx);
     ev.latched = cur.filter(|a| a.revision == ev.st.revision && (sc.skills().get(&a.skill).is_some_and(|k| k.latch) || sc.shows().aside(&a.skill))).map(|a| a.node);
@@ -263,7 +265,7 @@ pub fn resolve_for(ctx: &ReducerContext, id: u32, t: &Target, now: u64) -> Resul
     let at = pos(&body, now);
     let needs = common::needs(&vit, now);
     let heed = crate::heed::applies(ctx, id);
-    let mut ev = Ev { ctx, now, w: common::world(ctx), me, at, needs, vit, orig: st.clone(), st, g, scene: None, smelled: None, smell: false, running: None, path: Vec::new(), status: String::new(), visits: 0, last_fail: String::new(), want: (String::new(), 0), answers: (0, 0), run: None, spacing: Default::default(), latched: None, acting: false, done: None, heed };
+    let mut ev = Ev { ctx, now, w: common::world(ctx), me, at, needs, vit, orig: st.clone(), st, g, scene: None, smelled: None, smell: false, running: None, path: Vec::new(), status: String::new(), visits: 0, last_fail: String::new(), want: (String::new(), 0), answers: (0, 0), run: None, spacing: Default::default(), latched: None, acting: false, done: None, heed, delegating: None };
     match ev.sensed(t) {
         Some(r) => Ok(r),
         None => Err(ev.unresolved(t)),
@@ -866,6 +868,7 @@ impl<'a> Ev<'a> {
                     Err(why) => self.say_failed(id, n, &why),
                 }
             }
+            Node::Delegate(d) => self.delegate(d, id, n),
             Node::Think(reason) => {
                 // A fresh decision is not immediately second-guessed.
                 let settled = self.now.saturating_sub(self.st.deliberated_ms) > 45_000;
@@ -949,6 +952,49 @@ impl<'a> Ev<'a> {
         }
         self.last_fail = format!("say: {why}");
         St::Fail
+    }
+
+    /// A `delegate` leaf (docs/NEURAL_BODY.md §3(c)): while it runs, the body controller has the
+    /// character's movement and combat inputs within its skills (`delegation::input_for`); the leaf itself
+    /// starts nothing. It fails while its law is off, for a played character, when its target is
+    /// not perceived, or (before it runs) while its entry does not hold; it is done when its exit
+    /// holds. Its conditions and target read the character's own perception, as any leaf's.
+    fn delegate(&mut self, d: &living_rules::graph::DelegateNode, id: u16, n: &Node) -> St {
+        if !crate::delegation::on(self.ctx) {
+            return self.leaf_fail(id, "delegate: in this world a plan carries out its own steps");
+        }
+        if !self.me.ai {
+            return self.leaf_fail(id, "delegate: a person's movement and fighting are their own");
+        }
+        let target = match &d.target {
+            Some(t) => match self.sensed(t) {
+                Some(r) => if r.class == 3 { r.id as u32 } else { 0 },
+                None => {
+                    let (_, why) = self.unresolved(t);
+                    return self.leaf_fail(id, &format!("delegate: {why}"));
+                }
+            },
+            None => 0,
+        };
+        let rev = self.st.revision;
+        let running = self.ctx.db.body_slot().actor().find(self.me.id).is_some_and(|s| s.revision == rev && s.node == id);
+        if !running {
+            if let Some(c) = &d.enter {
+                if !self.cond(c) {
+                    return self.leaf_fail(id, &format!("delegate: not while {}", graph::describe_cond(c)));
+                }
+            }
+        }
+        if let Some(c) = &d.exit {
+            if self.cond(c) {
+                return St::Ok;
+            }
+        }
+        let label = graph::describe(n);
+        self.delegating = Some(crate::delegation::Delegated { node: id, role: self.me.kind.to_string(), goal: d.goal.clone(), target, skills: d.skills.clone(), label: label.clone() });
+        self.running = Some(id);
+        self.status = label;
+        St::Run
     }
 
     fn leaf_fail(&mut self, id: u16, why: &str) -> St {
@@ -2302,14 +2348,38 @@ impl<'a> Ev<'a> {
         let _part = common::detail_span("noticed.structures");
         let mut seen = crate::seen_structures::Look::default();
         let new: Vec<usize> = if laws.notice_inplace {
-            let ids = self.new_structures_in_place(&laws, &mut seen);
-            if ids.is_empty() {
+            let mut new_rows = self.new_structures_in_place(&laws, &mut seen);
+            if new_rows.is_empty() {
                 // An unchanged look can still have migrated legacy familiarity.
                 seen.write(self.ctx);
                 return;
             }
+            // Remains are single-tile and never join with other structures, so when every new
+            // structure in sight is a remains we can announce them directly without building or
+            // cloning the full `self.structures()` list of all structures in sight.
+            if new_rows.iter().all(|(s, _)| s.kind == "remains") {
+                seen.write(self.ctx);
+                common::diag(|| "noticed:structures_new", new_rows.len() as u64);
+                new_rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+                let mut counted = Vec::new();
+                let mut known = None;
+                for (s, dist) in &new_rows {
+                    if s.owner != self.me.id {
+                        let (species, readable) = common::remains_label(self.ctx, s.id, s.owner);
+                        let named = &*species == "person" && known.get_or_insert_with(|| crate::perception::known_name_ids(self.ctx, &self.me)).contains(&s.owner);
+                        if named || readable {
+                            self.notice_remains(s.owner, (s.x, s.y), *dist);
+                        } else {
+                            let group = if &*species == "person" { "stranger".to_owned() } else { species.to_string() };
+                            counted.push((s.owner, (s.x, s.y), *dist, group));
+                        }
+                    }
+                }
+                self.finish_counted_remains(now, at, counted);
+                return;
+            }
             common::diag(|| "notice_inplace:listed", 1);
-            let ids: std::collections::HashSet<u64> = ids.into_iter().collect();
+            let ids: std::collections::HashSet<u64> = new_rows.into_iter().map(|(s, _)| s.id).collect();
             self.structures().iter().enumerate().filter(|(_, (s, _))| ids.contains(&s.id)).map(|(i, _)| i).collect()
         } else {
             let ids: Vec<_> = self.structures().iter().map(|(s, _)| (s.id, s.chunk)).collect();
@@ -2385,6 +2455,10 @@ impl<'a> Ev<'a> {
             // Whose it is, only as the line names them (house-owner-label).
             crate::perceive::percept_owned(self.ctx, &self.me, now, "saw", if whose.is_some() { *owner } else { 0 }, 0, pos, text, 0.35);
         }
+        self.finish_counted_remains(now, at, counted);
+    }
+
+    fn finish_counted_remains(&self, now: u64, at: (f32, f32), counted: Vec<(u32, (f32, f32), f32, String)>) {
         if let [only] = counted.as_slice() {
             self.notice_remains(only.0, only.1, only.2);
         } else if let Some(nearest) = counted.first() {
@@ -2470,7 +2544,7 @@ impl<'a> Ev<'a> {
     /// (pruning spares legacy rows in the last look's disc). Only structures built since or come
     /// into sight are checked. `notice_delta_check` verifies that skipped IDs are recognized.
     /// A look that finds no valid row checks everything.
-    fn new_structures_in_place(&mut self, laws: &living_rules::script::Laws, look: &mut crate::seen_structures::Look) -> Vec<u64> {
+    fn new_structures_in_place(&mut self, laws: &living_rules::script::Laws, look: &mut crate::seen_structures::Look) -> Vec<(std::rc::Rc<Structure>, f32)> {
         let (check, delta, delta_check) = (laws.notice_inplace_check, laws.notice_delta, laws.notice_delta_check);
         let (ctx, me, now, at) = (self.ctx, self.me.id, self.now, self.at);
         let r = common::sight_for(ctx, me, &self.w, now);
@@ -2480,7 +2554,7 @@ impl<'a> Ev<'a> {
             common::diag(|| if last.is_some() { "notice_delta:incremental" } else { "notice_delta:whole" }, 1);
         }
         let mut recent: Vec<u32> = Vec::new();
-        let mut other: Vec<(u64, u32, f32)> = Vec::new();
+        let mut other: Vec<(std::rc::Rc<Structure>, f32)> = Vec::new();
         let mut passed: Vec<(u64, u32)> = Vec::new();
         let mut top = 0u64;
         // A whole chunk whose rows all pass is passed at once (growth-fix-2: a battle's remains
@@ -2490,7 +2564,7 @@ impl<'a> Ev<'a> {
         // check laws, which list every passed row. Its rows in sight still count for `top`.
         const MARGIN: f32 = 0.05;
         let whole_ok = last.is_some() && !(delta_check || check);
-        let mut visit = |s: &Structure, d: f32| {
+        let mut visit = |s: &std::rc::Rc<Structure>, d: f32| {
             if let Some(l) = &last {
                 if s.id <= l.max_structure && common::dist((l.x, l.y), (s.x, s.y)) <= l.r {
                     if delta_check || check {
@@ -2504,25 +2578,44 @@ impl<'a> Ev<'a> {
             if lately(k) {
                 recent.push(k);
             } else {
-                other.push((s.id, s.chunk, d));
+                other.push((s.clone(), d));
             }
         };
         for c in living_rules::map::chunks_around(at.0, at.1, r) {
-            let (list, brief) = common::chunk_brief(ctx, c);
+            let (list, brief, by_id) = common::chunk_brief(ctx, c);
             if whole_ok {
                 let l = last.as_ref().unwrap();
-                if let Some(b) = brief.filter(|b| b.max_id <= l.max_structure && b.farthest((l.x, l.y)) <= l.r - MARGIN) {
-                    common::diag(|| "notice_delta:chunk_passed", 1);
-                    if b.farthest(at) <= r - MARGIN {
-                        top = top.max(b.max_id);
-                    } else {
-                        for s in list.iter() {
-                            if common::dist(at, (s.x, s.y)) <= r {
-                                top = top.max(s.id);
+                if let Some(b) = brief.filter(|b| b.farthest((l.x, l.y)) <= l.r - MARGIN) {
+                    if b.max_id <= l.max_structure {
+                        common::diag(|| "notice_delta:chunk_passed", 1);
+                        if b.farthest(at) <= r - MARGIN {
+                            top = top.max(b.max_id);
+                        } else {
+                            for s in list.iter() {
+                                if common::dist(at, (s.x, s.y)) <= r {
+                                    top = top.max(s.id);
+                                }
                             }
                         }
+                        continue;
                     }
-                    continue;
+                    // The chunk lies wholly inside both the last look's disc and this one, but
+                    // has new rows (`b.max_id > l.max_structure`, e.g. fresh remains): skip every
+                    // row with `id <= l.max_structure` via binary search on `by_id` and visit only
+                    // the new tail in `list`'s original order.
+                    if b.farthest(at) <= r - MARGIN {
+                        top = top.max(b.max_id);
+                        let start = by_id.partition_point(|&(id, _)| id <= l.max_structure);
+                        common::diag(|| "notice_delta:chunk_tail_passed", start as u64);
+                        let mut idxs: Vec<usize> = by_id[start..].iter().map(|&(_, i)| i).collect();
+                        idxs.sort_unstable();
+                        for i in idxs {
+                            let s = &list[i];
+                            let d = common::dist(at, (s.x, s.y));
+                            visit(s, d);
+                        }
+                        continue;
+                    }
                 }
             }
             for s in list.iter() {
@@ -2554,25 +2647,25 @@ impl<'a> Ev<'a> {
             }
         }
         if !laws.seen_ranges || laws.seen_ranges_check || check {
-            other.sort_by(|a, b| a.2.total_cmp(&b.2));
+            other.sort_by(|a, b| a.1.total_cmp(&b.1));
         }
         if check {
             // The full list's split, less what the last look lets this one pass over (`delta`).
             let full: Vec<u64> = self.structures().iter().filter(|(s, _)| !passed.contains(&(s.id, s.chunk)) && !lately(structure_key(s.id))).map(|(s, _)| s.id).collect();
             let seen_n = self.structures().iter().filter(|(s, _)| !passed.contains(&(s.id, s.chunk))).count() - full.len();
             common::diag(|| "notice_inplace:checked", 1);
-            if full.iter().ne(other.iter().map(|(id, _, _)| id)) || seen_n != recent.len() {
+            if full.iter().ne(other.iter().map(|(s, _)| &s.id)) || seen_n != recent.len() {
                 common::diag(|| "notice_inplace:differed", 1);
-                log::error!("notice_inplace of {me}: in place {:?} ({} seen lately) differs from the full list's {:?} ({seen_n})", other.iter().map(|o| o.0).collect::<Vec<_>>(), recent.len(), full);
+                log::error!("notice_inplace of {me}: in place {:?} ({} seen lately) differs from the full list's {:?} ({seen_n})", other.iter().map(|(s, _)| s.id).collect::<Vec<_>>(), recent.len(), full);
             }
         }
         for k in recent {
             self.recently_seen(k);
         }
         let mut new = Vec::new();
-        for (id, chunk, _) in other {
-            if self.new_structure(laws, look, id, chunk) {
-                new.push(id);
+        for (s, d) in other {
+            if self.new_structure(laws, look, s.id, s.chunk) {
+                new.push((s, d));
             }
         }
         new
@@ -2646,7 +2739,10 @@ impl<'a> Ev<'a> {
         // graph's to interrupt (only a reflex does, in `leaf`). A leaf whose own activity lost
         // its target has broken it off and told why already (`act::lost`, in `Node::Do`).
         if let Some(a) = ctx.db.activity().id().find(id) {
-            if act::held(a.node) {
+            if a.node == act::PLAYER && self.delegating.is_some() {
+                // The body controller's own input under the delegated leaf: the leaf stays the
+                // plan's running step (docs/NEURAL_BODY.md).
+            } else if act::held(a.node) {
                 self.running = Some(a.node);
                 self.status = format!("{} (decided)", a.label);
                 self.path.clear();
@@ -2657,6 +2753,10 @@ impl<'a> Ev<'a> {
             }
         }
         drop(cancel);
+        // The delegated leaf's slot follows this evaluation (written only on a change; nothing read
+        // while the `body_delegate_on` law is off).
+        let delegated = self.delegating.take();
+        crate::delegation::sync_slot(ctx, id, self.st.revision, delegated.as_ref(), self.now);
         let mind = common::detail_span("after.mind");
         if self.me.ai {
             match result {

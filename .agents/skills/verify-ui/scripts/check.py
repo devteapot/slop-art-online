@@ -957,6 +957,186 @@ def film(run, c):
     c.check(s, "the next start reads it back", (((dump(out2, "05") or {}).get("extra") or {}).get("film")) == "screen", str(((dump(out2, "05") or {}).get("extra") or {}).get("film")))
 
 
+@scenario("graphics")
+def graphics(run, c):
+    """Quality and 3D render scale (`graphics.rs`, Settings › Play): a fresh settings file starts
+    at High and 100% with no composite (the 3D camera at the whole 1600x900 picture, `upscale`
+    null) and Gaussian shadows, which Low and Medium keep (look-dev 4b); 75% renders
+    1200x675 and composites it through the clamped Catmull-Rom + CAS material (look-dev 4c); 100%
+    tears that down; the
+    file keeps the last choices and the next start reads them back. `LIVING_GAME_QUALITY`,
+    `LIVING_GAME_RENDER_SCALE` and `LIVING_GAME_PERF` must not be set."""
+    s = "graphics"
+    for k in ("LIVING_GAME_QUALITY", "LIVING_GAME_RENDER_SCALE", "LIVING_GAME_PERF"):
+        if os.environ.get(k):
+            c.check(s, f"{k} is unset (it overrides the settings file)", False, os.environ[k])
+            return
+    out0 = os.path.join(ROOT, ".local/living/verify", run, "ui", f"graphics-{THEME}" if THEME else "graphics")
+    st = os.path.join(out0, "settings.json")
+    if os.path.exists(st):
+        os.remove(st)
+    open_settings = "click:@menu;wait:0.4;click:@menu:Settings;wait:0.6;cursor:0.55,0.5;scroll:-700;wait:0.3;"
+    plan = ("ready;wait:2;dump:01;shot:01_high_100;" + open_settings
+            + "click:@settings:quality:low;wait:0.5;dump:02;"
+            + "click:@settings:quality:medium;wait:0.3;click:@settings:render_scale:75;wait:1.0;dump:03;key:Escape:tap;wait:0.8;dump:04;shot:04_medium_75;"
+            + open_settings + "click:@settings:render_scale:100;wait:1.0;dump:05;click:@settings:render_scale:75;wait:1.0;key:Escape:tap;wait:0.5;dump:06;quit")
+    out, code, text = drive(run, s, plan)
+    c.check(s, "client ran and joined", code == 0, text[-300:])
+    x = lambda o, k: ((dump(o, k) or {}).get("extra") or {})
+    d = {k: x(out, k) for k in ("01", "02", "03", "04", "05", "06")}
+    g = lambda e: (e.get("quality"), e.get("render_scale"), e.get("render_scale_px"), e.get("upscale"), e.get("shadow_filter"))
+    c.check(s, "a fresh settings file starts at High and 100%, saving no choice", d["01"].get("quality") == "high" and d["01"].get("render_scale") == "100"
+            and d["01"].get("quality_saved") is None and d["01"].get("render_scale_saved") is None, str(g(d["01"])))
+    c.check(s, "at 100% the 3D camera draws the whole picture with no composite", d["01"].get("render_scale_px") == [W, H] and d["01"].get("upscale") is None, str(g(d["01"])))
+    c.check(s, "High filters shadows Gaussian", d["01"].get("shadow_filter") == "Gaussian", str(g(d["01"])))
+    c.check(s, "Low keeps Gaussian shadows", d["02"].get("quality") == "low" and d["02"].get("shadow_filter") == "Gaussian", str(g(d["02"])))
+    c.check(s, "Medium keeps Gaussian shadows", d["03"].get("quality") == "medium" and d["03"].get("shadow_filter") == "Gaussian", str(g(d["03"])))
+    up = d["04"].get("upscale") or {}
+    c.check(s, "75% renders the 3D at 1200x675", d["03"].get("render_scale_px") == [1200, 675] and d["04"].get("render_scale_px") == [1200, 675], str(g(d["04"])))
+    c.check(s, "a scaled picture is composited with Catmull-Rom + CAS, then clamped", up.get("method") == "catmull-rom+cas-clamped" and 0.0 <= (up.get("sharpness") if up.get("sharpness") is not None else -1) <= 1.0, str(up))
+    c.check(s, "back to 100%: no composite, the whole picture again", d["05"].get("render_scale_px") == [W, H] and d["05"].get("upscale") is None, str(g(d["05"])))
+    t = log(out)
+    c.check(s, "the log names the scaled composite and its teardown", "graphics: render scale 75 (1200x675 -> 1600x900" in t and "graphics: render scale native (1600x900)" in t)
+    c.check(s, "the log names each choice", t.count("settings: quality: ") == 2 and t.count("settings: render scale: ") == 3, f"{t.count('settings: quality: ')} quality, {t.count('settings: render scale: ')} scale")
+    saved = json.load(open(st)) if os.path.exists(st) else {}
+    c.check(s, "the settings file keeps the last choices", (saved.get("quality"), saved.get("render_scale")) == ("medium", "75"), str((saved.get("quality"), saved.get("render_scale"))))
+    out2, code2, _ = drive(run, s, "ready;wait:2;dump:07;quit")
+    e = x(out2, "07")
+    c.check(s, "the next start reads them back", e.get("quality") == "medium" and e.get("render_scale") == "75" and e.get("render_scale_px") == [1200, 675]
+            and (e.get("upscale") or {}).get("method") == "catmull-rom+cas-clamped" and e.get("shadow_filter") == "Gaussian", str(g(e)))
+
+
+@scenario("light")
+def light(run, c):
+    """The light (`style::Look`, Settings › Play › Light), character rim (`style::CharRim`,
+    Settings › Play › Character rim), outline weight (`style::OutlineWeight`, Settings › Play ›
+    Outline weight), and colour grade (`post::Grade`, Settings › Play › Colour grade): a fresh
+    settings file starts Classic with rim Subtle, outline weight Standard, and grade Natural and
+    saves none; Settings sets Look-dev, Strong, Bold and Vivid and the file keeps them; the next
+    start reads them back. Then the live script's `light:`, `rim:`, `outline:` and `grade:` switch
+    them in one view: Look-dev changes the picture, Classic between two Look-devs returns to it,
+    the rim and outline weight change people only, and the colour grade changes the picture. Stills
+    `01_classic` … `09_grade_soft` for the eye. `LIVING_GAME_LOOK`, `LIVING_GAME_CHAR_RIM`,
+    `LIVING_GAME_OUTLINE_WEIGHT` and `LIVING_GAME_GRADE` must not be set."""
+    s = "light"
+    for k in ("LIVING_GAME_LOOK", "LIVING_GAME_CHAR_RIM", "LIVING_GAME_OUTLINE_WEIGHT", "LIVING_GAME_GRADE"):
+        if os.environ.get(k):
+            c.check(s, f"{k} is unset (it overrides the settings file)", False, os.environ[k])
+            return
+    out0 = os.path.join(ROOT, ".local/living/verify", run, "ui", f"light-{THEME}" if THEME else "light")
+    st = os.path.join(out0, "settings.json")
+    if os.path.exists(st):
+        os.remove(st)
+    open_settings = "click:@menu;wait:0.4;click:@menu:Settings;wait:0.6;"
+    plan = ("ready;wait:2;dump:01;" + open_settings + "click:@settings:light:lookdev;wait:0.4;dump:02;shot:02_settings;"
+            "click:@settings:char_rim:strong;wait:0.4;dump:03;"
+            "scroll:-240;wait:0.3;click:@settings:outline_weight:bold;wait:0.4;dump:04;"
+            "click:@settings:grade:vivid;wait:0.4;dump:05;key:Escape:tap;wait:0.4;quit")
+    out, code, text = drive(run, s, plan)
+    c.check(s, "client ran and joined", code == 0, text[-300:])
+    x = lambda o, k: ((dump(o, k) or {}).get("extra") or {})
+    first = x(out, "01")
+    c.check(
+        s,
+        "a fresh settings file starts Classic, rim Subtle, outline Standard, grade Natural, and saves no choice",
+        (
+            first.get("light"), first.get("char_rim"), first.get("outline_weight"), first.get("grade"),
+            first.get("light_saved"), first.get("char_rim_saved"), first.get("outline_weight_saved"), first.get("grade_saved"),
+            first.get("crevice_ao"),
+        )
+        == ("classic", "subtle", "standard", "natural", None, None, None, None, False),
+        str((
+            first.get("light"), first.get("char_rim"), first.get("outline_weight"), first.get("grade"),
+            first.get("light_saved"), first.get("char_rim_saved"), first.get("outline_weight_saved"), first.get("grade_saved"),
+            first.get("crevice_ao"),
+        )),
+    )
+    c.check(
+        s,
+        "Settings › Play › Light sets Look-dev (crevice_ao on at High), Character rim Strong, Outline weight Bold, Colour grade Vivid",
+        x(out, "02").get("light") == "lookdev"
+        and x(out, "02").get("crevice_ao") is True
+        and x(out, "03").get("char_rim") == "strong"
+        and x(out, "04").get("outline_weight") == "bold"
+        and x(out, "05").get("grade") == "vivid",
+        str((x(out, "02").get("light"), x(out, "02").get("crevice_ao"), x(out, "03").get("char_rim"), x(out, "04").get("outline_weight"), x(out, "05").get("grade"))),
+    )
+    c.check(
+        s,
+        "the log names each choice",
+        log(out).count("settings: light: ") == 1
+        and log(out).count("settings: character rim: ") == 1
+        and log(out).count("settings: outline weight: ") == 1
+        and log(out).count("settings: colour grade: ") == 1,
+    )
+    saved = json.load(open(st)) if os.path.exists(st) else {}
+    c.check(
+        s,
+        "the settings file keeps all four",
+        (saved.get("light"), saved.get("char_rim"), saved.get("outline_weight"), saved.get("grade")) == ("lookdev", "strong", "bold", "vivid"),
+        str((saved.get("light"), saved.get("char_rim"), saved.get("outline_weight"), saved.get("grade"))),
+    )
+    seq = [
+        ("classic", "subtle", "standard", "natural"),
+        ("lookdev", "subtle", "standard", "natural"),
+        ("classic", "subtle", "standard", "natural"),
+        ("lookdev", "strong", "standard", "natural"),
+        ("lookdev", "off", "standard", "natural"),
+        ("lookdev", "subtle", "bold", "natural"),
+        ("lookdev", "subtle", "fine", "natural"),
+        ("lookdev", "subtle", "standard", "vivid"),
+        ("lookdev", "subtle", "standard", "soft"),
+    ]
+    names = ["01_classic", "02_lookdev", "03_classic", "04_rim_strong", "05_rim_off", "06_outline_bold", "07_outline_fine", "08_grade_vivid", "09_grade_soft"]
+    shots = "".join(f"light:{l};rim:{r};outline:{o};grade:{g};wait:0.8;shot:{n};" for (l, r, o, g), n in zip(seq, names))
+    # A resident held still beside me, the cursor in the world (the dump's `seen`), the start's
+    # notes faded, and clear daytime on the clock (a prior `body-clock` run leaves the world at
+    # night, and a rainstorm transition during the shot window shifts the whole frame between
+    # the two Classic shots).
+    a, _ = residents(run)
+    out2, code2, _ = drive(
+        run,
+        s,
+        "ready;wait:2;dump:00;sync:noon;sync:scene;cursor:0.70,0.55;wait:6;" + shots + "dump:06;quit",
+        places=[f"{a}:-1.5:1.5"],
+        syncs=["noon=sql|UPDATE world SET epoch_ms = {epoch_at:15} WHERE id = 0;set_weather|false|600"],
+        env={"LIVING_GAME_WEATHER": "clear"},
+    )
+    c.check(
+        s,
+        "the next start reads them back",
+        (x(out2, "00").get("light"), x(out2, "00").get("char_rim"), x(out2, "00").get("outline_weight"), x(out2, "00").get("grade")) == ("lookdev", "strong", "bold", "vivid"),
+        str((x(out2, "00").get("light"), x(out2, "00").get("char_rim"), x(out2, "00").get("outline_weight"), x(out2, "00").get("grade"))),
+    )
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        c.check(s, "pixels: numpy and Pillow are available (uv run --with pillow --with numpy)", False)
+        return
+    shot = {n: np.asarray(Image.open(os.path.join(out2, f"{n}.png")).convert("RGB")).astype(int) for n in names}
+    h, w = shot[names[0]].shape[:2]
+    near = np.zeros((h, w), bool)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for b in (dump(out2, "06") or {}).get("seen") or []:
+        (hx, hy), (fx, fy) = b["head"], b["feet"]
+        tall = max(abs(fy - hy), 8.0)
+        near |= (np.abs(xx - (hx + fx) / 2) <= 0.4 * tall) & (yy >= min(hy, fy) - 0.15 * tall) & (yy <= max(hy, fy) + 0.1 * tall)
+    changed = lambda p, q: (np.abs(shot[p] - shot[q]).max(2) > 6).mean() * 100
+    base = changed("01_classic", "03_classic")
+    look = changed("01_classic", "02_lookdev")
+    c.check(s, "Look-dev changes the picture", look > base + 5, f"{look:.2f}% against {base:.2f}% between the Classics")
+    # People walk and the sun moves meanwhile: Classic after Look-dev is Classic again, the two
+    # Classics far closer than either is to Look-dev.
+    c.check(s, "Classic after Look-dev is Classic again", base <= 0.35 * min(look, changed("02_lookdev", "03_classic")), f"{base:.2f}% between the Classics, {look:.2f}% to Look-dev")
+    rim = np.abs(shot["04_rim_strong"] - shot["05_rim_off"]).max(2) > 6
+    c.check(s, "the rim changes people, little else", (rim & near).sum() > 40 and (rim & ~near).mean() * 100 <= base * 1.25 + 0.5, f"{int((rim & near).sum())} px on people, {(rim & ~near).mean() * 100:.2f}% elsewhere")
+    outline = np.abs(shot["06_outline_bold"] - shot["07_outline_fine"]).max(2) > 6
+    c.check(s, "outline weight changes people, little else", (outline & near).sum() > 40 and (outline & ~near).mean() * 100 <= base * 1.25 + 0.5, f"{int((outline & near).sum())} px on people, {(outline & ~near).mean() * 100:.2f}% elsewhere")
+    grade_diff = changed("08_grade_vivid", "09_grade_soft")
+    c.check(s, "colour grade Vivid vs Soft changes the picture", grade_diff > base + 3, f"{grade_diff:.2f}% against {base:.2f}% between the Classics")
+
+
 @scenario("hair")
 def hair(run, c):
     """The hair shine (`style::HAIR_SHINES`, Settings › Play › Hair shine): a fresh settings file
@@ -4665,11 +4845,19 @@ def far(run, c):
     r = subprocess.run([sys.executable, install, f"verify-{run}", overlay], capture_output=True, text=True)
     c.check(s, "the 4 m overlay is installed", r.returncode == 0, (r.stdout + r.stderr)[-300:])
     line = "Hello over there."
-    plan = ("ready;sync:scene;wait:2.5;point:{B};wait:0.8;shot:01_near;dump:01;"
+    # At the island arrival, passing residents can overlap the subject in screen space and
+    # correctly win the hover pick. Stage the same near/far placements on open grass.
+    spot = ""
+    syncs = []
+    if verify.load(run)["seed"] == "island":
+        ax, ay = UNHEARD_SPOT
+        spot = "sync:spot;"
+        syncs.append(f"spot=place_at|{{me}}|{ax}|{ay}")
+    plan = (f"ready;{spot}sync:scene;wait:2.5;point:{{B}};wait:0.8;shot:01_near;dump:01;"
             "sync:away;wait:3;point:{B};wait:0.8;shot:02_far;dump:02;key:Enter:tap;wait:0.6;shot:03_to_far;dump:03;"
             f"type:{line};enter;wait:1.5;dump:04;key:Escape:tap;wait:0.3;"
             "sync:back;wait:3;point:{B};wait:0.8;shot:05_close;dump:05;quit").replace("{B}", str(b))
-    syncs = [f"away=place_at|{b}|(mx+6.0)|(my)", f"back=place_at|{b}|(mx+2.0)|(my)"]
+    syncs += [f"away=place_at|{b}|(mx+6.0)|(my)", f"back=place_at|{b}|(mx+2.0)|(my)"]
     try:
         out, code, text = drive(run, s, plan, places=[f"{b}:2:0"], syncs=syncs)
     finally:
@@ -6265,6 +6453,169 @@ def windup(run, c):
     c.check(s, "old timing: clip onset waits for delayed display clock now_ms >= act_ms",
             len(old_onsets) >= 2 and all(nd is not None and nd >= -5.0 for _, _, _, nd, _ in old_onsets),
             f"live={live_onsets} old={old_onsets}")
+
+
+def body_of(d, cid):
+    """A drawn body's entry in a dump's `bodies` (None when not drawn)."""
+    return next((b for b in ((d or {}).get("bodies") or {}).get("drawn") or [] if b["id"] == cid), None)
+
+
+def stale_stands(b):
+    """Standing loops blended in a body's `Anim` other than the one its `Motion` asks for now."""
+    return [(clip, round(w, 3)) for clip, w in (b or {}).get("stands") or [] if clip != b.get("stand") and w > 0.02]
+
+
+def body_pose(b):
+    """What a drawn body shows, recorded in body-return.json."""
+    if not b:
+        return None
+    return {"stand": b.get("stand"), "action": b.get("action"), "seat": b.get("seat"), "stale": stale_stands(b)}
+
+
+BACK_DUMPS = 24
+
+
+def rests_seated(cid):
+    """town.rs: a resident resting outdoors in dry weather sits on the ground unless
+    `world::hash(id, 0x5e47)` (`living_rules::cover::placement_sample`) is under 0.3."""
+    m = 0xFFFFFFFF
+    h = ((cid * 0x9E3779B1) & m) ^ ((0x5e47 * 0x85EBCA77) & m)
+    h ^= h >> 15
+    h = (h * 0x2C1B3C6D) & m
+    h ^= h >> 12
+    return (h & 0xFFFF) / 65535.0 >= 0.3
+
+
+@scenario("body-return", explicit=True)
+def body_return(run, c):
+    """A character returning to sight after leaving comes back on a new body with its state now
+    (regression test from battle-spikes / battle-simplify). Three residents beside me in the
+    crowded street at noon (sight 11 m, `fov_on` off): A stands, C rests (sits on the ground),
+    B stands. At `away` all three are put 30 m off (`place_at`), out of sight; while away (`change`)
+    A is told to rest (it sits) and its health set to 30 (`admin_set_vitals`: a wound, the health
+    band on its plate), C is told to wait (it gets up), and B's look key is changed to another
+    resident's line (owner SQL on `look`). At `back` they are put back beside me. Dumps every 0.1 s
+    from `back`: each body as drawn (`bodies`: its entity, standing loop, one-shot, its `Anim`'s
+    standing loops and its seat) and each plate's health. Every returner must be built new with
+    its current state: A seated and wounded, C standing in every drawn frame with no seat or seated
+    loop left in its clips, B in its new look. Admin calls and SQL are scene setup."""
+    s = "body-return"
+    # A and C sit when they rest: town.rs stands about three in ten at ease instead, by their id.
+    pool = residents(run, 12)
+    sitters = [i for i in pool if rests_seated(i)]
+    others = [i for i in pool if i not in sitters[:2]]
+    ids = sitters[:2] + others[:1]
+    c.check(s, "three adult residents to borrow, two who sit when they rest", len(ids) == 3, f"{ids} from {pool}")
+    if len(ids) < 3:
+        return
+    a_id, c_id, b_id = ids
+    looks = {r["id"]: r["line"] for r in sql(run, "SELECT id, line FROM look")}
+    vit = (sql(run, f"SELECT hp, max_hp FROM vitals WHERE id = {a_id}") or [{}])[0]
+    old_line = looks.get(b_id, "")
+    new_line = next((l for i, l in sorted(looks.items()) if l and l != old_line and i not in ids), "")
+    c.check(s, "B has a look and another line to change it to", old_line and new_line, f"#{b_id} {old_line!r} -> {new_line!r}")
+    if not (old_line and new_line):
+        return
+    rest = json.dumps(json.dumps({"do": "rest"}))
+    wait = json.dumps(json.dumps({"wait": 600}))
+    syncs = ["start=sql|SELECT id, x, y FROM body WHERE id = {me}",
+             'setup=set_world_law|"fov_on"|"false";place_at|{me}|420.5|255.5;set_weather|false|900',
+             "noon=sql|UPDATE world SET epoch_ms = {epoch_at:12} WHERE id = 0",
+             f"sit=set_behavior|{c_id}|{rest}",
+             f"away=place_at|{a_id}|(mx+30)|(my);place_at|{c_id}|(mx-30)|(my);place_at|{b_id}|(mx)|(my+30)",
+             f"change=set_behavior|{a_id}|{rest};admin_set_vitals|{a_id}|30;set_behavior|{c_id}|{wait};sql|UPDATE look SET line = '{new_line}' WHERE id = {b_id}",
+             "held=sql|SELECT id, since_ms, until_ms FROM doing WHERE " + " OR ".join(f"id = {i}" for i in ids),
+             f"back=place_at|{a_id}|(mx+2.2)|(my);place_at|{c_id}|(mx-2.2)|(my);place_at|{b_id}|(mx)|(my+2.2)"]
+    back = "".join(f"wait:0.1;dump:b{i:02d};" + ("shot:02_back;" if i == 6 else "") for i in range(BACK_DUMPS))
+    plan = ("ready;sync:start;sync:noon;sync:setup;wait:2;sync:scene;look:180;cursor:0.5,0.55;wait:2;sync:sit;wait:5;dump:before;shot:00_before;"
+            "sync:away;wait:0.6;dump:away;sync:change;wait:1.2;dump:hidden;sync:back;" + back + "sync:held;wait:1;dump:late;shot:03_late;quit")
+    free = [f"{a_id}:2.2:0", f"{c_id}:-2.2:0", f"{b_id}:0:2.2"]
+    rec = {"ids": {"A": a_id, "C": c_id, "B": b_id}}
+    # Where I stood before the scene (its `start` snapshot), to put me back: later scenarios
+    # (battle-views) find their residents round where a newcomer arrives.
+    start = None
+    try:
+        with resident_fixture(run, ids):
+            # Start from a clean state: C standing, A unhurt, B in its old look, and all three out
+            # of my sight (420.5, 255.5), so B's look is read again as it comes into sight.
+            call_admin(run, "admin_set_vitals", [a_id, vit.get("max_hp") or vit.get("hp") or 100])
+            sql(run, f"UPDATE look SET line = '{old_line}' WHERE id = {b_id}", check=True)
+            for i, (dx, dy) in zip(ids, ((30, 0), (-30, 0), (0, 30))):
+                call_admin(run, "place_at", [i, 420.5 + dx, 255.5 + dy])
+                call_admin(run, "set_behavior", [i, json.dumps({"wait": 600})])
+            time.sleep(1.5)
+            # C's every frame (the feet log): what its clips play and where its hips are, from
+            # the frame it is first drawn again.
+            ev = os.path.join(ROOT, ".local/living/verify", run, "ui", s)
+            os.makedirs(ev, exist_ok=True)
+            feet = os.path.join(ev, "feet.jsonl")
+            env = {"LIVING_GAME_FEET": feet, "LIVING_GAME_FEET_ID": str(c_id)}
+            out, code, text = drive(run, s, plan, free=free, syncs=syncs, env=env)
+            c.check(s, "client ran and joined", code == 0, text[-300:])
+            L = log(out)
+            d0, da, dh, dl = (dump(out, n) or {} for n in ("before", "away", "hidden", "late"))
+            backs = [dump(out, f"b{i:02d}") or {} for i in range(BACK_DUMPS)]
+            sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
+            start = next(iter(((sc.get("snaps") or {}).get("start") or [{}])[0].get("rows") or []), None)
+            before = {k: body_of(d0, i) for k, i in (("A", a_id), ("C", c_id), ("B", b_id))}
+            rec["before"] = before
+            c.check(s, "before: A and B standing, C seated on the ground, all three drawn", all(before.values()) and before["A"]["stand"] != "sit_ground" and before["B"]["stand"] != "sit_ground" and before["C"]["stand"] == "sit_ground" and before["C"]["seat"],
+                    json.dumps(before)[:600])
+            look_b0 = next((x["look"] for x in d0.get("looks") or [] if x["id"] == b_id), None)
+            c.check(s, "before: B drawn in its old look", look_b0 == old_line, f"{look_b0!r} (row {old_line!r})")
+            gone = [i for i in ids if body_of(da, i) or body_of(dh, i)]
+            c.check(s, "away: none of the three drawn (out of sight)", not gone, f"still drawn {gone}")
+            held = {r["id"]: r for r in ((sc.get("snaps") or {}).get("held") or [{}])[0].get("rows", [])}
+            c.check(s, "back, the authority has A resting and C not", a_id in held and c_id not in held, f"doing rows {held}")
+            # Back: each body from the first dump it is drawn in.
+            first = {}
+            for k, i in (("A", a_id), ("C", c_id), ("B", b_id)):
+                first[k] = next((n for n, d in enumerate(backs) if body_of(d, i)), None)
+            rec["first_drawn_dump"] = first
+            c.check(s, f"back: all three drawn again within {BACK_DUMPS / 10:.1f} s", all(v is not None for v in first.values()), f"{first}")
+            if all(v is not None for v in first.values()):
+                seq = {k: [body_of(d, i) for d in backs[first[k]:]] + [body_of(dl, i)] for k, i in (("A", a_id), ("C", c_id), ("B", b_id))}
+                rec["back"] = {k: [body_pose(b) for b in v] for k, v in seq.items()}
+                again = {k: seq[k][0]["entity"] == before[k]["entity"] for k in seq}
+                rec["same_entity"] = again
+                c.check(s, "every body built new on return (no entity reused)", not any(again.values()), f"same entity {again}")
+                # A: seated now, and wounded.
+                a_seq = [b for b in seq["A"] if b]
+                a_anim = [b for b in a_seq if b.get("stands")]
+                c.check(s, "A drawn seated, its standing loop sit_ground in every dump from its first, never its old standing loop in its clips",
+                        a_seq and all(b["stand"] == "sit_ground" for b in a_seq) and a_anim and not any(stale_stands(b) for b in a_anim) and seq["A"][-1]["seat"],
+                        f"stands {[b['stand'] for b in a_seq][:4]}…; stale {[stale_stands(b) for b in a_anim if stale_stands(b)][:3]}; seat at late {seq['A'][-1]['seat']}; {len(a_anim)}/{len(a_seq)} with clips")
+                plates = lambda d: {p["id"]: p.get("hp") for p in (d or {}).get("plates") or []}
+                hp_a0, hp_al = plates(d0).get(a_id), plates(dl).get(a_id)
+                rec["plate_hp_A"] = [hp_a0, hp_al]
+                c.check(s, "A's plate shows its wound when back (health band under full; none or full before)", hp_al is not None and hp_al < 0.9 and (hp_a0 is None or hp_a0 > hp_al), f"before {hp_a0}, late {hp_al}")
+                # C: standing now, nothing of its seat left.
+                c_seq = [b for b in seq["C"] if b]
+                c_anim = [b for b in c_seq if b.get("stands")]
+                c.check(s, "C drawn standing, no seat and no seated loop in its clips in any dump from its first",
+                        c_seq and all(b["stand"] != "sit_ground" and not b["seat"] and b.get("action") not in ("stand_up_ground", "sit_ground_down") for b in c_seq) and c_anim and not any(stale_stands(b) or (b.get("ground_seat") or 0) > 0.01 for b in c_anim),
+                        f"stands {[b['stand'] for b in c_seq][:4]}…; actions {sorted({str(b.get('action')) for b in c_seq})}; stale {[stale_stands(b) for b in c_anim if stale_stands(b)][:3]}; seat {[b['seat'] for b in c_seq if b['seat']][:2]}; ground {max((b.get('ground_seat') or 0) for b in c_anim) if c_anim else None}")
+                # Every frame C is drawn at all after `back` (fade under 1): standing, its hips up,
+                # nothing of its seat in its clips.
+                t_back = script_t(L, "sync:back")
+                rows = [r for r in (feet_rows(feet, c_id) if os.path.exists(feet) else []) if t_back is not None and r["t"] >= t_back and (r.get("fade") if r.get("fade") is not None else 1.0) < 0.999]
+                hips = lambda r: r["hips_at"][1] - r["l"][3]
+                seated = [(round(r["t"] - t_back, 3), r.get("clip"), [(x, round(w, 2)) for x, w in r.get("stands") or [] if x == "sit_ground"], round(hips(r), 2), round(r["fade"], 2)) for r in rows
+                          if r.get("clip") in ("sit_ground", "sit_ground_down", "stand_up_ground") or any(x == "sit_ground" and w > 0.02 for x, w in r.get("stands") or []) or hips(r) < 0.6]
+                rec["C_frames"] = {"visible": len(rows), "first": rows[0] and {k: rows[0].get(k) for k in ("t", "entity", "clip", "stand", "stands", "fade")} if rows else None, "seated": seated[:20]}
+                c.check(s, "C in every frame it is drawn after back (fade under 1, feet log): standing clips, hips over 0.6 m, no seated loop blended", rows and not seated,
+                        f"{len(rows)} frames; seated in {len(seated)}: {seated[:6]}")
+                look_bl = next((x for x in dl.get("looks") or [] if x["id"] == b_id), {})
+                c.check(s, "B drawn in its new look, composed", look_bl.get("look") == new_line and look_bl.get("composed"), f"{look_bl}")
+                errors = [l for l in L.splitlines() if " ERROR " in l or "panicked" in l]
+                c.check(s, "no ERROR line or panic in the client log", not errors, f"{errors[:3]}")
+    finally:
+        call_admin(run, "admin_set_vitals", [a_id, vit.get("hp") or vit.get("max_hp") or 100])
+        sql(run, f"UPDATE look SET line = '{old_line}' WHERE id = {b_id}")
+        if start:
+            call_admin(run, "place_at", [start["id"], start["x"], start["y"]])
+    evidence = os.path.join(ROOT, ".local/living/verify", run, "ui", "body-return.json")
+    json.dump(rec, open(evidence, "w"), indent=1)
 
 
 def main():

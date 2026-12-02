@@ -26,6 +26,11 @@
 //!   Drawn yaw eases toward that, so a stop or a new aim never snaps.
 //! - **Indoors.** A sleeper, or someone resting at their own door, is in the house: not drawn
 //!   (`town.rs`); they reappear at the door when they come out.
+//! - **Leaving sight.** A body the authority stops sending fades out where it was and is then
+//!   despawned (a faint figure in the memory sight look goes at once if its character is sent
+//!   again). Anyone returning to sight is built anew from their current recipe and fades in;
+//!   `anim::clip_root` caches each shared clip file's root once so spawning does not re-parse the
+//!   clip glTF JSON.
 //! - **You** join at the `land` row's arrival point (`join`); the camera, the island's
 //!   streaming and the atmosphere follow your displayed body. The cursor meets the island's
 //!   ground for facing and click-to-move.
@@ -239,6 +244,15 @@ struct Shown {
     composed: bool,
 }
 
+/// `LIVING_GAME_PERF=diag`: how often bodies leave sight and are drawn new (`bodies:` lines,
+/// every 2 s).
+#[derive(Default)]
+struct Churn {
+    gone: u32,
+    new: u32,
+    next: f32,
+}
+
 /// A person drawn, as the UI dump reports them (`ui::DumpExtra::looks_json`).
 pub struct DrawnLook<'a> {
     pub id: u32,
@@ -353,6 +367,8 @@ pub struct Live {
     /// People redrawn in place for a new look ([`swap_look`]): the old body, kept drawn and
     /// moving with the new until the new is fitted, then faded out as the new fades in.
     swaps: Vec<(Entity, Entity, u32)>,
+    /// `LIVING_GAME_PERF=diag`: bodies leaving sight and drawn new since the last report.
+    churn: Churn,
     /// The world's look generation has been checked against the book (one warning at connect).
     looks_checked: bool,
 }
@@ -697,6 +713,17 @@ fn bodies(
         }
         keep
     });
+    if crate::perf::has("diag") {
+        live.churn.next -= dt;
+        if live.churn.next <= 0.0 {
+            live.churn.next = 2.0;
+            info!(
+                "bodies: in 2 s {} left sight, {} drawn new; {} fading out, {} drawn",
+                live.churn.gone, live.churn.new, live.leaving.len(), live.shown.len()
+            );
+            (live.churn.gone, live.churn.new) = (0, 0);
+        }
+    }
     // People redrawn for a new look: the old body moves with the new until the new is fitted,
     // then fades out as the new fades in (a crossfade in place, never a gap).
     for (old, new, id) in std::mem::take(&mut live.swaps) {
@@ -765,6 +792,7 @@ fn bodies(
                 }
                 Err(_) => commands.entity(s.entity).despawn(),
             }
+            live.churn.gone += 1;
         }
         live.heights.remove(&id);
     }
@@ -810,6 +838,7 @@ fn bodies(
             }
             let h = h.unwrap_or(body.heading);
             let size = character.as_ref().map_or(1.0, |c| stage_scale(c.stage));
+            live.churn.new += 1;
             let mut composed = false;
             let (entity, height, person, beast) = if body.kind == "person" {
                 let c = character.as_ref().unwrap();
@@ -1312,6 +1341,9 @@ fn report(net: NonSend<Net>, live: Res<Live>, time: Res<Time>, mut next: Local<f
 ///   (`sightedge::Look`; `LIVING_SIGHT_LOOK` sets the first);
 /// - `shine:NAME`: the hair shine (`style::HAIR_SHINES`: crown, soft, today), as Settings › Play ›
 ///   Hair shine sets it, but leaving the open windows be (captures);
+/// - `light:NAME`, `rim:NAME`: the light (`style::Look`: classic, lookdev) and the character rim
+///   (`style::CharRim`: off, subtle, strong), as Settings › Play sets them, leaving the open
+///   windows be (before/after stills from one moment);
 /// - `skill:NAME[:AIM]`: use a skill-bar skill through `use_skill` (`combat.rs`); AIM is
 ///   `nearest`, a creature kind (`wolf`) or `DX,DY` metres from me; `release:NAME` lets go of
 ///   a held one; `aim:NAME[:AIM]` shows its indicator (until `aim:`);
@@ -1427,7 +1459,7 @@ fn script(
     mut out: ResMut<crate::ui::model::Outbox>,
     (mut skills, mut gestures, mut verbs, mut talk): (ResMut<crate::combat::Scripted>, ResMut<crate::town::Scripted>, ResMut<crate::verbs::Scripted>, ResMut<crate::talk::Talk>),
     (hud, loading, mut pointer): (Res<crate::ui::model::HudModel>, Option<Res<crate::loading::Loading>>, ResMut<crate::pointer::Pointer>),
-    (target, mut sight, mut shine): (Option<Res<crate::capture::Target>>, Option<ResMut<crate::sightedge::SightEdge>>, ResMut<crate::style::HairShine>),
+    (target, mut sight, mut shine, mut light, mut rim, mut outline_weight, mut grade): (Option<Res<crate::capture::Target>>, Option<ResMut<crate::sightedge::SightEdge>>, ResMut<crate::style::HairShine>, ResMut<crate::style::Look>, ResMut<crate::style::CharRim>, ResMut<crate::style::OutlineWeight>, ResMut<crate::post::Grade>),
     (mut keys, mut buttons, mut motion, mut rotation): (
         ResMut<ButtonInput<KeyCode>>, ResMut<ButtonInput<MouseButton>>,
         ResMut<bevy::input::mouse::AccumulatedMouseMotion>, MessageWriter<bevy::input::gestures::RotationGesture>,
@@ -1757,6 +1789,46 @@ fn script(
                     info!("hair shine: {arg}");
                 }
                 None => warn!("live script: no hair shine {arg:?}"),
+            }
+            true
+        }
+        "light" => {
+            match crate::style::Look::parse(arg) {
+                Some(x) => {
+                    *light = x;
+                    info!("light: {arg}");
+                }
+                None => warn!("live script: no light {arg:?}"),
+            }
+            true
+        }
+        "rim" => {
+            match crate::style::CharRim::parse(arg) {
+                Some(x) => {
+                    *rim = x;
+                    info!("character rim: {arg}");
+                }
+                None => warn!("live script: no character rim {arg:?}"),
+            }
+            true
+        }
+        "outline" => {
+            match crate::style::OutlineWeight::parse(arg) {
+                Some(x) => {
+                    *outline_weight = x;
+                    info!("outline weight: {arg}");
+                }
+                None => warn!("live script: no outline weight {arg:?}"),
+            }
+            true
+        }
+        "grade" => {
+            match crate::post::Grade::parse(arg) {
+                Some(x) => {
+                    *grade = x;
+                    info!("colour grade: {arg}");
+                }
+                None => warn!("live script: no colour grade {arg:?}"),
             }
             true
         }

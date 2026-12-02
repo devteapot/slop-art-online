@@ -16,15 +16,17 @@
 //! `LIVING_GAME_PERF=nodetail` turns it off for A/B.
 
 use bevy::asset::embedded_asset;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use bevy_mod_outline::{OutlineMode, OutlineStencil, OutlineVolume};
 
 pub type Toon = ExtendedMaterial<StandardMaterial, ToonExt>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[bind_group_data(ToonKey)]
 pub struct ToonExt {
     #[uniform(100)]
     pub params: ToonParams,
@@ -280,11 +282,51 @@ pub struct ToonParams {
     /// plane's upward normal, w its offset, a margin up; the vertex shaders keep every vertex
     /// where `dot(xyz, p) >= w` (`toon_light.wesl` `seat_clamp`). Zero (every shared toon): none.
     pub seat: Vec4,
+    /// The look-dev light ([`Look::Lookdev`], `toon_light.wesl` `ld_*`): x 1 on, y the character
+    /// rim's strength ([`CharRim`]), z the specular's strength, w how much of the classic rim
+    /// scenery keeps. All zero in the classic look, which then draws exactly as before.
+    pub look: Vec4,
+    /// The look-dev light's numbers: x the sky's fill (times the sun's brightness), y the ground's
+    /// warm bounce (times the sun), z how dark cloth and scenery shadows get (replaces
+    /// `shadow.a`), w skin shadows' saturation.
+    pub look_light: Vec4,
+    /// x 1 on a character's material (lookdev.rs, compose.rs, outfit.rs: the character rim and
+    /// skin-aware light); the material's own.
+    pub character: Vec4,
+    /// The look-dev ramp: x characters' band threshold (N·L), y their brush breakup's share, z
+    /// how much of the sun's colour shadows keep.
+    pub look_ramp: Vec4,
+}
+
+/// A toon material's pipeline key: whether its shaders are compiled with the look-dev light
+/// (`ToonParams::look.x`; the shader def LOOKDEV). The classic look's pipelines compile the shaders
+/// exactly as before, so it draws exactly as before.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct ToonKey {
+    pub lookdev: bool,
+}
+
+impl From<&ToonExt> for ToonKey {
+    fn from(t: &ToonExt) -> Self {
+        ToonKey { lookdev: t.params.look.x > 0.5 }
+    }
+}
+
+/// The look-dev light's shader def on a pipeline's fragment shader (`ToonKey`; terrain.rs too).
+pub fn lookdev_def(descriptor: &mut RenderPipelineDescriptor, lookdev: bool) {
+    if let (true, Some(f)) = (lookdev, descriptor.fragment.as_mut()) {
+        f.shader_defs.push("LOOKDEV".into());
+    }
 }
 
 impl MaterialExtension for ToonExt {
     fn fragment_shader() -> ShaderRef {
         "embedded://living_game/toon.wesl".into()
+    }
+
+    fn specialize(_: &MaterialExtensionPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        lookdev_def(descriptor, key.bind_group_data.lookdev);
+        Ok(())
     }
 
     // Wind sways plants in every pass alike (main, depth/normal prepass and shadows), so their
@@ -399,6 +441,39 @@ pub struct Style {
     pub detail: f32,
     pub detail_relief: f32,
     pub detail_fade: [f32; 2],
+    /// The look-dev light ([`Look`], [`CharRim`]; `with_look`). Classic leaves it off.
+    pub look: LookParams,
+}
+
+/// The look-dev light's values in the style profile (`ToonParams::look`, `look_light`).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct LookParams {
+    pub on: bool,
+    /// The character rim (0 off).
+    pub char_rim: f32,
+    /// Cel-stepped specular, by the material's metallic and roughness (and scenery's painted
+    /// metal, copper and glass).
+    pub specular: f32,
+    /// The share of the classic Fresnel rim scenery and ground keep.
+    pub scenery_rim: f32,
+    /// The sky's fill from above, as a share of the sun's brightness, in the shadows' hue.
+    pub sky: f32,
+    /// The ground's warm bounce from below, as a share of the sun.
+    pub bounce: f32,
+    /// How dark cloth and scenery shadows get (the classic `shadow_depth` is 0.42).
+    pub shadow_depth: f32,
+    /// Skin shadows' saturation (times the lit skin's).
+    pub skin_saturation: f32,
+    /// Characters' band threshold (N·L; the classic is -0.2) and their brush breakup's share.
+    pub char_threshold: f32,
+    pub char_brush: f32,
+    /// How much of the sun's colour shadows keep (1 as classic; 0: shadows are lit by the sky
+    /// alone, the warm/cool split at dusk).
+    pub shadow_sun: f32,
+    /// Scenery edge-line multiplier in `post.rs` (0.80 under Look-dev so characters lead; 1.0 in Classic).
+    pub scenery_edges: f32,
+    /// Character shell-outline weight multiplier (`OutlineWeight::scale`, Look-dev only).
+    pub outline_weight: f32,
 }
 
 impl Default for Style {
@@ -464,6 +539,7 @@ impl Default for Style {
             detail: 1.0,
             detail_relief: 0.0,
             detail_fade: [20.0, 55.0],
+            look: LookParams::default(),
         }
         .with_shine(HairShine::default())
     }
@@ -549,6 +625,195 @@ fn hair_ring_env() -> Option<[Option<f32>; RING_N]> {
     })
 }
 
+/// The light and shading (Settings › Play › Light): Classic, the look until look-dev step 1, or
+/// Look-dev (docs: `.local/living/lookdev/survey/PLAN.md` step 1): a sky/ground hemisphere fill
+/// with warm sun against cool shadow, deeper cloth and scenery shadows with warm skin shadows, a
+/// cel-stepped specular, a character rim and less rim on scenery. Classic is the default until
+/// the owner has seen it; it draws exactly as before (every look-dev term is behind `look.x`).
+/// Kept in the settings file only once chosen. `LIVING_GAME_LOOK=classic|lookdev` starts in one.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Look {
+    #[default]
+    Classic,
+    Lookdev,
+}
+
+impl Look {
+    pub const ALL: [Look; 2] = [Look::Classic, Look::Lookdev];
+    pub fn name(self) -> &'static str {
+        match self {
+            Look::Classic => "classic",
+            Look::Lookdev => "lookdev",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Classic => "Classic",
+            Look::Lookdev => "Look-dev",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Look> {
+        Look::ALL.into_iter().find(|l| l.name() == s)
+    }
+    pub fn from_env() -> Option<Look> {
+        std::env::var("LIVING_GAME_LOOK").ok().and_then(|v| Look::parse(v.trim()))
+    }
+}
+
+/// The character rim with the look-dev light (Settings › Play › Character rim, a taste): a
+/// cel-stepped Fresnel rim on characters' sun side (hair too), with a faint cool rim from the sky
+/// on the other. Without the look-dev light it does nothing. `LIVING_GAME_CHAR_RIM=off|subtle|
+/// strong` starts in one.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CharRim {
+    Off,
+    #[default]
+    Subtle,
+    Strong,
+}
+
+impl CharRim {
+    pub const ALL: [CharRim; 3] = [CharRim::Off, CharRim::Subtle, CharRim::Strong];
+    pub fn name(self) -> &'static str {
+        match self {
+            CharRim::Off => "off",
+            CharRim::Subtle => "subtle",
+            CharRim::Strong => "strong",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            CharRim::Off => "Off",
+            CharRim::Subtle => "Subtle",
+            CharRim::Strong => "Strong",
+        }
+    }
+    pub fn parse(s: &str) -> Option<CharRim> {
+        CharRim::ALL.into_iter().find(|l| l.name() == s)
+    }
+    pub fn from_env() -> Option<CharRim> {
+        std::env::var("LIVING_GAME_CHAR_RIM").ok().and_then(|v| CharRim::parse(v.trim()))
+    }
+    fn strength(self) -> f32 {
+        match self {
+            CharRim::Off => 0.0,
+            CharRim::Subtle => 0.62,
+            CharRim::Strong => 1.05,
+        }
+    }
+}
+
+/// Character outline weight with the look-dev light (Settings › Play › Outline weight, step 2.3):
+/// scales character shell outlines only when [`Look::Lookdev`] is active; Classic ignores it.
+/// `LIVING_GAME_OUTLINE_WEIGHT=fine|standard|bold` starts in one.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum OutlineWeight {
+    Fine,
+    #[default]
+    Standard,
+    Bold,
+}
+
+impl OutlineWeight {
+    pub const ALL: [OutlineWeight; 3] = [OutlineWeight::Fine, OutlineWeight::Standard, OutlineWeight::Bold];
+    pub fn name(self) -> &'static str {
+        match self {
+            OutlineWeight::Fine => "fine",
+            OutlineWeight::Standard => "standard",
+            OutlineWeight::Bold => "bold",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            OutlineWeight::Fine => "Fine",
+            OutlineWeight::Standard => "Standard",
+            OutlineWeight::Bold => "Bold",
+        }
+    }
+    pub fn parse(s: &str) -> Option<OutlineWeight> {
+        OutlineWeight::ALL.into_iter().find(|w| w.name() == s)
+    }
+    pub fn from_env() -> Option<OutlineWeight> {
+        std::env::var("LIVING_GAME_OUTLINE_WEIGHT").ok().and_then(|v| OutlineWeight::parse(v.trim()))
+    }
+    pub fn scale(self) -> f32 {
+        match self {
+            OutlineWeight::Fine => 0.72,
+            OutlineWeight::Standard => 1.0,
+            OutlineWeight::Bold => 1.32,
+        }
+    }
+}
+
+/// Optional per-submesh shell outline width multiplier (e.g. mean of `_OUTLINE_WIDTH` when
+/// authored on a mesh). Applied only under [`Look::Lookdev`].
+#[derive(Component, Clone, Copy, Debug)]
+pub struct OutlineScale(pub f32);
+
+/// Extract a per-mesh outline width multiplier from `_OUTLINE_WIDTH` if authored on the mesh.
+pub fn mesh_outline_scale(mesh: &Mesh) -> Option<f32> {
+    let bevy::mesh::VertexAttributeValues::Float32(vals) = mesh.attribute(crate::characters::compose::ATTRIBUTE_OUTLINE_WIDTH)? else {
+        return None;
+    };
+    if vals.is_empty() {
+        return None;
+    }
+    let mean = vals.iter().copied().filter(|v| v.is_finite()).sum::<f32>() / vals.len() as f32;
+    Some(mean.clamp(0.25, 1.25))
+}
+
+impl LookParams {
+    /// The look-dev light's values (look-dev steps 1–2's tuning), or off. `LIVING_GAME_PERF=ldsteps=N`
+    /// keeps its first N parts (1 the hemisphere and warm/cool split, 2 the ramp, 3 the specular,
+    /// 4 the rims), the rest as classic, to time each part.
+    pub fn of(look: Look, rim: CharRim, weight: OutlineWeight) -> LookParams {
+        let full = LookParams {
+            on: true,
+            char_rim: rim.strength(),
+            specular: 1.0,
+            scenery_rim: 0.25,
+            sky: 0.075,
+            bounce: 0.06,
+            shadow_depth: 0.56,
+            skin_saturation: 1.14,
+            char_threshold: -0.08,
+            char_brush: 0.35,
+            shadow_sun: 0.35,
+            scenery_edges: 0.80,
+            outline_weight: weight.scale(),
+        };
+        match look {
+            Look::Classic => LookParams::default(),
+            Look::Lookdev => match crate::perf::value("ldsteps") {
+                None => full,
+                Some(n) => {
+                    let classic = Style::default();
+                    let mut p = full;
+                    if n < 2.0 {
+                        (p.shadow_depth, p.skin_saturation, p.char_threshold, p.char_brush) = (classic.shadow_depth, classic.shadow_saturation, classic.threshold, 1.0);
+                    }
+                    if n < 3.0 {
+                        p.specular = 0.0;
+                    }
+                    if n < 4.0 {
+                        (p.char_rim, p.scenery_rim) = (0.0, 1.0);
+                    }
+                    p
+                }
+            },
+        }
+    }
+}
+
+/// Keep the style profile on the chosen light (an environment's switch rebuilds the profile from
+/// its defaults); written only when it differs.
+fn apply_look(look: Res<Look>, rim: Res<CharRim>, weight: Res<OutlineWeight>, mut style: ResMut<Style>) {
+    let want = LookParams::of(*look, *rim, *weight);
+    if style.look != want {
+        style.look = want;
+    }
+}
+
 impl Style {
     /// The profile with a shine's ring values, then `LIVING_GAME_HAIR_RING`'s over them.
     pub fn with_shine(mut self, shine: HairShine) -> Self {
@@ -597,6 +862,10 @@ impl Style {
             palette: Vec4::ZERO,
             layers: surface_layers(),
             seat: Vec4::ZERO,
+            look: if self.look.on { Vec4::new(1.0, self.look.char_rim, self.look.specular, self.look.scenery_rim) } else { Vec4::ZERO },
+            look_light: if self.look.on { Vec4::new(self.look.sky, self.look.bounce, self.look.shadow_depth, self.look.skin_saturation) } else { Vec4::ZERO },
+            character: Vec4::ZERO,
+            look_ramp: if self.look.on { Vec4::new(self.look.char_threshold, self.look.char_brush, self.look.shadow_sun, 0.0) } else { Vec4::ZERO },
         }
     }
 
@@ -658,8 +927,11 @@ impl Plugin for StylePlugin {
             .add_plugins(bevy_mod_outline::OutlinePlugin::EXTRUDE_VERTEX)
             .init_resource::<Style>()
             .insert_resource(HairShine::from_env().unwrap_or_default())
+            .insert_resource(Look::from_env().unwrap_or_default())
+            .insert_resource(CharRim::from_env().unwrap_or_default())
+            .insert_resource(OutlineWeight::from_env().unwrap_or_default())
             .add_systems(Startup, load_detail)
-            .add_systems(Update, (apply_shine, apply, fog_outlines).chain());
+            .add_systems(Update, (apply_shine, apply_look, apply, fog_outlines).chain());
     }
 }
 
@@ -674,40 +946,145 @@ impl Plugin for StylePlugin {
 const PERSON_NEAR: f32 = 8.0;
 const PERSON_FAR: f32 = 30.0;
 const PERSON_THIN: f32 = 0.6;
+/// Face submesh outline width multiplier under Look-dev (`FacePart` meshes without `_OUTLINE_WIDTH`).
+const FACE_OUTLINE_SCALE: f32 = 0.42;
+/// The thinnest a Look-dev character shell may be, in pixels of the 3D render target. A shell
+/// extruded less than one pixel covers no pixel centre along stretches of its silhouette, so the
+/// line breaks into dashes (dev-box's 1x 75% check: Portrait 0.61 px and Near 0.94 px before the
+/// floor); from one pixel on, every row or column the edge crosses keeps an ink pixel.
+const LD_MIN_RENDER_PX: f32 = 1.0;
+/// The thinnest a Classic close-up/Near character shell may be in pixels of a scaled 3D render
+/// target (`Upscale::active`, i.e. render scales below 100%). Classic's 1x 100% Portrait width is
+/// 1.75 render px (2 render px on 75% of rows); at 1x 75% it falls to 1.3125 render px (1 render
+/// px on 69% of rows), where SMAA running in linear light on the scaled target blends a 1-px dark
+/// line between bright noon surfaces toward grey (dev-box 1x 75% Classic noon Portrait: ink
+/// (43,28,26) -> (53,42,36), right-hair coverage 93.4% -> 68.9%). Raising the scaled floor to
+/// `base.clamp(LD_MIN_RENDER_PX, CLASSIC_MIN_RENDER_PX)` keeps Portrait/Near >= 1.5 render px
+/// (2.0 logical px at 1x 75%), keeps Far tapered (>= 1.125 render px = 1.5 logical px at 30 m),
+/// leaves 2x Retina untouched at every scale, and — gated to `scaled` — keeps 100% bit-identical
+/// to main.
+const CLASSIC_MIN_RENDER_PX: f32 = 1.5;
 
-fn person_width(style: &Style, distance: f32) -> f32 {
+pub(crate) fn person_width(style: &Style, distance: f32, px_per_logical: f32, scaled: bool) -> f32 {
     let t = ((distance - PERSON_NEAR) / (PERSON_FAR - PERSON_NEAR)).clamp(0.0, 1.0);
     let w = style.outline_people * (1.0 - (1.0 - PERSON_THIN) * t);
-    (w * 8.0).round() / 8.0
+    let base = (w * 8.0).round() / 8.0;
+    if !scaled || base <= 0.0 {
+        return base;
+    }
+    let min_px = base.clamp(LD_MIN_RENDER_PX, CLASSIC_MIN_RENDER_PX);
+    let floor = ((min_px / px_per_logical.max(0.01)) * 8.0).ceil() / 8.0;
+    base.max(floor)
+}
+
+/// Look-dev character outline distance curve (step 2.3):
+/// - Portrait / close-up (<= 2.0 m): thinner (`0.62x`, face `0.42x` -> ~0.47 px) so close-up faces
+///   read delicately like Blue Protocol (`ref4`).
+/// - Play Near (~8–10 m) and Middle (~14 m): crisp (`0.92x` -> `0.86x`, ~1.55–1.65 px at Standard).
+/// - Play Far (~22 m) to 32 m: tapers smoothly down to `0.42x` so distant figures don't turn chunky.
+/// - Widths are logical pixels, as `bevy_mod_outline` takes them: it extrudes `width` times the
+///   3D target's pixels per logical pixel (`Camera::target_scaling_factor`). A scaled 3D target
+///   (`graphics.rs`) already has that factor times the render scale, so a line keeps its display
+///   thickness at every render scale with no compensation here (step 2 pass 2 multiplied by the
+///   render scale once more, which thinned lines to 0.56x in render pixels at 75%).
+/// - Never below [`LD_MIN_RENDER_PX`] render pixels: `px_per_logical` is the 3D target's pixels
+///   per logical pixel (1 at a 1x native output, 2 on a 2x display, 0.75 at 1x 75%, 1.5 at 2x
+///   75%). At 2x and 100% it changes only Standard's face lines (0.875 px to 1).
+pub(crate) fn ld_person_width(style: &Style, distance: f32, submesh_scale: f32, px_per_logical: f32) -> f32 {
+    let s = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let close_to_near = 0.62 + (0.92 - 0.62) * s(1.8, 7.5, distance);
+    let near_to_far = 0.92 + (0.42 - 0.92) * s(13.0, 32.0, distance);
+    let curve = if distance < 10.0 { close_to_near } else { near_to_far };
+    let w = style.outline_people * curve * style.look.outline_weight * submesh_scale;
+    // Quantize in 1/16 px steps so close-up face outlines stay smooth while crowds rarely rewrite;
+    // the floor rounds up, so it is never under one render pixel.
+    let floor = ((LD_MIN_RENDER_PX / px_per_logical.max(0.01)) * 16.0).ceil() / 16.0;
+    ((w * 16.0).round() / 16.0).max(floor).max(0.25)
+}
+
+/// Look-dev outline colour harmonized with the ambient fill and time of day (step 2.3):
+/// replaces fixed warm espresso (`[0.17, 0.11, 0.10]`) with a subtle warm-neutral charcoal at
+/// noon (~sRGB (35, 29, 35)), deep twilight plum at dusk (~sRGB (37, 29, 40)), and soft deep
+/// midnight indigo at night (~sRGB (29, 34, 57), luma ~34) so night silhouettes harmonize without
+/// turning into harsh near-black rings.
+pub(crate) fn ld_outline_color(atmo: Option<&crate::daylight::Atmo>, style: &Style) -> Color {
+    let (ambient_dir, day, warm) = match atmo.filter(|a| a.active) {
+        Some(a) => {
+            let dir = a.fill.normalize_or(Vec3::new(0.45, 0.50, 0.75));
+            let day = (a.lux / 9000.0).clamp(0.0, 1.0);
+            let l = Color::srgb(a.light[0], a.light[1], a.light[2]).to_linear();
+            let lum = (0.2126 * l.red + 0.7152 * l.green + 0.0722 * l.blue).max(1e-4);
+            let warm = (((l.red - l.blue) / lum - 0.02) / 0.25).clamp(0.0, 1.0);
+            (dir, day, warm)
+        }
+        None => {
+            let c = Color::hsv(style.shadow_hue * 360.0, 0.45, 1.0).to_linear();
+            (Vec3::new(c.red, c.green, c.blue).normalize_or(Vec3::new(0.45, 0.50, 0.75)), 1.0, 0.5)
+        }
+    };
+    // Warm umber anchor by day, cool sky/ambient-hue deep indigo ink at dusk and night.
+    let night = 1.0 - day;
+    let warm_ink = Vec3::new(0.020, 0.014, 0.013);
+    let cool_dir = (ambient_dir + Vec3::new(0.0, 0.13, 0.08) * night).normalize();
+    let cool_lum = 0.021 + 0.027 * night;
+    let cool_ink = cool_dir * cool_lum + Vec3::splat(0.003 + 0.0005 * night);
+    let mix_warm = 0.60 * warm * day;
+    let lin = cool_ink.lerp(warm_ink, mix_warm);
+    // Quantize to 1/255 sRGB steps so OutlineVolume isn't dirtied by sub-LSB drift.
+    let srgb = Color::linear_rgb(lin.x, lin.y, lin.z).to_srgba();
+    let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() / 255.0;
+    Color::srgb(q(srgb.red), q(srgb.green), q(srgb.blue))
 }
 
 #[allow(clippy::type_complexity)]
 fn fog_outlines(
     style: Res<Style>,
-    cams: Query<(&GlobalTransform, &DistanceFog), With<Camera3d>>,
-    mut outlines: Query<(&Outlined, &mut OutlineVolume, &GlobalTransform, Option<&InheritedVisibility>, Option<&bevy::mesh::MeshTag>)>,
+    atmo: Option<Res<crate::daylight::Atmo>>,
+    upscale: Option<Res<crate::graphics::Upscale>>,
+    cams: Query<(&GlobalTransform, &DistanceFog, &Camera), With<Camera3d>>,
+    mut outlines: Query<(&Outlined, &mut OutlineVolume, &GlobalTransform, Option<&InheritedVisibility>, Option<&bevy::mesh::MeshTag>, Has<crate::lookdev::FacePart>, Option<&OutlineScale>, Has<crate::loading::PrewarmMesh>)>,
     (edge, target): (Option<Res<crate::sightedge::SightEdge>>, Option<Res<crate::controls::Target>>),
 ) {
-    let Ok((cam, fog)) = cams.single() else { return };
+    let Ok((cam, fog, camera)) = cams.single() else { return };
     let FogFalloff::Linear { start, end } = fog.falloff else { return };
     let cutoff = start + (end - start) * 0.55;
     let eye = cam.translation();
     let on = style.outlines && style.enabled;
+    let [cr, cg, cb] = style.outline_color;
+    let want_col = if style.look.on { ld_outline_color(atmo.as_deref(), &style) } else { Color::srgb(cr, cg, cb) };
+    // The 3D target's pixels per logical pixel: the display's scale times the render scale.
+    let px_per_logical = camera.target_scaling_factor().unwrap_or(1.0);
+    let scaled = upscale.is_some_and(|u| u.active);
     // Limited view fogs round my character, not by the camera's distance (sightedge.rs).
     let limit = edge.and_then(|e| e.outline_limit(target.and_then(|t| t.0)));
-    for (kind, mut o, g, shown, tag) in &mut outlines {
+    for (kind, mut o, g, shown, tag, face_part, scale, prewarm) in &mut outlines {
         let d = g.translation().distance(eye);
         // A thing mostly faded out (fade.rs) loses its lines with it.
         let faded = tag.is_some_and(|t| crate::fade::tag_level(t.value) > 6);
         let within = limit.is_none_or(|(c, r)| Vec2::new(g.translation().x, g.translation().z).distance(c) < r);
-        let want = on && shown.is_none_or(|v| v.get()) && d < cutoff && !faded && within;
+        // The loading cover's prewarm people keep their lines wherever the camera is yet, so
+        // their outline pipelines compile under the cover (`loading::PrewarmMesh`).
+        let want = on && shown.is_none_or(|v| v.get()) && ((d < cutoff && within) || prewarm) && !faded;
         if o.visible != want {
             o.visible = want;
         }
-        if want && matches!(kind, Outlined::Person) {
-            let w = person_width(&style, d);
-            if o.width != w {
-                o.width = w;
+        if want {
+            if o.colour != want_col {
+                o.colour = want_col;
+            }
+            if matches!(kind, Outlined::Person) {
+                let w = if style.look.on {
+                    let submesh = scale.map_or(if face_part { FACE_OUTLINE_SCALE } else { 1.0 }, |s| if face_part { s.0.min(FACE_OUTLINE_SCALE) } else { s.0 });
+                    ld_person_width(&style, d, submesh, px_per_logical)
+                } else {
+                    person_width(&style, d, px_per_logical, scaled)
+                };
+                if o.width != w {
+                    o.width = w;
+                }
             }
         }
     }
@@ -721,7 +1098,7 @@ fn apply(style: Res<Style>, mut toons: ResMut<Assets<Toon>>, mut outlines: Query
         style.params()
     } else {
         // Plain look: no bands, no tint, no rim, no painted detail (for comparison).
-        ToonParams { shadow: Vec4::new(1.0, 1.0, 1.0, 0.45), rim: Vec4::ZERO, band: Vec4::new(-0.2, 0.6, 0.0, 1.0), extra: Vec4::new(1.0, 0.0, 1.0, 1.0), shade: Vec4::new(0.0, 0.0, 1.0, 0.0), recolor: Vec4::ZERO, recolor_from: Vec4::ZERO, atmo: Vec4::new(style.wind, style.wet, 0.0, 0.0), face: Vec4::new(0.3, 1.0, 1.0, 0.0), hair: Vec4::new(0.0, 0.1, 0.0, 0.0), ..style.params() }
+        ToonParams { shadow: Vec4::new(1.0, 1.0, 1.0, 0.45), rim: Vec4::ZERO, band: Vec4::new(-0.2, 0.6, 0.0, 1.0), extra: Vec4::new(1.0, 0.0, 1.0, 1.0), shade: Vec4::new(0.0, 0.0, 1.0, 0.0), recolor: Vec4::ZERO, recolor_from: Vec4::ZERO, atmo: Vec4::new(style.wind, style.wet, 0.0, 0.0), face: Vec4::new(0.3, 1.0, 1.0, 0.0), hair: Vec4::new(0.0, 0.1, 0.0, 0.0), look: Vec4::ZERO, look_light: Vec4::ZERO, look_ramp: Vec4::ZERO, ..style.params() }
     };
     for (_, m) in toons.iter_mut() {
         // Keep each material's own kind (skin, face, hair), recolouring, detail and hand-made
@@ -741,6 +1118,7 @@ fn apply(style: Res<Style>, mut toons: ResMut<Assets<Toon>>, mut outlines: Query
         m.extension.params.recolor_from = old.recolor_from;
         m.extension.params.detail.x = old.detail.x;
         m.extension.params.seat = old.seat;
+        m.extension.params.character = old.character;
     }
     let [r, g, b] = style.outline_color;
     for (kind, mut o) in &mut outlines {
@@ -772,3 +1150,125 @@ pub fn outline_normals(mesh: &mut Mesh) -> bool {
 /// Meshes whose outline directions were generated, and meshes that brought their own (the
 /// `assets:` diag line, perf.rs).
 pub static OUTLINE_NORMALS: (std::sync::atomic::AtomicUsize, std::sync::atomic::AtomicUsize) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outline_weight_scales_and_parses() {
+        assert_eq!(OutlineWeight::default(), OutlineWeight::Standard);
+        assert_eq!(OutlineWeight::parse("fine"), Some(OutlineWeight::Fine));
+        assert_eq!(OutlineWeight::parse("standard"), Some(OutlineWeight::Standard));
+        assert_eq!(OutlineWeight::parse("bold"), Some(OutlineWeight::Bold));
+        assert_eq!(OutlineWeight::parse("other"), None);
+        assert!(OutlineWeight::Fine.scale() < OutlineWeight::Standard.scale());
+        assert!(OutlineWeight::Standard.scale() < OutlineWeight::Bold.scale());
+    }
+
+    #[test]
+    fn ld_outline_distance_curve_thins_at_portrait_and_far_and_on_faces() {
+        let mut s = Style::default();
+        s.look = LookParams::of(Look::Lookdev, CharRim::Subtle, OutlineWeight::Standard);
+        // On a 2x display at 100% (2 render px per logical px), where only the face line meets the floor.
+        let portrait = ld_person_width(&s, 1.4, 1.0, 2.0);
+        let portrait_face = ld_person_width(&s, 1.4, FACE_OUTLINE_SCALE, 2.0);
+        let near = ld_person_width(&s, 9.4, 1.0, 2.0);
+        let middle = ld_person_width(&s, 14.1, 1.0, 2.0);
+        let far = ld_person_width(&s, 28.0, 1.0, 2.0);
+        assert!(portrait < near, "portrait ({portrait}) is thinner than Near ({near})");
+        assert!(portrait_face < portrait * 0.55, "face ({portrait_face}) is thinner than body ({portrait})");
+        assert!(near >= middle && middle > far, "Near ({near}) >= Middle ({middle}) > Far ({far})");
+        // The width is logical: a scaled target's own scale factor keeps its display thickness.
+        assert_eq!(ld_person_width(&s, 9.4, 1.0, 1.5), near, "2x at 75%: Near as at 100%");
+
+        let mut fine = s;
+        fine.look = LookParams::of(Look::Lookdev, CharRim::Subtle, OutlineWeight::Fine);
+        let mut bold = s;
+        bold.look = LookParams::of(Look::Lookdev, CharRim::Subtle, OutlineWeight::Bold);
+        assert!(ld_person_width(&fine, 14.1, 1.0, 2.0) < middle);
+        assert!(ld_person_width(&bold, 14.1, 1.0, 2.0) > middle);
+    }
+
+    #[test]
+    fn ld_outline_never_under_one_render_pixel() {
+        let mut s = Style::default();
+        for weight in [OutlineWeight::Fine, OutlineWeight::Standard, OutlineWeight::Bold] {
+            s.look = LookParams::of(Look::Lookdev, CharRim::Subtle, weight);
+            // 1x and 2x outputs at 100%, Auto's 2x factor (1440 / 1898), 85%, 75% and 67%.
+            for px in [1.0, 2.0, 2.0 * 1440.0 / 1898.0, 0.85, 0.75, 0.67, 1.5, 1.34] {
+                for d in [0.8, 1.4, 4.0, 9.4, 14.1, 22.0, 28.0, 40.0] {
+                    for sub in [1.0, FACE_OUTLINE_SCALE, 0.2] {
+                        let w = ld_person_width(&s, d, sub, px);
+                        assert!(w * px >= LD_MIN_RENDER_PX - 1e-4, "{weight:?} d {d} sub {sub} at {px} px/logical: {w} logical = {} render px", w * px);
+                    }
+                }
+            }
+        }
+        // dev-box's case: a 1x output at 75%. Portrait was 0.8125 logical (0.61 render px).
+        s.look = LookParams::of(Look::Lookdev, CharRim::Subtle, OutlineWeight::Standard);
+        assert_eq!(ld_person_width(&s, 1.4, 1.0, 0.75), 1.375);
+        // Widths over the floor are left as they are.
+        assert_eq!(ld_person_width(&s, 9.4, 1.0, 0.75), ld_person_width(&s, 9.4, 1.0, 2.0));
+    }
+
+    #[test]
+    fn classic_outline_floor_binds_only_when_scaled() {
+        let s = Style::default();
+        // At 100% (scaled = false), every distance matches main's original curve at 1x and 2x.
+        for d in [0.8, 1.4, 8.0, 10.3, 14.1, 22.0, 28.0, 40.0] {
+            let t = ((d - PERSON_NEAR) / (PERSON_FAR - PERSON_NEAR)).clamp(0.0, 1.0);
+            let want = ((s.outline_people * (1.0 - (1.0 - PERSON_THIN) * t)) * 8.0).round() / 8.0;
+            assert_eq!(person_width(&s, d, 1.0, false), want, "1x 100% d={d}");
+            assert_eq!(person_width(&s, d, 2.0, false), want, "2x 100% d={d}");
+            // On 2x Retina, even reduced render scales stay above the floor so every width is unchanged.
+            for px in [1.70, 1.50, 2.0 * 1440.0 / 1898.0, 1.34] {
+                assert_eq!(person_width(&s, d, px, true), want, "2x scaled px={px} d={d}");
+            }
+        }
+        // At 1x below 100%, close-up/Near stay >= 1.5 render px, Far stays >= 1 render px and tapered.
+        for px in [0.85, 0.75, 0.67] {
+            let portrait = person_width(&s, 1.4, px, true);
+            let near = person_width(&s, 10.3, px, true);
+            let far = person_width(&s, 30.0, px, true);
+            assert!(portrait * px >= CLASSIC_MIN_RENDER_PX - 1e-4, "1x {px} portrait: {portrait}");
+            assert!(near * px >= CLASSIC_MIN_RENDER_PX - 1e-4, "1x {px} near: {near}");
+            assert!(far * px >= LD_MIN_RENDER_PX - 1e-4, "1x {px} far: {far}");
+            assert!(portrait > far, "1x {px}: portrait ({portrait}) stays heavier than far ({far})");
+        }
+        // dev-box's case: 1x 75% Portrait/Near lift from 1.75 (1.31 rpx) to 2.0 logical (1.50 rpx);
+        // Far lifts from 1.125 (0.84 rpx) to 1.5 logical (1.125 rpx).
+        assert_eq!(person_width(&s, 1.4, 0.75, true), 2.0);
+        assert_eq!(person_width(&s, 10.3, 0.75, true), 2.0);
+        assert_eq!(person_width(&s, 30.0, 0.75, true), 1.5);
+
+        // Zero width stays off even when scaled.
+        let off = Style { outline_people: 0.0, ..s };
+        assert_eq!(person_width(&off, 1.4, 0.75, true), 0.0);
+    }
+
+    #[test]
+    fn ld_outline_color_shifts_cool_at_night_and_dusk() {
+        let style = Style::default();
+        let noon = crate::daylight::Atmo {
+            active: true,
+            lux: 9000.0,
+            light: [1.0, 0.96, 0.88],
+            fill: Vec3::new(0.010, 0.008, 0.022),
+            ..default()
+        };
+        let night = crate::daylight::Atmo {
+            active: true,
+            lux: 2800.0,
+            light: [0.46, 0.60, 1.0],
+            fill: Vec3::new(0.008, 0.012, 0.028),
+            ..default()
+        };
+        let c_noon = ld_outline_color(Some(&noon), &style).to_srgba();
+        let c_night = ld_outline_color(Some(&night), &style).to_srgba();
+        let night_luma = (0.2126 * c_night.red + 0.7152 * c_night.green + 0.0722 * c_night.blue) * 255.0;
+        assert!(c_night.blue > c_night.red, "night outline harmonizes cool blue ({c_night:?})");
+        assert!(c_noon.red > c_night.red, "noon outline is warmer/lighter than night ({c_noon:?} vs {c_night:?})");
+        assert!(night_luma >= 30.0 && night_luma <= 42.0, "night outline stays soft deep indigo, not near-black (luma {night_luma:.1}, {c_night:?})");
+    }
+}
