@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dry-run the head session guard through its CLI with a fake clock."""
+"""Dry-run the staged session guard through its CLI with a fake clock."""
 
 import json
 from pathlib import Path
@@ -28,41 +28,92 @@ class SessionGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, code, output)
         self.assertIn(contains, output)
 
-    def record(self, score):
-        self.command("record", "--score", str(score))
+    def start(self, *options):
+        self.command("start", "--hours", "12", "--stages", "head,hair,body,clothing", *options)
+
+    def state(self):
+        return json.loads((self.directory / "session.json").read_text())
+
+    def record(self, score, **expected):
+        self.command("record", "--score", str(score), **expected)
 
     def test_wall_clock(self):
-        self.command("start")
-        self.command("check", now=8199.999)
-        self.command("check", now=8200, code=1, contains="wall clock")
-        self.command("check", now=8201, code=1, contains="wall clock")
-        self.command("record", "--score", "30", now=8201)
-        self.command("status", now=8202, contains="wall clock limit reached: stop")
+        self.start()
+        self.command("check", now=44199.999, contains="Current stage: head")
+        self.command("check", now=44200, code=1, contains="wall clock")
+        self.command("check", now=44201, code=1, contains="wall clock")
+        self.record(30, now=44201)
+        self.command("status", now=44202, contains="Wall clock limit: reached")
 
-    def test_iteration_cap(self):
-        self.command("start")
-        for score in range(6):
+    def test_no_session_iteration_cap(self):
+        self.start()
+        for score in range(10):
             self.command("check")
             self.record(score)
-        self.command("check", code=1, contains="iteration limit")
-        self.command("record", "--score", "9", code=1, contains="iteration limit")
+        self.command("check", contains="Current stage: head")
+        self.command("status", contains="Iterations: 10")
+
+    def test_optional_iteration_cap_advances_each_stage(self):
+        self.start("--max-iters", "2")
+        self.record(1, contains="Current stage: head")
+        self.record(2, contains="Current stage: hair")
+        self.command("check", contains="Current stage: hair")
+        self.record(1, contains="Current stage: hair")
+        self.record(2, contains="Current stage: body")
+        self.assertEqual(self.state()["stage_history"][0]["outcome"], "iteration limit reached")
 
     def test_ties_and_first_two_scores(self):
-        self.command("start")
-        self.record(30)
-        self.command("check")
-        self.record(30)
-        self.command("check")
-        self.record(30)
-        self.command("check", code=1, contains="no gain")
+        self.start()
+        for _ in range(2):
+            self.record(30, contains="Current stage: head")
+            self.command("check", contains="Current stage: head")
+        self.record(30, now=1010, contains="Current stage: hair")
+        self.command("check", contains="Current stage: hair")
+        self.command("status", contains="Best score: none")
+        self.record(1)
+        self.record(1, contains="Current stage: hair")
+        self.assertEqual(self.state()["stage_history"], [dict(
+            stage="head", outcome="stalled", ended_at=1010, note="",
+            scores=[dict(score=30, note="", recorded_at=t) for t in (1000, 1000, 1010)],
+        )])
+        self.command("status", contains='"outcome": "stalled"')
 
     def test_gain_resets_streak_and_prior_best_matters(self):
-        self.command("start", "--max-iters", "8")
-        for score in (30, 29, 31, 28, 29):
-            self.command("check")
-            self.record(score)
-        self.command("check", code=1, contains="no gain")
+        self.start()
+        for score in (30, 29, 31, 28):
+            self.record(score, contains="Current stage: head")
         self.command("status", contains="Best score: 31")
+        self.record(29, contains="Current stage: hair")
+
+    def test_pass_stage_and_finish_session(self):
+        self.start()
+        for stage, next_stage in (("head", "hair"), ("hair", "body"),
+                                  ("body", "clothing"), ("clothing", "none")):
+            self.command("check", contains=f"Current stage: {stage}")
+            self.record(30)
+            self.command("pass-stage", "--note", f"{stage} approved",
+                         now=1020, contains=f"Current stage: {next_stage}")
+        self.command("check", code=1, contains="all stages finished")
+        self.record(40, code=1, contains="all stages finished")
+        history = self.state()["stage_history"]
+        self.assertEqual(history, [
+            dict(stage=stage, outcome="passed", ended_at=1020, note=f"{stage} approved",
+                 scores=[dict(score=30, note="", recorded_at=1000)])
+            for stage in ("head", "hair", "body", "clothing")
+        ])
+
+    def test_old_state_is_single_stage(self):
+        self.directory.mkdir()
+        scores = [dict(score=25, note="legacy", recorded_at=1010)]
+        (self.directory / "session.json").write_text(json.dumps(
+            dict(started_at=1000, hours=2, max_iters=6, scores=scores),
+        ))
+        self.command("status", contains="Best score: 25")
+        self.command("check", contains="Current stage: head")
+        self.command("pass-stage", now=1030, contains="all stages finished")
+        self.command("check", code=1, contains="all stages finished")
+        self.assertEqual(self.state()["stages"], ["head"])
+        self.assertEqual(self.state()["stage_history"][0]["scores"], scores)
 
     def test_errors_and_persisted_note(self):
         self.command("check", code=2, contains="run start first")

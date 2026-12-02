@@ -45,11 +45,26 @@ The session's work is judged **only** on sheets made by the shared sheet script 
 - **Sculpting in Blender is allowed only to author source data,** for example shape-key deltas or a base mesh saved as a `.blend` the script loads. The script must regenerate every mix from parameters with no hand step.
 - Commit the sources (scripts, any `.blend` the script reads), the sheets and a README to `char-found`. Push. Don't merge.
 
-## Stop rules (enforced in code by `living/tools/blender/found/session_guard.py`)
-- **Wall clock: 2 h** from `session_guard.py start`. **Every iteration begins with `session_guard.py check`**, and the session stops when it exits non-zero.
-- **The spend cap:** Fable shares the Claude weekly pool, and its spend isn't visible from inside the session. So the cap is enforced as **at most 6 judged sheets (iterations)**, as well as the 2 h. The coordinator also cancels the task at 2 h 10 m as a backstop.
-- **The no-gain rule:** after each judged sheet, the Neon critic's score goes in with `session_guard.py record --score N`. The session **stops when two consecutive sheets show no gain** over the best so far.
-- **At a stop, whatever the state:** export what exists, render the sheet, commit, push and report.
+## Stop rules for the 12-hour staged session
+
+The head criteria above apply to the first stage. The session then moves through hair, body and morph variety, and clothing and accessory layers, in that order. All four stages share one wall-clock allowance.
+
+Run from the repo root, with `DIR` set to a dedicated session directory:
+
+```bash
+GUARD=living/tools/blender/found/session_guard.py
+python3 "$GUARD" start --dir "$DIR" --hours 12 --stages head,hair,body,clothing
+python3 "$GUARD" check --dir "$DIR"
+python3 "$GUARD" record --dir "$DIR" --score "$SCORE"
+python3 "$GUARD" pass-stage --dir "$DIR" --note "$NOTE"
+python3 "$GUARD" status --dir "$DIR"
+```
+
+- Start once. Run `check` before each iteration and work on the stage it reports. Stop starting iterations at 12 hours from `start` or when all stages are finished. A sheet begun in time can still be scored after the deadline.
+- Record each judged sheet's numeric score. If two consecutive scores fail to beat the previous best for that stage, the stage is marked stalled and the guard advances. Ties count as no gain, and the first two scores alone cannot stall a stage.
+- Run `pass-stage` when the critic passes the current stage. After recording a score, check the reported stage before calling `pass-stage` so you don't pass a stage the guard has just advanced to.
+- There is no session iteration cap. An optional `--max-iters` on `start` ends each stage after that many judged sheets. Leave it off for this session.
+- At a stop, export what exists, render the sheet, commit, push and report. Include the stage history shown by `status`.
 
 ## The model and rules
 - **Model:** Claude Fable 5.2, high effort. **One session only**, the owner's exception to "no Fable". No subagents, no workflows, Ultracode off.
