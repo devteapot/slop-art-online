@@ -29,6 +29,15 @@ def digest(path):
     }
 
 
+def control_peaks(probe):
+    samples = [row for clip in probe.values()
+               for row in clip.get("seconds_intrinsic_matched_caused_skin_caused_leggings", [])]
+    if samples:
+        return {name: max(row[i] for row in samples) for i, name in
+                enumerate(("intrinsic", "matched", "caused_skin", "caused_leggings"), 1)}
+    return {}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("tunic", "none", "work", "baseline", "output"):
@@ -46,6 +55,7 @@ def main():
     rows = ["Tunic against body stage | flag >25% | triangles, materials and textures | *textures = embedded + sidecar | peak outside vertices per sampled pose",
             "Figure   LOD    Triangles (body)   Materials (body)   Textures*   Skin  Leggings   Edge strain p05-p95: skirt / belt / sleeve / collar"]
     shirt_rows = []
+    control_rows = []
     for key, baseline_hash in baseline.items():
         level, file = key.split("/")
         name = Path(file).stem
@@ -70,6 +80,10 @@ def main():
         figures[key] = {"tunic":actual,"body":original,"budget_flags":flags,"repeat_bytes_equal":repeats,
                         "body_stage_glb_identical":sha(bare) == baseline_hash,"checks_exit_zero":checks_ok,
                         "clips_played":curves,"peak_skin_leggings":peaks,"shoulders":shoulders,"probe":probe}
+        peaks_control = control_peaks(probe)
+        if peaks_control:
+            figures[key]["tunic_control_peaks"] = peaks_control
+            control_rows.append(f"{name:<8} {level:<5} tunic  " + " ".join(f"{n:>7}" for n in peaks_control.values()))
         assert checks_ok and curves == 87 and all(repeats.values()) and sha(bare) == baseline_hash
         assert actual["joints"] == 82 and actual["expressions"] == 15
         if a.shirt:
@@ -91,6 +105,10 @@ def main():
                 shirt_probe = read(probe_dir / f"{level}-{name}.json")
                 shirt_peaks = [max(row[i] for v in shirt_probe.values() for row in v["seconds_skin_leggings"]) for i in (1,2)]
                 figures[key]["shirt_probe"] = shirt_probe
+                peaks_control = control_peaks(shirt_probe)
+                if peaks_control:
+                    figures[key]["shirt_control_peaks"] = peaks_control
+                    control_rows.append(f"{name:<8} {level:<5} shirt  " + " ".join(f"{n:>7}" for n in peaks_control.values()))
                 figures[key]["shirt_peak_skin_trousers"] = shirt_peaks
                 shirt_rows.append(f"{name:<8} {level:<5} {shirt['triangles']:>6,}         {shirt['materials']:>2}        "
                                   f"{shirt['embedded_textures']} + {shirt['sidecar_textures']}         {shirt_peaks[0]:>3}   {shirt_peaks[1]:>6}")
@@ -106,6 +124,8 @@ def main():
                     + ("   FLAG " + ", ".join(flags) if flags else ""))
     if shirt_rows:
         rows.extend(["Moss shirt and trousers | Figure / LOD / triangles / materials / textures / peak skin / peak trousers", *shirt_rows])
+    if control_rows:
+        rows.extend(["Peak per sampled frame | figure / LOD / outfit / intrinsic / matched / garment skin / garment lower layer", *control_rows])
     deltas = [tuple(map(float,p)) for line in compare for p in re.findall(r"worst ([\d.]+)°.*translation worst ([\d.]+) cm",line)]
     assert len(deltas) == 1218 and all(p == (0.,0.) for p in deltas)
     record = {"figures":figures,"printed_rows":rows,"rig":(checks/"skeleton.txt").read_text().strip(),

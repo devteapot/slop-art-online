@@ -94,9 +94,12 @@ def selftest():
     assert len(outside(points, faces, [0], [1], registration)) == 0
     points[3:, 2] = 0.01
     assert len(outside(points, faces, [0], [1], registration)) == 3
+    keys = contact_keys(points, ["hand"] * len(points), [3, 4, 5])
+    assert split_contacts(keys, {keys[0], ("other", 0, 0, 0)}) == (1, 2)
+    assert split_contacts(keys, set()) == (0, 3)
 
 
-def probe(source):
+def load_surface(source):
     doc, buf = read_glb(source)
     get = lambda i: read_accessor_np(doc, buf, i)
     cloth_ids = [
@@ -149,6 +152,52 @@ def probe(source):
         blend = np.einsum("vi,vijk->vjk", ws, palette[indices])
         return np.einsum("vij,vj->vi", blend[:, :3, :3], points) + blend[:, :3, 3]
 
+    names = np.array([nodes[i]["name"] for i in skin["joints"]])
+    owners = names[indices[np.arange(len(ws)), ws.argmax(axis=1)]]
+    return doc, get, cloth_ids, skin_ids, points, faces, mats, indices, ws, ibm, nodes, skin, posed, owners
+
+
+def contact_keys(rest, owners, vertices):
+    # Match the same anatomical vertex across independently indexed exports.
+    # Micrometre rounding tolerates binary roundoff without a nearest-skin guess.
+    return [(owners[i], *np.rint(rest[i] * 1e6).astype(int)) for i in vertices]
+
+
+def split_contacts(keys, intrinsic):
+    return sum(k in intrinsic for k in keys), sum(k not in intrinsic for k in keys)
+
+
+def bare_contacts(source):
+    from mathutils.bvhtree import BVHTree
+    doc, _, _, skin_ids, _, faces, mats, _, _, _, nodes, _, posed, owners = load_surface(source)
+    rest = posed({})
+    limb = np.array([any(part in name for part in ("LowerArm", "Hand", "Thumb", "Index", "Middle", "Ring", "Little")) for name in owners])
+    inner = np.isin(mats, skin_ids) & limb[faces].all(axis=1)
+    trunk = np.array([name.endswith(("_Hips", "_UpperLeg", "_Spine", "_Chest")) for name in owners])
+    outer = trunk[faces].all(axis=1)
+    verts = np.unique(faces[inner])
+    keys = dict(zip(verts, contact_keys(rest, owners, verts)))
+    registration = covered(rest, faces, outer, inner)
+    lookup = {n.get("name"): i for i,n in enumerate(nodes)}
+
+    def at_pose(channels, source_nodes):
+        pose = {(lookup[source_nodes[i]["name"]], path): value for (i,path),value in channels.items()}
+        points = posed(pose)
+        hits = outside(points, faces, outer, inner, registration)
+        surface = faces[outer]
+        tree = BVHTree.FromPolygons(points.tolist(), surface.tolist(), all_triangles=True)
+        result = set()
+        for i in hits:
+            triangle = surface[tree.find_nearest(points[i])[2]]
+            labels = owners[triangle].tolist()
+            result.add((keys[i], max(labels, key=labels.count)))
+        return result
+    return at_pose
+
+
+def probe(source, control=None):
+    doc, get, cloth_ids, skin_ids, points, faces, mats, indices, ws, ibm, nodes, skin, posed, owners = load_surface(source)
+    control_pose = bare_contacts(control) if control else None
     band = faces[mats == 5]
     # Keep each connected trim island whole and identify the region by the
     # dominant skin joint. The clasp and both faces of each lined panel count.
@@ -231,6 +280,7 @@ def probe(source):
                 samples.append((float(t), {k: v[np.abs(ts - t).argmin()] for k, ts, v in channels}))
         rows = []
         locations = []
+        control_rows = []
         strain = {k: [] for k in edges}
         for t, pose in samples:
             p = posed(pose)
@@ -239,6 +289,7 @@ def probe(source):
             hits = outside(p, faces, shell, skin_mask, skin_coverage)
             legs = outside(p, faces, skirt, mats == 3, leg_coverage)
             rows.append([round(t, 4), len(hits), len(legs)])
+            eligible = []
             location = {}
             if len(hits):
                 shell_faces = faces[shell]
@@ -246,14 +297,22 @@ def probe(source):
                 for vertex in hits:
                     triangle = shell_faces[tree.find_nearest(p[vertex])[2]]
                     names = owners[triangle].tolist()
-                    key = owners[vertex] + " against " + max(names, key=names.count)
+                    target = max(names, key=names.count)
+                    if target.endswith(("_Hips", "_UpperLeg", "_Spine", "_Chest")):
+                        eligible.append((contact_keys(rest, owners, [vertex])[0], target))
+                    key = owners[vertex] + " against " + target
                     location[key] = location.get(key, 0) + 1
+            if control_pose:
+                intrinsic = control_pose(pose, nodes)
+                matched, caused = split_contacts(eligible, intrinsic)
+                control_rows.append([round(t, 4), len(intrinsic), matched, caused + len(hits) - len(eligible), len(legs)])
             locations.append(location)
             for region, e in edges.items():
                 valid = refs[region] > 1e-5
                 strain[region].extend(lengths(p, e)[valid] / refs[region][valid])
         result[clip] = {
             "skin_regions": locations,
+            "seconds_intrinsic_matched_caused_skin_caused_leggings": control_rows,
             "seconds_skin_leggings": rows,
             "strain_p05_p95": {k: np.percentile(v, [5, 95]).round(4).tolist() for k, v in strain.items()},
         }
@@ -264,4 +323,4 @@ if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1 :]
     selftest()
     if args:
-        Path(args[1]).write_text(json.dumps(probe(args[0]), indent=2) + "\n")
+        Path(args[1]).write_text(json.dumps(probe(args[0], args[2] if len(args) > 2 else None), indent=2) + "\n")

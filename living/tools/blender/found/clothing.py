@@ -63,8 +63,7 @@ def pattern(faces, outfit):
                 mat = "top"
         if "L" in tags and mat == "skin":
             mat = "shorts"
-        # Sew two close support rings around each opening. Both follow the
-        # opening's joint and return under the outer edge before meeting skin.
+        # Each opening carries one bevel between its cloth and trim.
         tag = face[0][0]
         if len(tags) == 1 and len(face) == 4 and all(len(k) == 3 for k in face):
             row = min(k[1] for k in face)
@@ -86,23 +85,13 @@ def pattern(faces, outfit):
         else:
             result.append((face, mat))
     # A small open brass clasp makes the leather sash read at play distance.
-    # Four closed bars share the corners, leaving the leather visible through it.
+    # Four quads share corners and leave leather visible through the centre.
     for corner in range(4):
         next_corner = (corner + 1) % 4
-        for rail in (0,):
-            next_rail = (rail + 1) % 4
-            buckle = [
-                ("clasp", "T", c, r)
-                for c, r in (
-                    (corner, rail),
-                    (next_corner, rail),
-                    (next_corner, next_rail),
-                    (corner, next_rail),
-                )
-            ]
-            for key in buckle:
-                anchors[key] = ("T", 2, 0)
-            result.append((buckle, "band"))
+        buckle = [("clasp", "T", c, rail) for c, rail in
+                  ((corner, 0), (next_corner, 0), (next_corner, 1), (corner, 1))]
+        anchors.update({key: ("T", 2, 0) for key in buckle})
+        result.append((buckle, "band"))
     return result, anchors
 
 
@@ -169,7 +158,13 @@ def tailor(v, anchors, outfit):
                 radial = p - center
                 fold = 0.12 + 0.085 * math.cos(q * math.pi)
                 p[:2] += radial[:2] * fold
-                p[2] += (0.32 - 0.65 * vent) * (v[tag, 2, q][2] - p[2])
+                # The two inner corners drop straight from the centre front
+                # and back. The medial return leaves room for the opposite leg.
+                if q in (0, 8):
+                    p[1] += radial[1] * 0.26
+                if q == 9:
+                    p[0] = math.copysign(max(abs(p[0]), 0.021), center[0])
+                p[2] += (0.38 - 0.95 * vent) * (v[tag, 2, q][2] - p[2])
     if outfit == "shirt":
         for tag in ("L", "RL"):
             for r in range(2, 9):
@@ -198,19 +193,19 @@ def tailor(v, anchors, outfit):
             radial = v[anchor] - center
             if tag == "T" or tag.endswith("L"):
                 radial[2] = 0
-            offset, turn = {
-                "belt": (0.10, 0.015),
-                "collar": (0.16, 0.02),
-                "boot": (0.18, 0.01),
-                "cuff": (0.145, 0.005),
-                "shirthem": (0.13, 0.01),
+            offset = {
+                "belt": 0.10,
+                "collar": 0.16,
+                "boot": 0.18,
+                "cuff": 0.145,
+                "shirthem": 0.13,
             }[name]
             # Tops run upwards; legs and arms run outwards from the trunk.
             travel = v[tag, r + 1, q] - v[anchor]
             if name == "shirthem":
                 radial[0] *= 0.8
-            distances = (0.40, 0.46) if name == "belt" else (0.13, 0.15)
-            v[key] = v[anchor] + distances[row] * travel + (offset, turn)[row] * radial
+            distance = 0.40 if name == "belt" else 0.13
+            v[key] = v[anchor] + distance * travel + offset * radial
             continue
         p = v[anchor].copy()
         lower = v[side, 2, i]
