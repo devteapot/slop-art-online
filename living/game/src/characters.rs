@@ -927,14 +927,23 @@ pub fn shape(
         // or, for clips from a shared clip file, that file's: same skeleton, other meshes (hair
         // and clothes make it a few centimetres taller or shorter), so its height stands in.
         let clips = crate::anim::clip_file(&model.file);
-        // A composed person's figure is its type's and its styles' together.
-        let own = styled.map_or_else(|| crate::lookdev::figure_height(&model.file), |s| compose::figure_height(&model.file, s));
-        let figure = match (clips != model.file).then(|| (crate::lookdev::figure_height(&clips), own)) {
-            Some((Some(theirs), Some(ours))) if ours > 0.01 => (top0 - lo) * theirs / ours,
-            _ => top0 - lo,
+        ch.stride = if found::is_found_file(&model.file) {
+            // A char-found file pre-scales its scene under `"Foundation height"` and, on `child`,
+            // scales `"Armature"` by the leg-length ratio (`body.py`, reciprocal on `J_Bip_C_Hips`,
+            // re-applied on `UpperLeg`), so both animated hip travel and the swinging legs scale
+            // by `k * hips_scale` rather than `k` alone.
+            let clips_height = crate::lookdev::figure_height(&clips).unwrap_or(1.75);
+            found::stride(k, found::hips_scale(&model.file), clips_height)
+        } else {
+            // A composed person's figure is its type's and its styles' together.
+            let own = styled.map_or_else(|| crate::lookdev::figure_height(&model.file), |s| compose::figure_height(&model.file, s));
+            let figure = match (clips != model.file).then(|| (crate::lookdev::figure_height(&clips), own)) {
+                Some((Some(theirs), Some(ours))) if ours > 0.01 => (top0 - lo) * theirs / ours,
+                _ => top0 - lo,
+            };
+            let base_hip = (hips0.y - lo) * 1.75 / figure.max(0.01);
+            ((hips_y - lo) * k / base_hip.max(0.01)).max(0.05)
         };
-        let base_hip = (hips0.y - lo) * 1.75 / figure.max(0.01);
-        ch.stride = ((hips_y - lo) * k / base_hip.max(0.01)).max(0.05);
         debug!("characters: {} {:.2} m (×{k:.3}), hips ×{hips_k:.3}, stride {:.2}", ch.recipe.name, ch.recipe.height, ch.stride);
         commands.entity(e).insert(Shaped { hips: Some(hips), hips_k, rest_y: hips0.y, written: Vec3::NAN, scales, helpers });
     }

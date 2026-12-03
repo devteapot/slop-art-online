@@ -16,7 +16,7 @@
 use super::{Colors, Proportions, Recipe};
 use crate::lookdev::asset_root;
 use bevy::prelude::*;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 /// Where packed char-found mixes live under the asset folder (`<mix>.glb` + `<mix>.face.png`).
@@ -45,6 +45,65 @@ pub fn valid_mix(name: &str) -> Option<&'static str> {
 /// Asset-relative GLB path for a mix (`lookdev/found/<mix>.glb`).
 pub fn file_for(mix: &str) -> String {
     format!("{DIR}/{mix}.glb")
+}
+
+/// Whether an asset-relative path points to a packed char-found mix under [`DIR`].
+pub fn is_found_file(file: &str) -> bool {
+    file.strip_prefix(DIR).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Product of the uniform ancestor scales above `J_Bip_C_Hips` in a char-found GLB's glTF JSON.
+///
+/// `living/tools/blender/found/body.py` pre-scales each packed mix with `"Foundation height"`
+/// (`scale = height / ptp(shaped[:, 1])`) and, on `child`, scales `"Armature"` by `1 - 0.17 * child`
+/// (`0.83`), placing the reciprocal scale on `J_Bip_C_Hips` and re-applying `0.83` on `UpperLeg`.
+/// Both animated `J_Bip_C_Hips` translation and the swinging leg chain therefore carry the product
+/// of the scales on the ancestors strictly above `J_Bip_C_Hips`. Returns `1.0` if the node or
+/// ancestor scales are absent.
+pub fn hips_scale_from_json(json: &serde_json::Value) -> f32 {
+    let Some(nodes) = json["nodes"].as_array() else { return 1.0 };
+    let Some(hips) = nodes.iter().position(|n| n["name"].as_str() == Some("J_Bip_C_Hips")) else { return 1.0 };
+    let mut parent = HashMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        for c in n["children"].as_array().into_iter().flatten().filter_map(|c| c.as_u64()) {
+            parent.insert(c as usize, i);
+        }
+    }
+    let mut scale = 1.0_f32;
+    let mut at = hips;
+    for _ in 0..nodes.len() {
+        let Some(&p) = parent.get(&at) else { break };
+        if let Some(s) = nodes[p]["scale"].get(1).and_then(|v| v.as_f64()).map(|v| v as f32) {
+            if s.is_finite() && s > 0.0 {
+                scale *= s;
+            }
+        }
+        at = p;
+    }
+    scale
+}
+
+/// Cached [`hips_scale_from_json`] for an asset-relative char-found GLB path.
+pub fn hips_scale(file: &str) -> f32 {
+    static CACHE: OnceLock<Mutex<HashMap<String, f32>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(&v) = cache.lock().unwrap().get(file) {
+        return v;
+    }
+    let v = crate::lookdev::glb_json(file).map_or(1.0, |j| hips_scale_from_json(&j));
+    cache.lock().unwrap().insert(file.to_string(), v);
+    v
+}
+
+/// Stride ratio for a `lookdev/found/` character playing shared `own-clips.glb` animations.
+///
+/// The clip sidecar's speeds are calibrated for `own-clips.glb` scaled to `1.75 m` (world bone
+/// scale `1.75 / clips_height`). A char-found character's animated `J_Bip_C_Hips` displacement
+/// and swinging legs have world bone scale `root_scale * hips_scale`, so the exact stride ratio
+/// is `(root_scale * hips_scale) / (1.75 / clips_height)`.
+pub fn stride(root_scale: f32, hips_scale: f32, clips_height: f32) -> f32 {
+    let clips_h = if clips_height.is_finite() && clips_height > 0.01 { clips_height } else { 1.75 };
+    (root_scale * hips_scale * clips_h / 1.75).max(0.05)
 }
 
 /// Parsed `LIVING_GAME_FOUND` specification.
@@ -419,5 +478,67 @@ mod tests {
         let (res_spec, _) = Spec::parse("residents=2");
         let all = prewarm_recipes_with(&res_spec, |_| true);
         assert_eq!(all.len(), MIXES.len());
+    }
+
+    #[test]
+    fn is_found_file_matches_only_found_dir() {
+        assert!(is_found_file("lookdev/found/child.glb"));
+        assert!(is_found_file("lookdev/found/base.glb"));
+        assert!(!is_found_file("lookdev/types/child-u-b.glb"));
+        assert!(!is_found_file("lookdev/anim/own-clips.glb"));
+        assert!(!is_found_file("lookdev/vroid-Sendagaya_Shino.glb"));
+        assert!(!is_found_file("lookdev/found_other/child.glb"));
+    }
+
+    #[test]
+    fn hips_scale_and_stride_match_found_mix_hierarchies() {
+        let found_doc = |fh_scale: f64, arm_scale: Option<f64>, hips_own_scale: Option<f64>| {
+            let mut arm = serde_json::json!({"name": "Armature", "children": [1]});
+            if let Some(s) = arm_scale {
+                arm["scale"] = serde_json::json!([s, s, s]);
+            }
+            let mut hips = serde_json::json!({"name": "J_Bip_C_Hips"});
+            if let Some(s) = hips_own_scale {
+                hips["scale"] = serde_json::json!([s, s, s]);
+            }
+            serde_json::json!({
+                "nodes": [
+                    {"name": "Foundation height", "scale": [fh_scale, fh_scale, fh_scale], "children": [2]},
+                    {"name": "Root", "children": [3]},
+                    arm,
+                    hips
+                ]
+            })
+        };
+
+        // Shared clip file figure height (`own-clips.glb`, unscaled file units).
+        let clips_height = 1.8102305_f32;
+
+        // `child`: Foundation height 0.7021226 × Armature 0.83 = 0.5827617 (reciprocal 1/0.83 on
+        // `J_Bip_C_Hips` is NOT included). At 1.20 m with 1.2169 m haired mesh span, stride ≈ 0.594.
+        let child_doc = found_doc(0.7021226, Some(0.83), Some(1.0 / 0.83));
+        let child_hips = hips_scale_from_json(&child_doc);
+        assert!((child_hips - 0.5827617).abs() < 1e-5, "child hips_scale={child_hips}");
+        let child_stride = stride(1.20 / 1.2169, child_hips, clips_height);
+        assert!((child_stride - 0.5944).abs() < 0.002, "child stride={child_stride}");
+
+        // Adult mixes have Armature scale 1.0 and only `"Foundation height"` scales hips travel.
+        let cases = [
+            ("woman", 0.9264840_f64, 1.67 / 1.6781_f32, 0.9538_f32),
+            ("base", 0.9986055_f64, 1.80 / 1.8148_f32, 1.0245_f32),
+            ("man", 1.0381855_f64, 1.86 / 1.8724_f32, 1.0668_f32),
+            ("elder", 0.9705755_f64, 1.70 / 1.7000_f32, 1.0040_f32),
+        ];
+        for (name, fh, root_k, want) in cases {
+            let doc = found_doc(fh, None, None);
+            let hs = hips_scale_from_json(&doc);
+            assert!((hs - fh as f32).abs() < 1e-5, "{name} hips_scale={hs}");
+            let got = stride(root_k, hs, clips_height);
+            assert!((got - want).abs() < 0.002, "{name} stride={got}, want {want}");
+        }
+
+        // Unscaled / missing nodes default to 1.0.
+        assert_eq!(hips_scale_from_json(&serde_json::json!({})), 1.0);
+        assert_eq!(hips_scale_from_json(&serde_json::json!({"nodes": [{"name": "J_Bip_C_Hips"}]})), 1.0);
     }
 }
