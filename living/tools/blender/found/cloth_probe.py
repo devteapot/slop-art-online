@@ -102,6 +102,18 @@ def selftest():
     bare = {(keys[0], "left thigh"), (keys[1], "right thigh")}
     assert split_contacts(raw, bare) == (1, 1)
     assert split_contacts(raw, set(reversed(raw))) == (2, 0)
+    # The undressed plane ends before the second fingertip. The wider cloth
+    # crosses both tips. One outside vertex is intrinsic and one is new.
+    tips = np.array([[-1,-1,0],[1,-1,0],[0,1,0],
+                     [-4,-2,0],[4,-2,0],[0,4,0],
+                     [0,0,.1],[.05,0,-.1],[0,.05,-.1],
+                     [1.5,0,.1],[1.55,0,-.1],[1.5,.05,-.1]])
+    triangles = np.arange(12).reshape(4,3)
+    bare_hits = crossings(tips, triangles, [0], [2,3])
+    cloth_hits = crossings(tips, triangles, [1], [2,3])
+    assert bare_hits.tolist() == [6] and cloth_hits.tolist() == [6,9]
+    assert split_contacts(cloth_hits, set(bare_hits)) == (1,1)
+
 
 
 def load_surface(source):
