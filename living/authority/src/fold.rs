@@ -17,7 +17,7 @@
 //! (https://spacetimedb.com/docs/functions/reducers/, "Global and Static Variables Are Undefined
 //! Behavior").
 
-use crate::common::{self, pos};
+use crate::common;
 use crate::tables::*;
 use spacetimedb::{ReducerContext, Table};
 use std::collections::HashMap;
@@ -46,26 +46,57 @@ fn window_end(id: u32, at_ms: u64, fold: u64) -> u64 {
 
 /// A blow landed, was blocked, dodged or missed: written once, with who could see it. `wake`: it
 /// wakes its onlookers as bystanders, as a fight's first landed blow did with its own line (a
-/// person or animal; an animal not for a shot, as `witnessed_shot` weighed it).
+/// person or animal; an animal not for a shot, as `witnessed_shot` weighed it). When `fell` is
+/// true, returns the exact sight scan so `perceive::witnessed_death` can reuse it in the same tick.
 #[allow(clippy::too_many_arguments)]
-pub fn blow(ctx: &ReducerContext, now: u64, attacker: u32, victim: u32, outcome: u8, start: bool, fell: bool, wake: bool, missile: Option<&str>, at: (f32, f32)) {
+pub fn blow(ctx: &ReducerContext, now: u64, attacker: u32, victim: u32, outcome: u8, start: bool, fell: bool, wake: bool, missile: Option<&str>, at: (f32, f32)) -> Option<crate::perceive::DeathSight> {
     if !on(ctx) {
-        return;
+        return None;
     }
     let _span = common::span("fold.blow");
+    if fell {
+        common::diag(|| "sight:death_scan", 1);
+    }
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
+    let seen_by = if missile.is_some() { victim } else { attacker };
+    let mut target_glow: Option<f32> = None;
+    let dead_is_human = fell && crate::combat::human(ctx, victim).is_some();
     let mut onlookers = Vec::new();
-    for (c, d) in crate::perceive::minds_near(ctx, at, r, now, &[attacker, victim]) {
-        // As `perceive::percept_seen`: only minds and players read it.
-        if !c.alive || c.stage == 0 {
+    let mut death_cands = Vec::new();
+    for near in common::creatures_near(ctx, at, r, now) {
+        if near.id == victim {
             continue;
         }
-        let Some((eye, heading)) = ctx.db.body().id().find(c.id).map(|b| (pos(&b, now), common::facing_at(&b, now))) else { continue };
+        let Some(c) = ctx.db.character().id().find(near.id) else {
+            if dead_is_human {
+                death_cands.push(crate::perceive::DeathCand::InstinctOnly(near));
+            }
+            continue;
+        };
+        if common::instinct_only(ctx, &c) {
+            if dead_is_human {
+                death_cands.push(crate::perceive::DeathCand::InstinctOnly(near));
+            }
+            continue;
+        }
+        if near.id == attacker {
+            if fell {
+                death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+            }
+            continue;
+        }
+        // As `perceive::percept_seen`: only minds and players read it.
+        if !c.alive || c.stage == 0 {
+            if fell {
+                death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+            }
+            continue;
+        }
+        let Some((eye, heading)) = crate::perceive::eye_heading(ctx, &near, now) else { continue };
         // A shot is seen where it struck (`witnessed_shot`), a blow by who struck it (`witnessed`).
-        let seen_by = if missile.is_some() { victim } else { attacker };
-        if !crate::perception::in_sight(ctx, &map, c.id, eye, heading, seen_by, at, d, &w, now, false) {
+        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, seen_by, at, near.dist, &w, now, &mut target_glow) {
             continue;
         }
         let sees_shooter = missile.is_none() || crate::perception::sees_creature(ctx, c.id, attacker, now);
@@ -74,13 +105,23 @@ pub fn blow(ctx: &ReducerContext, now: u64, attacker: u32, victim: u32, outcome:
             common::diag(|| "woke:fight", 1);
             common::wake_bystander(ctx, c.id, now);
         }
+        if fell {
+            death_cands.push(crate::perceive::DeathCand::Seen { ch: c, near, eye });
+        }
     }
     common::diag(|| "fold:blow", 1);
     common::diag(|| "fold:onlookers", onlookers.len() as u64);
-    if onlookers.is_empty() {
-        return;
+    if !onlookers.is_empty() {
+        ctx.db.fight_seen().insert(FightSeen { id: 0, at_ms: now, attacker, victim, outcome, start, fell, missile: missile.unwrap_or("").to_string(), x: at.0, y: at.1, onlookers });
     }
-    ctx.db.fight_seen().insert(FightSeen { id: 0, at_ms: now, attacker, victim, outcome, start, fell, missile: missile.unwrap_or("").to_string(), x: at.0, y: at.1, onlookers });
+    fell.then(|| crate::perceive::DeathSight {
+        at,
+        seen_by,
+        glow: target_glow,
+        body_seq: common::body_writes_seq(),
+        has_instinct_only: dead_is_human,
+        cands: death_cands,
+    })
 }
 
 /// Tell each onlooker whose window ended since the last tick (`prev`, exclusive, to `now`) what

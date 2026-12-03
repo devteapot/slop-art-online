@@ -1369,6 +1369,9 @@ thread_local! {
     /// Bodies written (`body_written`) since the chunk cache's instant began: their cached
     /// position may be older than their row, so [`cached_body_current`] says no for them.
     static WRITTEN: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
+    /// Bumped on every `body_written` or `invalidate_bodies`, so same-tick callers can prove no
+    /// body changed between two reads.
+    static BODY_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn chunk_bodies(ctx: &ReducerContext, chunk: u32, now: u64) -> Rc<Vec<CachedBody>> {
@@ -1392,11 +1395,18 @@ fn chunk_bodies(ctx: &ReducerContext, chunk: u32, now: u64) -> Rc<Vec<CachedBody
 /// Forget cached bodies (after a body is removed or moved to another chunk this instant).
 pub fn invalidate_bodies() {
     CHUNK_BODIES.with(|c| c.borrow_mut().0 = (0, 0));
+    BODY_WRITES.with(|s| s.set(s.get().wrapping_add(1)));
 }
 
 /// A body row was written: a position the chunk cache already holds for it may be older.
 pub fn body_written(id: u32) {
     WRITTEN.with(|w| w.borrow_mut().insert(id));
+    BODY_WRITES.with(|s| s.set(s.get().wrapping_add(1)));
+}
+
+/// Monotonic count of body writes and body-cache invalidations in this instance.
+pub fn body_writes_seq() -> u64 {
+    BODY_WRITES.with(std::cell::Cell::get)
 }
 
 /// Whether the position [`creatures_near`] gave for body `id` at `now` in this transaction is
@@ -1404,6 +1414,11 @@ pub fn body_written(id: u32) {
 /// cache's instant began (it then holds the same row it read).
 pub fn cached_body_current(id: u32, now: u64) -> bool {
     CHUNK_BODIES.with(|c| c.borrow().0 == (tx_seq(), now)) && !WRITTEN.with(|w| w.borrow().contains(&id))
+}
+
+/// Whether any body in the current chunk cache may be stale relative to its DB row.
+pub fn any_body_written(now: u64) -> bool {
+    CHUNK_BODIES.with(|c| c.borrow().0 != (tx_seq(), now)) || WRITTEN.with(|w| !w.borrow().is_empty())
 }
 
 /// Every creature [`creatures_near`] gathers within `r` of `at`, in chunk order (not sorted), each

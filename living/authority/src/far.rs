@@ -74,7 +74,15 @@ pub fn id_for(ctx: &ReducerContext, observer: &Character, target: &Character, no
     if target.id == observer.id || target.kind != "person" {
         return target.id;
     }
-    if crate::perception::regard(ctx, observer, target, now).far {
+    id_for_far(ctx, observer, target, crate::perception::regard(ctx, observer, target, now).far, now)
+}
+
+/// Same as [`id_for`] when the caller already resolved `perception::regard(observer, target).far`.
+pub fn id_for_far(ctx: &ReducerContext, observer: &Character, target: &Character, far: bool, now: u64) -> u32 {
+    if target.id == observer.id || target.kind != "person" {
+        return target.id;
+    }
+    if far {
         handle_for(ctx, observer.id, target.id, now)
     } else {
         made_out(ctx, observer, target.id, now);

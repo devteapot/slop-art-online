@@ -307,6 +307,31 @@ pub fn in_sight(ctx: &ReducerContext, map: &Map, observer: u32, eye: (f32, f32),
     living_rules::sight::sees(map, eye, heading, at, dist, &senses, glow, keep)
 }
 
+/// Same as [`in_sight`] with `kept = false`, sharing `target`'s resolved glow across a loop of
+/// observers (`target_glow` stays `None` until an observer whose gaze allows glow asks for it).
+#[allow(clippy::too_many_arguments)]
+pub fn in_sight_with_glow(
+    ctx: &ReducerContext,
+    map: &Map,
+    observer: u32,
+    eye: (f32, f32),
+    heading: f32,
+    target: u32,
+    at: (f32, f32),
+    dist: f32,
+    w: &World,
+    now: u64,
+    target_glow: &mut Option<f32>,
+) -> bool {
+    let senses = common::senses_of(ctx, observer, w, now);
+    let glow = if target != 0 && senses.gaze.is_none_or(|gaze| gaze.glow > 0.0) {
+        *target_glow.get_or_insert_with(|| common::glow_of(ctx, target, w, now))
+    } else {
+        0.0
+    };
+    living_rules::sight::sees(map, eye, heading, at, dist, &senses, glow, None)
+}
+
 /// Whether character `observer` sees creature `target` where it stands now (its own sight, the
 /// light on the target, a clear line). Itself it always sees; without either body, no.
 pub fn sees_creature(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> bool {
@@ -544,6 +569,12 @@ thread_local! {
 /// "Module memory and rollback"); also bumps the transaction's shared answers.
 pub fn knowledge_changed(ctx: &ReducerContext, id: Option<u32>) {
     answers_changed();
+    bump_knowledge_epoch(ctx, id);
+}
+
+/// Record a committed knowledge-epoch bump without flushing unrelated entries in `ANSWERS`
+/// (paired with [`answers_changed_for`] when only one dying character's rows change).
+pub fn bump_knowledge_epoch(ctx: &ReducerContext, id: Option<u32>) {
     let key = id.unwrap_or(0);
     match ctx.db.knowledge_epoch().id().find(key) {
         Some(mut r) => {
@@ -620,6 +651,20 @@ pub fn answers_changed() {
     }
     ANSWERS_GEN.with(|g| g.set(g.get() + 1));
     ANSWERS_BUMPS.with(|b| b.set(b.get() + 1));
+}
+
+/// Narrow invalidation when `id` dies: removes only cached entries involving `id` (as observer
+/// or target) rather than flushing every other observer/target pair in this transaction.
+pub fn answers_changed_for(id: u32) {
+    if marks_dropped() {
+        return;
+    }
+    ANSWERS.with(|a| {
+        let mut a = a.borrow_mut();
+        a.known.retain(|&(o, t), _| o != id && t != id);
+        a.techniques.remove(&id);
+        a.regard.retain(|&(o, t, _, _), _| o != id && t != id);
+    });
 }
 
 /// The transaction's answers, cleared when the transaction or the generation changed; `None`
@@ -723,6 +768,18 @@ pub fn revealed(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> V
 pub fn regard(ctx: &ReducerContext, observer: &Character, target: &Character, now: u64) -> Regard {
     let sc = common::scripts(ctx);
     let dist = regard_dist(ctx, &sc, observer.id, target.id, now);
+    regard_with_dist_sc(ctx, &sc, observer, target, dist, now)
+}
+
+/// Same as [`regard`] when the caller already computed `dist` as [`regard_dist`] does (whole
+/// metres rounded up, or 0 when `observer == target`, `!regard_reads_dist()`, or either body is
+/// absent).
+pub fn regard_with_dist(ctx: &ReducerContext, observer: &Character, target: &Character, dist: u16, now: u64) -> Regard {
+    let sc = common::scripts(ctx);
+    regard_with_dist_sc(ctx, &sc, observer, target, dist, now)
+}
+
+fn regard_with_dist_sc(ctx: &ReducerContext, sc: &Rc<Scripts>, observer: &Character, target: &Character, dist: u16, now: u64) -> Regard {
     let key = (observer.id, target.id, dist, now);
     let cached = with_answers(ctx, |a, check| a.regard.get(&key).copied().map(|v| {
         a.hits += 1;
@@ -739,7 +796,7 @@ pub fn regard(ctx: &ReducerContext, observer: &Character, target: &Character, no
         return v;
     }
     let knows = known_techniques(ctx, observer.id);
-    let v = regard_with(ctx, &sc, observer, &knows, target, now, dist, knows_name(ctx, observer, target));
+    let v = regard_with(ctx, sc, observer, &knows, target, now, dist, knows_name(ctx, observer, target));
     with_answers(ctx, |a, _| {
         a.computed += 1;
         a.regard.insert(key, v);
@@ -2404,8 +2461,9 @@ pub fn introduce(ctx: &ReducerContext, observer: u32, known: u32, now: u64) -> b
 /// membership row goes. One row per other member, gone when that member dies (`forget_dead`).
 pub fn remember_member(ctx: &ReducerContext, dead: u32, community: u32, now: u64) {
     for m in ctx.db.membership().community().filter(community).map(|m| m.member).collect::<Vec<_>>() {
-        if m != dead {
-            introduce(ctx, m, dead, now);
+        if m != dead && ctx.db.acquaintance().by_pair().filter((m, dead)).next().is_none() {
+            ctx.db.acquaintance().insert(Acquaintance { id: 0, observer: m, known: dead, since_ms: now });
+            bump_knowledge_epoch(ctx, Some(m));
         }
     }
 }
