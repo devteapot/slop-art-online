@@ -932,17 +932,16 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
         you.insert("decided, not yet done".into(), json!(waiting));
     }
     // Standing proposals between you and others (social facts both sides know).
-    // Under `prompt_parity`, private `bond_offer` and `join_request` tables (which have no player
-    // view) are omitted from the scene; `trade_offer` stays (players have `my_offers`).
+    // Under `prompt_parity`, the private `join_request` table (which has no player view) is
+    // omitted from the scene; bond offers stay (players have `my_bond_offers`, both ways) as
+    // trade offers do (`my_offers`).
     let laws = common::laws(ctx);
     let parity = laws.prompt_parity;
     let ago = |t: u64| format!("{}s ago", now.saturating_sub(t) / 1000);
     let window = (laws.bond_window_s * 1000.0) as u64;
     let mut asked = Vec::new();
-    if !parity {
-        for o in ctx.db.bond_offer().to().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
-            asked.push(json!({"from": o.from, "name": common::label_for(ctx, &me, o.from), "asks": "to start a family with you (it happens if you also choose conceive toward them in time)", "when": ago(o.at_ms)}));
-        }
+    for o in ctx.db.bond_offer().to().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
+        asked.push(json!({"from": o.from, "name": common::label_for(ctx, &me, o.from), "asks": "to start a family with you (conceive toward them to accept, or decline)", "bond": o.id, "when": ago(o.at_ms)}));
     }
     let join_ms = (laws.join_window_s * 1000.0) as u64;
     for o in ctx.db.trade_offer().to().filter(id).filter(|o| now <= o.ends_ms(laws.trade_window_s)) {
@@ -959,10 +958,8 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
         you.insert("asked of you".into(), Value::Array(asked));
     }
     let mut mine = Vec::new();
-    if !parity {
-        for o in ctx.db.bond_offer().from().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
-            mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": "to start a family", "when": ago(o.at_ms)}));
-        }
+    for o in ctx.db.bond_offer().from().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
+        mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": "to start a family (decline toward them to withdraw)", "bond": o.id, "when": ago(o.at_ms)}));
     }
     for o in ctx.db.trade_offer().from().filter(id).filter(|o| now <= o.ends_ms(laws.trade_window_s)) {
         mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": format!("a trade: your {} {} for their {} {}", o.give_qty, o.give_item, o.want_qty, o.want_item), "offer": o.id, "when": ago(o.at_ms)}));

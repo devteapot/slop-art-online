@@ -9066,10 +9066,10 @@ def truthful_refusals(s):
     3. A place name A does not hold (code `unknown`, "you know no place called ..."), also one only
        B holds (own rows only); controls: A's own place, and `{"place": "home"}` with no "home"
        row walks to A's own home position.
-    4. Sight (code `unseen`, "no #C in sight") for C beyond sight; control: a wave at B beside A is
-       done.
-    5. B killed beside A: "#B is dead: their remains lie in sight" (code `refused`); C killed out of
-       sight stays "no #C in sight" (a death not seen is not told).
+    4. Sight (code `unseen`, "<label> is not in sight", no raw `#C`) for C beyond sight; control:
+       a wave at B beside A is done.
+    5. B killed beside A: "<Label> is dead: their remains lie in sight" (code `refused`); C killed
+       out of sight stays "<label> is not in sight" (a death not seen is not told).
     6. A bush beside A stripped bare: gathering the nearest berry bush is refused "every berry bush
        in sight is bare" (code `refused`); control: before, the same act starts.
     7. Graph leaves: a `goto` to an unknown place leaves A "stuck: goto: you know no place called
@@ -9140,7 +9140,19 @@ def truthful_refusals(s):
         refused(goto("verify b only"), "unknown", 'you know no place called "verify b only"', "another's place")
         refused(goto("2 berry bush around [432, 226]"), "unknown", 'you know no place called "2 berry bush around [432, 226]"', "a remembered resource line")
         # 4. Sight.
-        refused(wave({"id": c}), "unseen", f"no #{c} in sight", "beyond sight")
+        chars = {r["id"]: r for r in s.rows("SELECT id, name, stage, parent_a, parent_b FROM character")}
+        acqs = {(r["observer"], r["known"]) for r in s.rows("SELECT observer, known FROM acquaintance")}
+        mems = {r["member"]: r["community"] for r in s.rows("SELECT member, community FROM membership")}
+        def known_label(x):
+            ma, mx = chars[a], chars[x]
+            kin = x in (ma["parent_a"], ma["parent_b"]) or a in (mx["parent_a"], mx["parent_b"])
+            comm = a in mems and mems.get(a) == mems.get(x)
+            if (a, x) in acqs or kin or comm:
+                return mx["name"]
+            return {0: "a baby", 1: "a child", 3: "an old stranger"}.get(mx["stage"], "a stranger")
+        lbl_b, lbl_c = known_label(b), known_label(c)
+        lbl_b_cap = lbl_b[:1].upper() + lbl_b[1:]
+        refused(wave({"id": c}), "unseen", f"{lbl_c} is not in sight", "beyond sight")
         mark = last()
         s.act(a, wave({"id": b}))
         done = s.wait(lambda: [r for r in outs() if r["id"] > mark], 10)
@@ -9196,9 +9208,9 @@ def truthful_refusals(s):
         # 5. Dead.
         s.call("kill", b, "verify truthful refusals")
         s.wait(lambda: [r for r in s.rows("SELECT owner, kind FROM structure") if r["kind"] == "remains" and r["owner"] == b], 8)
-        refused(wave({"id": b}), "refused", f"#{b} is dead: their remains lie in sight", "dead in sight")
+        refused(wave({"id": b}), "refused", f"{lbl_b_cap} is dead: their remains lie in sight", "dead in sight")
         s.call("kill", c, "verify truthful refusals")
-        refused(wave({"id": c}), "unseen", f"no #{c} in sight", "dead out of sight")
+        refused(wave({"id": c}), "unseen", f"{lbl_c} is not in sight", "dead out of sight")
     finally:
         (s.out / f"{s.name}-evidence.json").write_text(json.dumps(evidence, indent=1, default=str) + "\n")
         s.graph(a, {"wait": 120})
@@ -9564,6 +9576,186 @@ def ground_goto(s):
                          len(done) == len(group) and all(p["on_goto_done"] == kind for p in done), [(p["d"], p.get("on_goto_done")) for p in group], fatal=False)
 
 
+def bond_decline(s):
+    """Declining and withdrawing a bond (courting / family) offer through `decline`:
+    - Receiver declines by id (`{"do":"decline","target":{"id":maker},"bond":id}`) while a
+      trade offer also stands (the bond goes, the trade stays); maker is told (`kind="record"`),
+      decliner gets its outcome (`kind="act"`), onlooker witnesses "turned down".
+    - Third party trying to decline or withdraw someone else's bond offer is refused
+      ("that offer is not yours"); stale id refused ("that offer is gone").
+    - Receiver declines via behavior graph targeting `"suitor"` (unnamed).
+    - Maker withdraws their own offer by id (wrong target refused "that offer is not with them")
+      and unnamed; receiver is told ("withdrew their offer to start a family.").
+    - Expired bond offer (past `bond_window_s`, within the 60 s row-retention grace) refused
+      with "that offer has expired" for both receiver and maker."""
+    # Spawn fresh well-fed adults so hunger never blocks `conceive`.
+    before = {c["id"] for c in s.rows("SELECT id FROM character")}
+    s.call("spawn_crowd", 4, True)
+    people = sorted(c["id"] for c in s.rows("SELECT id FROM character") if c["id"] not in before)
+    a, b, c, d = people[:4]
+    for x in (a, b, c, d):
+        s.graph(x, {"wait": 120})
+    for x in (b, c, d):
+        s.call("place_near", x, a)
+    s.call("grant_items", a, "berries", 4)
+    s.call("grant_items", b, "wood", 4)
+    time.sleep(1.0)
+
+    def bond_of(maker, to=None):
+        rows = [o for o in s.http_rows("SELECT * FROM bond_offer") if o["from"] == maker and (to is None or o["to"] == to)]
+        return max(rows, key=lambda o: o["id"]) if rows else None
+
+    def trade_of(maker):
+        rows = [o for o in s.http_rows("SELECT * FROM trade_offer") if o["from"] == maker]
+        return max(rows, key=lambda o: o["id"]) if rows else None
+
+    def refused(actor, words, since):
+        return [r for r in s.http_rows(f"SELECT kind, text, at_ms FROM experience WHERE observer = {actor}")
+                if r["at_ms"] >= since and "did not work out" in r["text"] and words in r["text"]]
+
+    def told_since(actor, words, since, kind="record"):
+        return [r for r in s.http_rows(f"SELECT kind, text, at_ms FROM experience WHERE observer = {actor}")
+                if r["at_ms"] >= since and r["kind"] == kind and words in r["text"]]
+
+    def now():
+        return s.http_rows("SELECT last_ms FROM clock")[0]["last_ms"]
+
+    # 1. A offers both a bond and a trade to B; C cannot decline A's bond; B declines bond by id,
+    #    trade stays, maker told, onlooker witnesses, decliner gets outcome.
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.expect("A makes a standing bond offer to B", bo is not None, bo)
+    s.act(a, {"do": "offer", "target": {"id": b}, "item": "berries", "qty": 1, "want": "wood", "want_qty": 1})
+    tr = s.wait(lambda: trade_of(a), seconds=20)
+    s.rows("SELECT * FROM bond_offer", "standing-bond")
+
+    t0 = now()
+    s.act(c, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.expect("third party cannot decline/withdraw someone else's bond offer",
+             bool(s.wait(lambda: refused(c, "that offer is not yours", t0), seconds=20)) and bond_of(a, b) is not None,
+             bond_of(a, b))
+
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    told = s.wait(lambda: told_since(a, "declined your offer to start a family.", t0, "record"), seconds=20)
+    seen = s.wait(lambda: told_since(d, "turned down", t0, "record"), seconds=20)
+    out = s.wait(lambda: told_since(b, "offer to start a family", t0, "act"), seconds=15)
+    s.expect("decline by bond id removes bond_offer while trade_offer stands",
+             bond_of(a, b) is None and trade_of(a) is not None, {"bond": bond_of(a, b), "trade": trade_of(a)})
+    s.expect("maker is told receiver declined (kind record)", bool(told), told)
+    s.expect("onlooker witnesses bond decline", bool(seen), seen)
+    s.expect("decliner receives act outcome", bool(out), out)
+
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.expect("declining a deleted bond offer is refused: gone",
+             bool(s.wait(lambda: refused(b, "that offer is gone", t0), seconds=20)))
+
+    # Clear A's trade offer so unnamed decline tests hit bond_offer cleanly.
+    s.act(b, {"do": "decline", "target": {"id": a}, "offer": tr["id"]})
+    s.wait(lambda: trade_of(a) is None, seconds=20)
+
+    # 2. Decline via behavior graph targeting `"suitor"` (unnamed).
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo2 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.graph(b, {"seq": [{"do": {"skill": "decline", "target": "suitor"}}, {"wait": 120}]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    told2 = s.wait(lambda: told_since(a, "declined your offer to start a family.", t0, "record"), seconds=20)
+    s.expect("graph decline toward suitor removes bond_offer and tells maker",
+             bo2 is not None and bond_of(a, b) is None and bool(told2), told2)
+    s.graph(b, {"wait": 120})
+
+    # 3. Maker withdraws own bond offer (wrong target refused, by id works, unnamed works).
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo3 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": c}, "bond": bo3["id"]})
+    s.expect("withdrawing toward the wrong person is refused: not with them",
+             bool(s.wait(lambda: refused(a, "that offer is not with them", t0), seconds=20)) and bond_of(a, b) is not None,
+             bond_of(a, b))
+
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo3["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    withdrawn = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    w_out = s.wait(lambda: told_since(a, "Withdrew your offer to start a family", t0, "act"), seconds=15)
+    s.expect("withdraw by id deletes bond_offer and tells receiver",
+             bond_of(a, b) is None and bool(withdrawn), withdrawn)
+    s.expect("maker receives withdraw act outcome labelled withdraw (not decline)",
+             bool(w_out) and "withdraw → person" in w_out[-1]["text"] and "decline →" not in w_out[-1]["text"], w_out)
+
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo4 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    withdrawn2 = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    s.expect("unnamed decline by maker withdraws own bond_offer and tells receiver",
+             bo4 is not None and bond_of(a, b) is None and bool(withdrawn2), withdrawn2)
+
+    # 3b. Out-of-sight withdraw (unnamed and by id) succeeds without sight or approach;
+    #     declining someone else's incoming offer out of sight is still refused without raw `#id`.
+    a_pos = [(r["x"], r["y"]) for r in s.http_rows(f"SELECT x, y FROM body WHERE id = {a}")][0]
+    far = far_spot(s, a_pos)
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo_far1 = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.call("place_at", b, *far)
+    time.sleep(0.8)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    w_far_b = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    w_far_a = s.wait(lambda: told_since(a, "Withdrew your offer to start a family", t0, "act"), seconds=15)
+    a_pos_after = [(r["x"], r["y"]) for r in s.http_rows(f"SELECT x, y FROM body WHERE id = {a}")][0]
+    s.expect("out-of-sight unnamed withdraw deletes bond_offer, tells receiver, does not walk, labelled withdraw",
+             bo_far1 is not None and bond_of(a, b) is None and bool(w_far_b)
+             and bool(w_far_a) and "withdraw → person" in w_far_a[-1]["text"]
+             and math.dist(a_pos, a_pos_after) < 1.0,
+             {"a": w_far_a, "b": w_far_b, "moved": math.dist(a_pos, a_pos_after)})
+
+    s.call("place_near", b, a)
+    time.sleep(0.8)
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo_far2 = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.call("place_at", b, *far)
+    time.sleep(0.8)
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo_far2["id"]})
+    unseen_ref = s.wait(lambda: refused(b, "is not in sight", t0), seconds=20)
+    s.expect("out-of-sight incoming decline is refused without raw #id and keeps offer",
+             bool(unseen_ref) and f"#{a} " not in unseen_ref[-1]["text"].split(": ", 2)[-1]
+             and bond_of(a, b) is not None, unseen_ref)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo_far2["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    w_far_b2 = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    s.expect("out-of-sight withdraw by bond id deletes bond_offer and tells receiver",
+             bond_of(a, b) is None and bool(w_far_b2), w_far_b2)
+    s.call("place_near", b, a)
+    time.sleep(0.8)
+
+    # 4. Expired bond offer (past bond_window_s, before 60 s row drop) is refused as expired.
+    try:
+        s.call("set_world_law", "bond_window_s", "2", "verify bond_decline expiry")
+        s.act(a, {"do": "conceive", "target": {"id": b}})
+        bo5 = s.wait(lambda: bond_of(a, b), seconds=20)
+        time.sleep(3.5)
+        t0 = now()
+        s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo5["id"]})
+        s.expect("declining an expired bond offer is refused: expired",
+                 bool(s.wait(lambda: refused(b, "that offer has expired", t0), seconds=20)))
+        t0 = now()
+        s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo5["id"]})
+        s.expect("withdrawing an expired bond offer is refused: expired",
+                 bool(s.wait(lambda: refused(a, "that offer has expired", t0), seconds=20)))
+    finally:
+        s.call("set_world_law", "bond_window_s", "120", "restore bond_window_s")
+    s.rows("SELECT * FROM bond_offer", "bond-after")
+
+
+SCENES["bond_decline"] = bond_decline
 SCENES["ground_goto"] = ground_goto
 
 
