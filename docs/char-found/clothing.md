@@ -107,7 +107,7 @@ For a probe run, invoke Blender with `-b -t 3 --python-exit-code 1 -P living/too
 
 ## Iteration 2
 
-Generator `74f3e1fda`. [Figures, budget and moss shirt](cloth-2.png) · [Edges and motion](cloth-2-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-2.json) · [Checks and fit trials](evidence/cloth-session-2.json).
+Generator `74f3e1fda`. [Figures, budget and moss shirt](cloth-2.png) · [Edges and motion](cloth-2-edges.png) · [Lineup at iteration 2](https://github.com/devteapot/slop-art-online/blob/41155d89b/docs/char-found/lineup.png) · [Tile manifest](cloth-2.json) · [Checks and fit trials](evidence/cloth-session-2.json).
 
 **Where the first tunic failed.** At 2.4667 s in the woman's slash, all 182 outside vertices belonged to fingers or the hand against the skirt at upper-thigh height. The man's 11 were on the left thumb. On the elder, the worst frame also caught the right forearm at the hip and the upper arm against the flank. The child's fingers caught the thigh panels and its upper arm reached the chest or cuff. The heavy build had right hand and thumb contacts at the hip, with smaller forearm and upper-arm contacts. The base and slim had no skin crossings. The first-iteration region counts and the intermediate fits are retained in the evidence.
 
@@ -124,3 +124,81 @@ Independent regenerations matched byte for byte for all 14 GLBs and all 14 face 
 A preliminary sheet completed its photographs and failed while hashing a shirt source that had moved during a rebuild. The sheet now takes its manifest hashes from the staged copies used for rendering and checks those hashes before reusing captures. The release sheet job exited 143 during the far play view. Its retry verified the completed capture groups against their input hashes and regenerated the unfinished views. A preliminary shirt repeat exited 143 before both build extremes. The release repeat covered all seven figures and both levels.
 
 **Scope.** The probe measures posed mesh intersections and registered vertices emerging through their garment, at 13 sample times per take and one staged two-arm reach. It includes the brass trim, leather sash, and the lining of the free panels. The split panels leave the leggings visible between the thighs in the ground sit. The inside elbow remains visible on the elder and slim. These garment tests do not establish that the bare elbow's volume, the man's side-nape waviness or the seated shin–ankle graze have been corrected.
+
+## Iteration 3 — hip coverage and clip controls
+
+Tunic pattern `ff07fbfc9`, final shirt and generator `1a69f4b19`. [Figures, silhouettes and alternate outfit](cloth-3.png) · [Edges, lap and motion](cloth-3-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-3.json) · [Pose measurements, checks and fit trials](evidence/cloth-session-3.json).
+
+Iteration 2 received 69/100. Its narrowed waist and outer thigh cleared the hands but left the standing tunic inside the bare silhouette. This pattern restores the upper hip and lets the hem flare below it. The side panels follow their own thigh. Four overlapping front and rear pieces share the fabric material. Their free edges carry 74% of their own thigh and 26% of the pelvis, and the bound edges share weights with the cloth immediately above. When I attached the free pieces entirely to the thighs, the woman's seated forearms crossed them. The pelvic share and a shorter centre edge cleared that contact in the trial. A trouser-shaped trial without overlapping pieces also left a visible crotch gap from front and back.
+
+The shirt uses the moss palette. Its waist sits above a separately turned hem. The added support loop can pull the hip out to the unsmoothed cage corner, so its lateral arc follows the local curvature and rises at the side. The front trouser gusset stays closer to the pelvis as the knees rise in the ground sit. The figures page includes a shirt outline against the undressed body from the front and side, a run, and a ground sit.
+
+**Clip control.** The branch includes the idle-elbows merge `54b2e0524`. The library is asset set `49f8c5b91ac4`, with SHA-256 `3a600c0a3909027305d29bf252fe243f9615506a5635fb7563a73f96e9ab9d71` for `own-clips.glb`. Applying both libraries to the same early woman meshes isolated the clip change. At slash 2.4667 s the undressed arm count fell from 149 to zero and the raw dressed count fell from 126 to zero. Walk 0.1667 s stayed at 99 undressed. Its 97 early dressed hits included 34 matches and 63 additional vertices.
+
+The split probe measures the same pose on both meshes and matches the vertex's bind position to a micrometre, its dominant joint and the region it crosses. A bare collision elsewhere on the limb cannot cancel a clothing collision. Arms and legs have distinct controls. In particular, a shin that already crosses the same thigh in the undressed ground sit is reported independently of any additional leggings vertex. The JSON retains the raw numbers at each sampled time, matched and garment-caused counts, region labels and edge strain. A known-answer surface fixture has two crossing fingertips, one already crossing the narrower bare surface and one crossing only the wider cloth.
+
+
+On the submission tunic, all 99 dressed hits at walk 0.1667 s on the woman match the bare control. All 88 at slash 0.6167 s also match. The woman's near slash has three additional vertices at 0.8222 s. The largest near tunic residual is the man's left fingers at the thigh, 58 additional vertices at 0.8222 s. In the ground sit the heavy has 23 additional skin vertices and eight additional lower-layer vertices. All seven tunics clear the garment-caused walk, run and two-arm reach at both levels.
+
+The tunic hem p95 stays at or below 1.000× across the sampled poses. The elder's near seated p05/p95 is 0.732/1.000. The lower percentile measures compression across the overlapping pieces. The first release shirt reached 1.1272× at the slim far hem. Both sides of the binding now follow the waistband. The exposed inner elbows of the elder and slim, the man's side-nape waviness and the seated shin–ankle graze remain open body-stage items. The leg control here tests shin against thigh in the garment's footprint.
+
+
+**Verification and budget.** All 14 exports of each outfit carry 82 joints, 15 expressions, two embedded textures and one face sidecar. Each played 87 clips. All 1,218 clip comparisons per outfit had zero rotation and translation difference, and both skeleton and hand checks passed. Independent tunic and shirt regenerations matched their GLBs and face sidecars byte for byte. All 14 current undressed GLBs and sidecars matched the independent body-stage generator rebuilt on the pinned clips. The undressed shoulder strain percentiles matched the body-stage measurements on that same library.
+
+| Figures | Tunic near / far triangles | Shirt near / far triangles |
+|---|---:|---:|
+| Base, child, heavy, slim | 46,242 / 12,846 | 45,346 / 12,622 |
+| Woman | 45,142 / 12,722 | 44,246 / 12,498 |
+| Man, elder | 45,954 / 12,766 | 45,058 / 12,542 |
+
+Both outfits use the body stage's 12 materials. Maximum near triangle growth is 9.30% for the tunic and 7.13% for the shirt. No figure exceeds the 25% budget flag. The final shirt hem measured 1.000 at p05 and p95 in every sampled motion at both levels. Its only additional contact was the woman’s forearm against the hip in walk, six vertices near and three far. All measurements use 13 samples per take and the staged reach.
+
+The undressed cells give peak hand and forearm vertices and the first zero-based clip frame attaining that peak. Every take uses a shared 30 Hz time axis for its joints. The overhead reach is a staged pose.
+
+| Figure | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base | 0 | 0 | 85 @ 0 | 77 @ 25 | 0 |
+| Woman | 99 @ 5 | 0 | 82 @ 0 | 91 @ 25 | 0 |
+| Man | 0 | 0 | 91 @ 0 | 106 @ 25 | 0 |
+| Elder | 0 | 0 | 146 @ 0 | 78 @ 25 | 0 |
+| Child | 33 @ 5 | 0 | 0 | 75 @ 25 | 0 |
+| Heavy | 0 | 0 | 117 @ 0 | 114 @ 25 | 0 |
+| Slim | 0 | 0 | 46 @ 0 | 77 @ 25 | 0 |
+
+**Garment-caused contacts, near.** Each pair gives skin / lower-layer vertices. The two peaks are taken independently over the samples of the named clip.
+
+| Figure and outfit | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base tunic | 0/0 | 0/0 | 18/4 | 26/0 | 0/0 |
+| Base shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman tunic | 0/0 | 0/0 | 0/5 | 3/0 | 0/0 |
+| Woman shirt | 6/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man tunic | 0/0 | 0/0 | 21/3 | 58/0 | 0/0 |
+| Man shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder tunic | 0/0 | 0/0 | 0/3 | 19/0 | 0/0 |
+| Elder shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Child tunic | 0/0 | 0/0 | 0/5 | 0/0 | 0/0 |
+| Child shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy tunic | 0/0 | 0/0 | 23/8 | 25/0 | 0/0 |
+| Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Slim tunic | 0/0 | 0/0 | 9/3 | 34/0 | 0/0 |
+| Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+
+**Garment-caused contacts, far.** Each pair gives skin / lower-layer vertices. The two peaks are taken independently over the samples of the named clip.
+
+| Figure and outfit | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base tunic | 0/0 | 0/0 | 5/1 | 6/0 | 0/0 |
+| Base shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman tunic | 0/0 | 0/0 | 0/2 | 0/0 | 0/0 |
+| Woman shirt | 3/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man tunic | 0/0 | 0/0 | 10/0 | 22/0 | 0/0 |
+| Man shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder tunic | 0/0 | 0/0 | 0/0 | 5/0 | 0/0 |
+| Elder shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Child tunic | 0/0 | 0/0 | 0/1 | 0/0 | 0/0 |
+| Child shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy tunic | 0/0 | 0/0 | 10/4 | 8/0 | 0/0 |
+| Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Slim tunic | 0/0 | 0/0 | 3/1 | 7/0 | 0/0 |
+| Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
