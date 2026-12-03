@@ -19,9 +19,16 @@ connection. Use a final stop at least 780 ticks in for the actions to finish. Pa
 
 The [SpacetimeDB HTTP reducer API](https://spacetimedb.com/docs/http/database/#post-v1databasename_or_identitycallreducer)
 accepts a bearer token. The reducer gets that identity and the server's receipt
-timestamp, not the tick. The diagnostic uses the completed tick's time and a draw
-seed keyed to tick and actor for these authenticated calls while paused under
-`det_clock`. It doesn't impersonate a sender from a scheduled reducer, add a table
+timestamp, not the tick. While a world is paused under `det_clock`, every player
+reducer call uses the completed tick's time and a seed keyed to the tick and
+actor. Calls for the same actor within one paused tick start the same draw stream.
+The standard fixture sends at most one call per actor per tick. Join uses the authenticated caller as the key until there is a character.
+Before the first step, the time is the world's start time. This applies to
+`join`, `join_as`, `human_move`, `human_face`, `human_gaze`, `human_heed`,
+`human_act`, `human_say`, `human_speak`, `use_skill`, and `release_skill`.
+Courting offers, declining and withdrawing them, and gestures use `human_act`.
+A delegated body session is separate from playing one's own character. Its
+lease and commands keep ordinary reducer time. The diagnostic doesn't impersonate a sender from a scheduled reducer, add a table
 or change subscriptions. The paired `det_stop` law edits use that same clock in
 their audit rows. Setup takes at least one live tick to anchor the clock before the
 snapshot. Both private servers start from that snapshot with the same ownership

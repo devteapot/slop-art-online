@@ -264,9 +264,9 @@ fn laws() {
         // world fails on purpose, to prove nothing kept in module memory outlives a failed one.
         memory_test: 0.0,
         // A diagnostic, off in play (docs/COMBAT_PHASE.md): the clock, the random draws and
-        // housekeeping follow the tick count alone, and each tick logs a hash of every table, so
-        // two builds started from one copy of a world can be compared tick by tick; `det_stop`
-        // pauses the world at that tick (0: never).
+        // housekeeping follow the tick count alone, and each tick logs table hashes.
+        // Paused player commands use the completed tick's time and per-actor draws.
+        // `det_stop` pauses the world at the named tick (0: never).
         det_clock: false, det_stop: 0.0,
         // What an onlooker sees of fights it is not party to is told as one line per
         // `witness_fold_ms` (docs/BATTLE_SCALE.md, fix 4): every blow it could see, by who struck
@@ -3377,7 +3377,7 @@ fn law_about(l, name) {
         "cue_check_s" => `what one watches for is looked for every ${short(l.cue_check_s)} s`,
         "witness_fold_ms" => if l.witness_fold_ms > 0.0 { `what one watches of others' fights is told together every ${short(l.witness_fold_ms)} ms: every blow seen, who struck whom, how many landed, and who fell` } else { "of others' fights one is told each fight's first blow, at once" },
         "memory_test" => "A test switch that makes one step of the world fail on purpose; it is off in play.",
-        "det_clock" => "A test switch that makes the world's time and chance follow its steps alone, to compare two builds; it is off in play.",
+        "det_clock" => "Makes time and chance follow world steps, off in play. While paused, every player command uses the completed step's time and a seed for that step and character. Joining uses the caller instead, until there is a character.",
         "det_stop" => "A test switch that pauses the world at a given step; it is off in play.",
         "heed_on" => if l.heed_on { "one keeps track of only so many others as individuals; everyone else in sight is a throng" } else { "everyone in sight is perceived as an individual" },
         "heed_ceiling" => `no one keeps track of more than ${short(l.heed_ceiling)} others as individuals at once`,

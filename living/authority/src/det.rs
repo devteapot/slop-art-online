@@ -435,15 +435,28 @@ pub fn perturb() {
     }
 }
 
-/// Authenticated player calls between deterministic steps use the completed tick's
-/// time, not the HTTP receipt time. The caller still owns the reducer transaction.
-pub(crate) fn player_input(ctx: &ReducerContext, actor: u32) -> Option<crate::seed::Creating> {
-    if !crate::common::world(ctx).paused || !crate::common::laws(ctx).det_clock {
+/// A diagnostic clock starts at the world's epoch until its first step has completed.
+pub(crate) fn completed_ms(world: &World, clock: &Clock) -> u64 {
+    if clock.last_ms == 0 { world.epoch_ms } else { clock.last_ms }
+}
+
+/// Apply the paused diagnostic clock without changing the caller or their permissions.
+pub(crate) fn paused_time(ctx: &ReducerContext) -> Option<u64> {
+    let world = crate::common::world(ctx);
+    if !world.paused || !crate::common::laws(ctx).det_clock {
         return None;
     }
     let clock = crate::common::clock(ctx);
-    crate::common::set_det_ms(ctx, clock.last_ms);
-    Some(crate::seed::Creating::start(SEED ^ u64::from(actor), clock.tick))
+    crate::common::set_det_ms(ctx, completed_ms(&world, &clock));
+    Some(clock.tick)
+}
+
+/// Draws follow actor and tick, independently of server time. Join has no actor
+/// yet, so use the authenticated caller's identity for its stream.
+pub(crate) fn player_input(ctx: &ReducerContext, actor: Option<u32>) -> Option<crate::seed::Creating> {
+    let tick = paused_time(ctx)?;
+    let key = actor.map_or_else(|| row_hash(&ctx.sender().to_byte_array()), u64::from);
+    Some(crate::seed::Creating::start(SEED ^ key, tick))
 }
 
 /// Pause the world at the end of tick `tick` when the `det_stop` law names it (or an earlier one).

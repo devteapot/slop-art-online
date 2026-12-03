@@ -844,7 +844,7 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
     // A person's character, or one a body controller drives under a delegated leaf, the skill within
     // the leaf's scope (docs/NEURAL_BODY.md): the same checks, budget, costs and outcomes.
     let (me, driver) = crate::delegation::input_for(ctx, Some(&skill))?;
-    let _det = crate::det::player_input(ctx, me.id);
+    let _det = if driver == crate::delegation::Driver::Player { crate::det::player_input(ctx, Some(me.id)) } else { None };
     let sc = common::scripts(ctx);
     let Some(shape) = sc.combat(&skill).filter(|_| sc.shapes().on_bar(&skill)) else {
         return Err(format!("{skill} is not on the skill bar"));
@@ -921,8 +921,8 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
 pub fn release_skill(ctx: &ReducerContext, skill: String) -> Result<(), String> {
     crate::floor::ready(ctx)?;
     // Letting go is always within scope (docs/NEURAL_BODY.md).
-    let (me, _) = crate::delegation::input_for(ctx, None)?;
-    let _det = crate::det::player_input(ctx, me.id);
+    let (me, driver) = crate::delegation::input_for(ctx, None)?;
+    let _det = if driver == crate::delegation::Driver::Player { crate::det::player_input(ctx, Some(me.id)) } else { None };
     let now = common::now_ms(ctx);
     if let Some(a) = ctx.db.activity().id().find(me.id).filter(|a| a.skill == skill && a.node == act::PLAYER) {
         act::let_go(ctx, a, now);
