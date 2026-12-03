@@ -140,9 +140,10 @@
     "set": "eab260ef1df8"
   },
   "2700d16c1c0e7df01ab07195664aa66fa4b0749c": {
-    "at": "2026-12-03T12:22:25+01:00",
-    "base": "ac53503700aa71449d67f7f36f5535d8953f9150",
+    "at": "2026-12-03T12:27:04+01:00",
+    "base": "54b2e05241da48c17eecbe6bd81856af19de339c",
     "cases": {
+      "body-clock": "pass",
       "camera-faces": "pass",
       "camera-lod": "pass",
       "far": "pass",
@@ -150,18 +151,19 @@
       "looks": "pass",
       "seat": "pass"
     },
-    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203121342-b30d71",
+    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203122249-814cf7",
     "halves": [
       "character",
-      "camera"
+      "camera",
+      "ui"
     ],
     "head": "2e6533d3a8a49c08c6510590a9cebf1dcb84b0f1",
     "host": "dev-box",
     "load": [
       {
-        "end": 5.65,
+        "end": 4.3,
         "group": "render",
-        "start": 11.35,
+        "start": 13.27,
         "tag": "a-render"
       }
     ],
