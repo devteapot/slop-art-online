@@ -2611,8 +2611,8 @@ impl<'a> Ev<'a> {
         // the last look's and the box round its rows lies inside the last look's disc (a margin
         // for rounding), so each of its rows would be passed over one by one. Only without the
         // check laws, which list every passed row. Its rows in sight still count for `top`.
-        const MARGIN: f32 = 0.05;
         let whole_ok = last.is_some() && !(delta_check || check);
+        let disc_inside = last.as_ref().is_some_and(|l| look_disc_inside(at, r, l));
         let mut visit = |s: &std::rc::Rc<Structure>, d: f32| {
             if let Some(l) = &last {
                 if s.id <= l.max_structure && common::dist((l.x, l.y), (s.x, s.y)) <= l.r {
@@ -2632,48 +2632,7 @@ impl<'a> Ev<'a> {
         };
         for c in living_rules::map::chunks_around(at.0, at.1, r) {
             let (list, brief, by_id) = common::chunk_brief(ctx, c);
-            if whole_ok {
-                let l = last.as_ref().unwrap();
-                if let Some(b) = brief.filter(|b| b.farthest((l.x, l.y)) <= l.r - MARGIN) {
-                    if b.max_id <= l.max_structure {
-                        common::diag(|| "notice_delta:chunk_passed", 1);
-                        if b.farthest(at) <= r - MARGIN {
-                            top = top.max(b.max_id);
-                        } else {
-                            for s in list.iter() {
-                                if common::dist(at, (s.x, s.y)) <= r {
-                                    top = top.max(s.id);
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                    // The chunk lies wholly inside both the last look's disc and this one, but
-                    // has new rows (`b.max_id > l.max_structure`, e.g. fresh remains): skip every
-                    // row with `id <= l.max_structure` via binary search on `by_id` and visit only
-                    // the new tail in `list`'s original order.
-                    if b.farthest(at) <= r - MARGIN {
-                        top = top.max(b.max_id);
-                        let start = by_id.partition_point(|&(id, _)| id <= l.max_structure);
-                        common::diag(|| "notice_delta:chunk_tail_passed", start as u64);
-                        let mut idxs: Vec<usize> = by_id[start..].iter().map(|&(_, i)| i).collect();
-                        idxs.sort_unstable();
-                        for i in idxs {
-                            let s = &list[i];
-                            let d = common::dist(at, (s.x, s.y));
-                            visit(s, d);
-                        }
-                        continue;
-                    }
-                }
-            }
-            for s in list.iter() {
-                let d = common::dist(at, (s.x, s.y));
-                if d <= r {
-                    top = top.max(s.id);
-                    visit(s, d);
-                }
-            }
+            scan_chunk_structures(&list, brief, &by_id, at, r, last.as_ref(), whole_ok, disc_inside, &mut top, &mut visit);
         }
         if delta {
             let row = LastLook { id: me, x: at.0, y: at.1, r, max_structure: top, at_ms: now };
@@ -2920,6 +2879,107 @@ fn lost_why(code: &str, why: &str, class: u8) -> String {
         (true, 3) => "lost sight of them".into(),
         (true, _) => "lost sight of it".into(),
         (false, _) => why.to_string(),
+    }
+}
+
+/// Margin (m) on bounding-box and disc containment tests in `new_structures_in_place` so `f32`
+/// rounding never skips a structure that could lie on the boundary of a sight disc.
+const LOOK_MARGIN: f32 = 0.05;
+
+/// Whether the current look disc `(at, r)` lies wholly inside `last`'s disc, so every structure
+/// in sight now was already inside `last`'s disc even if its chunk extends past `last.r`.
+fn look_disc_inside(at: (f32, f32), r: f32, last: &LastLook) -> bool {
+    (at.0 == last.x && at.1 == last.y && r <= last.r)
+        || common::dist(at, (last.x, last.y)) + r <= last.r - LOOK_MARGIN
+}
+
+/// Scan one chunk's structures for `new_structures_in_place`, skipping structures that were
+/// already inside `last`'s disc (`id <= last.max_structure`) when either the whole current look
+/// disc or the whole chunk lies inside `last`'s disc, while producing the exact same `top` and
+/// calling `visit` on the exact same newly-in-sight structures in `list`'s original order.
+#[allow(clippy::too_many_arguments)]
+fn scan_chunk_structures(
+    list: &[std::rc::Rc<Structure>],
+    brief: Option<common::ChunkBrief>,
+    by_id: &[(u64, usize)],
+    at: (f32, f32),
+    r: f32,
+    last: Option<&LastLook>,
+    whole_ok: bool,
+    disc_inside: bool,
+    top: &mut u64,
+    mut visit: impl FnMut(&std::rc::Rc<Structure>, f32),
+) {
+    let Some(b) = brief else { return };
+    if b.nearest(at) > r + LOOK_MARGIN {
+        return;
+    }
+    if whole_ok {
+        let l = last.unwrap();
+        if disc_inside || b.farthest((l.x, l.y)) <= l.r - LOOK_MARGIN {
+            let inside_now = b.farthest(at) <= r - LOOK_MARGIN;
+            if b.max_id <= l.max_structure {
+                common::diag(|| "notice_delta:chunk_passed", 1);
+                if inside_now {
+                    *top = (*top).max(b.max_id);
+                } else {
+                    for &(id, i) in by_id.iter().rev() {
+                        if id <= *top {
+                            break;
+                        }
+                        let s = &list[i];
+                        if common::dist(at, (s.x, s.y)) <= r {
+                            *top = id;
+                            break;
+                        }
+                    }
+                }
+                return;
+            }
+            // Every row with `id <= l.max_structure` that is in sight now was already in sight at
+            // `last` (either this whole disc lies inside `last`'s disc, or the whole chunk does):
+            // skip that prefix via binary search on `by_id` and visit only the new tail in `list`'s
+            // original order.
+            let start = by_id.partition_point(|&(id, _)| id <= l.max_structure);
+            common::diag(|| "notice_delta:chunk_tail_passed", start as u64);
+            let mut idxs: Vec<usize> = by_id[start..].iter().map(|&(_, i)| i).collect();
+            idxs.sort_unstable();
+            if inside_now {
+                *top = (*top).max(b.max_id);
+                for i in idxs {
+                    let s = &list[i];
+                    let d = common::dist(at, (s.x, s.y));
+                    visit(s, d);
+                }
+            } else {
+                for i in idxs {
+                    let s = &list[i];
+                    let d = common::dist(at, (s.x, s.y));
+                    if d <= r {
+                        *top = (*top).max(s.id);
+                        visit(s, d);
+                    }
+                }
+                for &(id, i) in by_id[..start].iter().rev() {
+                    if id <= *top {
+                        break;
+                    }
+                    let s = &list[i];
+                    if common::dist(at, (s.x, s.y)) <= r {
+                        *top = id;
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+    }
+    for s in list.iter() {
+        let d = common::dist(at, (s.x, s.y));
+        if d <= r {
+            *top = (*top).max(s.id);
+            visit(s, d);
+        }
     }
 }
 
@@ -3388,6 +3448,91 @@ mod tests {
             .collect();
         for i in 0..all.len() {
             assert_eq!(joined(&all, i), joined_by_scan(&all, i), "start {i}");
+        }
+    }
+
+    #[test]
+    fn notice_night_chunk_skip_matches_full_scan() {
+        use crate::common;
+        use crate::tables::{LastLook, Structure};
+        use std::rc::Rc;
+        // One crowded 16x16 battle chunk with structures in scrambled storage order (simulating
+        // mixed old remains, fresh remains, and exact coordinate ties).
+        let mut seed = 987654321u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let mut list: Vec<Rc<Structure>> = (1..=300u64)
+            .map(|id| {
+                let x = 32.0 + (next() % 1600) as f32 / 100.0;
+                let y = 32.0 + (next() % 1600) as f32 / 100.0;
+                Rc::new(Structure { id, kind: "remains".into(), x, y, chunk: 0, owner: id as u32, built_ms: 0, lit_until_ms: 0 })
+            })
+            .collect();
+        // Add exact-position ties with newer ids.
+        for k in 0..10u64 {
+            let base = &list[(k * 17) as usize];
+            list.push(Rc::new(Structure { id: 400 + k, kind: "remains".into(), x: base.x, y: base.y, chunk: 0, owner: 400 + k as u32, built_ms: 0, lit_until_ms: 0 }));
+        }
+        // Scramble `list` order so storage order != id order.
+        for i in (1..list.len()).rev() {
+            let j = (next() as usize) % (i + 1);
+            list.swap(i, j);
+        }
+        let brief = list.iter().fold(None, |b: Option<common::ChunkBrief>, s| {
+            Some(match b {
+                None => common::ChunkBrief { max_id: s.id, lo: (s.x, s.y), hi: (s.x, s.y) },
+                Some(b) => common::ChunkBrief { max_id: b.max_id.max(s.id), lo: (b.lo.0.min(s.x), b.lo.1.min(s.y)), hi: (b.hi.0.max(s.x), b.hi.1.max(s.y)) },
+            })
+        });
+        let mut by_id: Vec<(u64, usize)> = list.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+        by_id.sort_unstable_by_key(|&(id, _)| id);
+
+        let cases = [
+            // (last_x, last_y, last_r, max_structure, at_x, at_y, r)
+            // 1. Dusk shrinking while stationary: chunk inside last.r (40), straddles r (18)
+            (40.0, 40.0, 40.0, 250u64, 40.0, 40.0, 18.0),
+            // 2. Dusk shrinking while moving slowly: chunk inside last.r, straddles r, new rows
+            (40.0, 40.0, 35.0, 250, 42.0, 41.0, 16.0),
+            // 3. Dusk shrinking while moving: disc_inside true even though chunk extends past last.r
+            (30.0, 30.0, 20.0, 250, 31.0, 30.5, 16.0),
+            // 4. Full night stationary: r == last.r == 14, chunk extends past last.r, with new rows
+            (33.0, 33.0, 14.0, 250, 33.0, 33.0, 14.0),
+            // 5. Full night stationary, no new rows (b.max_id <= max_structure)
+            (33.0, 33.0, 14.0, 500, 33.0, 33.0, 14.0),
+            // 6. Full night moving: chunk straddles both discs (fallback path)
+            (33.0, 33.0, 14.0, 250, 34.5, 33.0, 14.0),
+            // 7. Chunk disjoint from current sight disc (corner chunk)
+            (20.0, 20.0, 14.0, 250, 20.0, 20.0, 14.0),
+            // 8. All rows newer than max_structure, straddling r
+            (35.0, 35.0, 14.0, 0, 35.0, 35.0, 14.0),
+            // 9. New rows exist in chunk, none within r, old rows within r determine `top`
+            (32.1, 32.1, 14.0, 399, 32.1, 32.1, 5.0),
+        ];
+        for (idx, &(lx, ly, lr, max_s, ax, ay, r)) in cases.iter().enumerate() {
+            let last = LastLook { id: 1, x: lx, y: ly, r: lr, max_structure: max_s, at_ms: 0 };
+            let mut fast_seen = Vec::new();
+            let mut fast_top = 10u64;
+            let disc_in = super::look_disc_inside((ax, ay), r, &last);
+            super::scan_chunk_structures(&list, brief, &by_id, (ax, ay), r, Some(&last), true, disc_in, &mut fast_top, |s, d| {
+                if !(s.id <= last.max_structure && common::dist((last.x, last.y), (s.x, s.y)) <= last.r) {
+                    fast_seen.push((s.id, d.to_bits()));
+                }
+            });
+            let mut full_seen = Vec::new();
+            let mut full_top = 10u64;
+            for s in &list {
+                let d = common::dist((ax, ay), (s.x, s.y));
+                if d <= r {
+                    full_top = full_top.max(s.id);
+                    if !(s.id <= last.max_structure && common::dist((last.x, last.y), (s.x, s.y)) <= last.r) {
+                        full_seen.push((s.id, d.to_bits()));
+                    }
+                }
+            }
+            assert_eq!(fast_top, full_top, "case {idx} top");
+            assert_eq!(fast_seen, full_seen, "case {idx} seen order/distances");
         }
     }
 }
