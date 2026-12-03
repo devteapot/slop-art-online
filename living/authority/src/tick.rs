@@ -313,6 +313,7 @@ fn expire_remains(ctx: &ReducerContext, now: u64) {
         if ctx.db.artifact().holder().filter(owner).next().is_some() {
             continue;
         }
+        common::invalidate_inv_owner(ctx, owner);
         for i in ctx.db.inventory().owner().filter(owner).map(|i| i.id).collect::<Vec<_>>() {
             ctx.db.inventory().id().delete(i);
         }
@@ -390,6 +391,7 @@ fn spoil(ctx: &ReducerContext, now: u64) {
             continue;
         }
         let (owner, item) = (r.owner, r.item.clone());
+        common::invalidate_inv_item(ctx, owner, &item);
         r.qty -= lost;
         if r.qty == 0 {
             ctx.db.inventory().id().delete(r.id);

@@ -3193,6 +3193,7 @@ pub fn die_unseen(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: 
         common::person_died(ctx);
     }
     let items = common::inv_list(ctx, id as u64);
+    common::invalidate_inv_owner(ctx, id as u64);
     for r in ctx.db.inventory().owner().filter(id as u64).collect::<Vec<_>>() {
         ctx.db.inventory().id().delete(r.id);
     }

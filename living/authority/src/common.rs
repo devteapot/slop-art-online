@@ -1019,20 +1019,104 @@ pub fn settle(ctx: &ReducerContext, v: &mut Vitals, now: u64) {
 
 // ---- inventory ------------------------------------------------------------------
 
+/// Rollback-safe cache of `inv_count(owner, item)` keyed by item then owner (`BTreeMap`: no
+/// `RandomState`, see `CHUNK_FEW`). Entries loaded in a transaction that wrote to inventory are
+/// tagged with its timestamp so a rollback never leaks uncommitted counts; clean reads are
+/// tagged `0` and stand until that `(owner, item)` (or `owner`) is invalidated.
+struct InvCountCache {
+    rows: std::collections::BTreeMap<String, std::collections::BTreeMap<u64, (u32, i64)>>,
+    wrote: i64,
+    entries: usize,
+}
+
+impl InvCountCache {
+    const fn new() -> Self {
+        Self { rows: std::collections::BTreeMap::new(), wrote: 0, entries: 0 }
+    }
+
+    fn get(&self, t: i64, owner: u64, item: &str) -> Option<u32> {
+        self.rows
+            .get(item)
+            .and_then(|m| m.get(&owner))
+            .filter(|&&(_, tag)| tag == 0 || tag == t)
+            .map(|&(v, _)| v)
+    }
+
+    fn insert(&mut self, t: i64, owner: u64, item: &str, v: u32) {
+        if self.entries >= 16_384 {
+            self.rows.clear();
+            self.entries = 0;
+        }
+        let tag = if self.wrote == t { t } else { 0 };
+        let map = if let Some(m) = self.rows.get_mut(item) {
+            m
+        } else {
+            self.rows.entry(item.to_string()).or_default()
+        };
+        if map.insert(owner, (v, tag)).is_none() {
+            self.entries += 1;
+        }
+    }
+
+    fn invalidate_item(&mut self, t: i64, owner: u64, item: &str) {
+        self.wrote = t;
+        if let Some(m) = self.rows.get_mut(item) {
+            if m.remove(&owner).is_some() {
+                self.entries -= 1;
+            }
+        }
+    }
+
+    fn invalidate_owner(&mut self, t: i64, owner: u64) {
+        self.wrote = t;
+        for m in self.rows.values_mut() {
+            if m.remove(&owner).is_some() {
+                self.entries -= 1;
+            }
+        }
+    }
+}
+
+thread_local! {
+    static INV_COUNT: RefCell<InvCountCache> = const { RefCell::new(InvCountCache::new()) };
+}
+
+/// Call before updating or deleting one `(owner, item)` row in `inventory`.
+pub fn invalidate_inv_item(ctx: &ReducerContext, owner: u64, item: &str) {
+    let t = stamp(ctx);
+    INV_COUNT.with(|c| c.borrow_mut().invalidate_item(t, owner, item));
+}
+
+/// Call before deleting an owner's rows from `inventory`.
+pub fn invalidate_inv_owner(ctx: &ReducerContext, owner: u64) {
+    let t = stamp(ctx);
+    INV_COUNT.with(|c| c.borrow_mut().invalidate_owner(t, owner));
+}
+
 pub fn inv_list(ctx: &ReducerContext, owner: u64) -> Vec<(String, u32)> {
     let mut v: Vec<(String, u32)> = ctx.db.inventory().owner().filter(owner).filter(|r| r.qty > 0).map(|r| (r.item, r.qty)).collect();
     v.sort();
     v
 }
 
+fn inv_count_at(ctx: &ReducerContext, t: i64, owner: u64, item: &str) -> u32 {
+    if let Some(v) = INV_COUNT.with(|c| c.borrow().get(t, owner, item)) {
+        return v;
+    }
+    let v: u32 = ctx.db.inventory().by_owner_item().filter((owner, item)).map(|r| r.qty).sum();
+    INV_COUNT.with(|c| c.borrow_mut().insert(t, owner, item, v));
+    v
+}
+
 pub fn inv_count(ctx: &ReducerContext, owner: u64, item: &str) -> u32 {
-    ctx.db.inventory().by_owner_item().filter((owner, item)).map(|r| r.qty).sum()
+    inv_count_at(ctx, stamp(ctx), owner, item)
 }
 
 pub fn inv_add(ctx: &ReducerContext, owner: u64, item: &str, qty: u32) {
     if qty == 0 {
         return;
     }
+    invalidate_inv_item(ctx, owner, item);
     if let Some(mut r) = ctx.db.inventory().by_owner_item().filter((owner, item)).next() {
         r.qty += qty;
         ctx.db.inventory().id().update(r);
@@ -1048,6 +1132,7 @@ pub fn inv_remove(ctx: &ReducerContext, owner: u64, item: &str, qty: u32) -> Res
     if r.qty < qty {
         return Err(format!("only {} {item}", r.qty));
     }
+    invalidate_inv_item(ctx, owner, item);
     r.qty -= qty;
     if r.qty == 0 {
         ctx.db.inventory().id().delete(r.id);
@@ -1254,19 +1339,337 @@ pub fn senses_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> living_r
     })
 }
 
+#[derive(Clone)]
+enum GlowPlan {
+    Zero,
+    Simple { reads_lit: bool, inv_keys: Rc<[String]>, widest: f32 },
+    General,
+}
+
+thread_local! {
+    /// Per-tick cached `glow(a)` answer for an unlit actor with empty tracked pack keys when the
+    /// `glow` law only reads `{night, daylight, actor.lit, actor.inv[keys]}`.
+    static GLOW_BASE: RefCell<((i64, u64, u32, u32), Option<f32>)> = const { RefCell::new(((0, 0, 0, 0), None)) };
+    /// Cached `widest_light` per script revision (avoids scanning `structures.values()` per call).
+    static WIDEST_LIGHT: std::cell::Cell<(u32, f32)> = const { std::cell::Cell::new((u32::MAX, 0.0)) };
+    /// Cached `glow` plan summary per script revision.
+    static GLOW_PLAN: RefCell<(u32, GlowPlan)> = const { RefCell::new((u32::MAX, GlowPlan::Zero)) };
+}
+
+fn widest_light_cached(ctx: &ReducerContext, rev: u32) -> f32 {
+    let (cached_rev, cached_val) = WIDEST_LIGHT.with(std::cell::Cell::get);
+    if cached_rev == rev {
+        return cached_val;
+    }
+    let w = scripts(ctx).widest_light();
+    WIDEST_LIGHT.with(|c| c.set((rev, w)));
+    w
+}
+
+fn glow_plan_cached(ctx: &ReducerContext, rev: u32) -> GlowPlan {
+    if let Some(p) = GLOW_PLAN.with(|c| {
+        let c = c.borrow();
+        (c.0 == rev).then(|| c.1.clone())
+    }) {
+        return p;
+    }
+    let sc = scripts(ctx);
+    let plan = if sc.reach().glow <= 0.0 {
+        GlowPlan::Zero
+    } else {
+        let lp = sc.law_plan("glow");
+        use living_rules::script::context::{Keys, ACTOR, TOP};
+        let top_bit = |f: &str| 1u32 << TOP.iter().position(|t| *t == f).expect("a top-level field");
+        let actor_bit = |f: &str| 1u64 << ACTOR.iter().position(|t| *t == f).expect("an actor field");
+        let allowed_top = top_bit("actor") | top_bit("night") | top_bit("daylight");
+        let lit_bit = actor_bit("lit");
+        let inv_bit = actor_bit("inv");
+        let simple = (lp.top & !allowed_top) == 0
+            && (lp.actor & !(lit_bit | inv_bit)) == 0
+            && ((lp.actor & inv_bit) == 0 || matches!(lp.actor_inv, Keys::Only(_)));
+        if simple {
+            let reads_actor = (lp.top & top_bit("actor")) != 0;
+            let reads_lit = reads_actor && (lp.actor & lit_bit) != 0;
+            let reads_inv = reads_actor && (lp.actor & inv_bit) != 0;
+            let inv_keys: Rc<[String]> = match &lp.actor_inv {
+                Keys::Only(keys) if reads_inv => Rc::from(keys.as_slice()),
+                _ => Rc::from([]),
+            };
+            let widest = widest_light_cached(ctx, rev);
+            GlowPlan::Simple { reads_lit, inv_keys, widest }
+        } else {
+            GlowPlan::General
+        }
+    };
+    GLOW_PLAN.with(|c| *c.borrow_mut() = (rev, plan.clone()));
+    plan
+}
+
+fn eval_glow(sc: &Scripts, id: u32, c: &living_rules::script::SkillCtx) -> f32 {
+    let glow = sc.glow(c).unwrap_or_else(|e| {
+        log::warn!("glow for {id}: {e}");
+        0.0
+    });
+    if sc.gaze_enabled() { glow.min(sc.reach().glow_at(c.dark)) } else { glow }
+}
+
+fn base_glow_at(ctx: &ReducerContext, key: (i64, u64, u32, u32), w: &World, now: u64) -> f32 {
+    if let Some(base) = GLOW_BASE.with(|b| {
+        let b = b.borrow();
+        (b.0 == key).then_some(b.1).flatten()
+    }) {
+        return base;
+    }
+    let sc = scripts(ctx);
+    let c = living_rules::script::SkillCtx { night: night(ctx, w, now), dark: dark(ctx, w, now), ..Default::default() };
+    let base = eval_glow(&sc, 0, &c);
+    GLOW_BASE.with(|b| *b.borrow_mut() = (key, Some(base)));
+    base
+}
+
+fn glow_of_opt(ctx: &ReducerContext, id: u32, known_at: Option<(f32, f32)>, w: &World, now: u64) -> f32 {
+    let sc_rev = scripts_rev(ctx);
+    let plan = glow_plan_cached(ctx, sc_rev);
+    if matches!(plan, GlowPlan::Zero) {
+        return 0.0;
+    }
+    let t = stamp(ctx);
+    let key = (t, now, sc_rev, law_rev(ctx));
+    if let Some(v) = HOT.with(|c| {
+        let c = c.borrow();
+        if c.0 != key {
+            return None;
+        }
+        c.1.get(&id).and_then(|h| h.glow)
+    }) {
+        return v;
+    }
+    let v = match plan {
+        GlowPlan::Zero => 0.0,
+        GlowPlan::Simple { reads_lit, inv_keys, widest } => {
+            let lit = if reads_lit && widest > 0.0 {
+                known_at
+                    .or_else(|| ctx.db.body().id().find(id).map(|b| pos(&b, now)))
+                    .is_some_and(|at| lit_at_cached(ctx, at, sc_rev, widest))
+            } else {
+                false
+            };
+            let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, t, id as u64, k) > 0);
+            if !lit && !has_inv {
+                base_glow_at(ctx, key, w, now)
+            } else {
+                let sc = scripts(ctx);
+                let mut c = living_rules::script::SkillCtx { night: night(ctx, w, now), dark: dark(ctx, w, now), ..Default::default() };
+                c.actor.lit = lit;
+                if has_inv {
+                    c.actor.inv = inv_keys
+                        .iter()
+                        .filter_map(|k| {
+                            let n = inv_count_at(ctx, t, id as u64, k);
+                            (n > 0).then(|| (k.clone(), n))
+                        })
+                        .collect();
+                }
+                eval_glow(&sc, id, &c)
+            }
+        }
+        GlowPlan::General => {
+            let sc = scripts(ctx);
+            let lp = sc.law_plan("glow");
+            let c = crate::act::law_ctx(ctx, id, w, now, &lp);
+            eval_glow(&sc, id, &c)
+        }
+    };
+    HOT.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.0 != key {
+            *c = (key, HashMap::new());
+        }
+        c.1.entry(id).or_default().glow = Some(v);
+    });
+    v
+}
+
+/// Fast per-sweep reader for `sight.player_candidates` (a read-only candidate loop where no
+/// structures or inventories change): caches the script's glow plan, base unlit glow, and the
+/// last chunk's active light list in local fields so unlit torchless candidates avoid per-candidate
+/// `scripts(ctx)`, `HOT`, `body`, and `chunk_lights` lookups while returning bit-identical values.
+pub struct GlowReader {
+    plan: GlowPlan,
+    t: i64,
+    now: u64,
+    lit_now: u64,
+    sc_rev: u32,
+    law_rev: u32,
+    lrev: u64,
+    bodies_all_current: bool,
+    base_glow: Option<f32>,
+    last_chunk: u32,
+    last_lights: Rc<Vec<(f32, f32, f32)>>,
+}
+
+impl GlowReader {
+    pub fn new(ctx: &ReducerContext, now: u64) -> Self {
+        let sc_rev = scripts_rev(ctx);
+        let plan = glow_plan_cached(ctx, sc_rev);
+        let t = stamp(ctx);
+        let lit_now = now_ms(ctx);
+        let law_rev = law_rev(ctx);
+        let lrev = LIGHTS_REV.with(std::cell::Cell::get);
+        let bodies_all_current = CHUNK_BODIES.with(|c| c.borrow().0 == (tx_seq(), now)) && WRITTEN.with(|w| w.borrow().is_empty());
+        Self {
+            plan,
+            t,
+            now,
+            lit_now,
+            sc_rev,
+            law_rev,
+            lrev,
+            bodies_all_current,
+            base_glow: None,
+            last_chunk: u32::MAX,
+            last_lights: Rc::new(Vec::new()),
+        }
+    }
+
+    pub fn glow_of_at(&mut self, ctx: &ReducerContext, id: u32, at: (f32, f32), w: &World) -> f32 {
+        match &self.plan {
+            GlowPlan::Zero => 0.0,
+            GlowPlan::Simple { reads_lit, inv_keys, widest } => {
+                let widest = *widest;
+                let current = self.bodies_all_current || cached_body_current(id, self.now);
+                let lit = if *reads_lit && widest > 0.0 {
+                    let pos_opt = if current {
+                        Some(at)
+                    } else {
+                        ctx.db.body().id().find(id).map(|b| pos(&b, self.now))
+                    };
+                    if let Some(p) = pos_opt {
+                        let max_side = living_rules::map::MAX_SIDE as f32;
+                        if p.0 >= 0.0 && p.1 >= 0.0 && p.0 < max_side && p.1 < max_side {
+                            let c = living_rules::map::chunk_of(p.0, p.1);
+                            if c != self.last_chunk {
+                                self.last_lights = chunk_lights_at(ctx, c, widest, self.lrev, self.sc_rev, self.t, self.lit_now);
+                                self.last_chunk = c;
+                            }
+                            !self.last_lights.is_empty()
+                                && self.last_lights.iter().any(|&(lx, ly, l)| {
+                                    let d = dist(p, (lx, ly));
+                                    d <= widest && d <= l
+                                })
+                        } else {
+                            lit_at_cached(ctx, p, self.sc_rev, widest)
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, self.t, id as u64, k) > 0);
+                if !lit && !has_inv {
+                    if let Some(b) = self.base_glow {
+                        b
+                    } else {
+                        let b = base_glow_at(ctx, (self.t, self.now, self.sc_rev, self.law_rev), w, self.now);
+                        self.base_glow = Some(b);
+                        b
+                    }
+                } else {
+                    glow_of_opt(ctx, id, current.then_some(at), w, self.now)
+                }
+            }
+            GlowPlan::General => glow_of_opt(ctx, id, None, w, self.now),
+        }
+    }
+}
+
 /// How far a creature is seen from now by a light on it (the `glow` law: a carried light, standing
 /// in lamplight; 0 when the script has none, which costs nothing).
 pub fn glow_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> f32 {
-    if scripts(ctx).reach().glow <= 0.0 {
-        return 0.0;
+    glow_of_opt(ctx, id, None, w, now)
+}
+
+/// [`glow_of`] when the caller already has `id`'s cached position `at` from `chunk_bodies`:
+/// skips the `body` lookup for `actor.lit` whenever [`cached_body_current`] holds.
+pub fn glow_of_at(ctx: &ReducerContext, id: u32, at: (f32, f32), w: &World, now: u64) -> f32 {
+    let known = cached_body_current(id, now).then_some(at);
+    glow_of_opt(ctx, id, known, w, now)
+}
+
+/// Active lights `(x, y, radius)` reachable from one chunk, valid while `rev` and `sc_rev` match,
+/// `tag` is clean or matches this transaction, and `built_ms <= now < next_expiry`.
+struct ChunkLit {
+    rev: u64,
+    sc_rev: u32,
+    tag: i64,
+    built_ms: u64,
+    next_expiry: u64,
+    lights: Rc<Vec<(f32, f32, f32)>>,
+}
+
+thread_local! {
+    static LIGHTS_REV: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static LIGHTS_WROTE: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    /// Per-chunk active light lists (`BTreeMap`: no `RandomState`, see `CHUNK_FEW`).
+    static CHUNK_LIT: RefCell<std::collections::BTreeMap<u32, ChunkLit>> = const { RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+fn chunk_lights_at(ctx: &ReducerContext, chunk: u32, widest: f32, lrev: u64, srev: u32, t: i64, now: u64) -> Rc<Vec<(f32, f32, f32)>> {
+    if let Some(lights) = CHUNK_LIT.with(|c| {
+        c.borrow()
+            .get(&chunk)
+            .filter(|e| e.rev == lrev && e.sc_rev == srev && (e.tag == 0 || e.tag == t) && now >= e.built_ms && now < e.next_expiry)
+            .map(|e| e.lights.clone())
+    }) {
+        return lights;
     }
-    hot(ctx, id, w, now, "glow", |h| &mut h.glow, |sc, c| {
-        let glow = sc.glow(c).unwrap_or_else(|e| {
-            log::warn!("glow for {id}: {e}");
-            0.0
-        });
-        if sc.gaze_enabled() { glow.min(sc.reach().glow_at(c.dark)) } else { glow }
-    })
+    let sc = scripts(ctx);
+    let (cx, cy) = living_rules::map::chunk_xy(chunk);
+    let csize = living_rules::map::CHUNK;
+    let x0 = (cx * csize) as f32;
+    let x1 = ((cx + 1) * csize) as f32;
+    let y0 = (cy * csize) as f32;
+    let y1 = ((cy + 1) * csize) as f32;
+    let max_c = living_rules::map::MAX_SIDE / csize - 1;
+    let lo_x = ((x0 - widest).max(0.0) as u32 / csize).min(max_c);
+    let hi_x = ((x1 + widest).max(0.0) as u32 / csize).min(max_c);
+    let lo_y = ((y0 - widest).max(0.0) as u32 / csize).min(max_c);
+    let hi_y = ((y1 + widest).max(0.0) as u32 / csize).min(max_c);
+    let mut lights = Vec::new();
+    let mut next_expiry = u64::MAX;
+    for ny in lo_y..=hi_y {
+        for nx in lo_x..=hi_x {
+            let nb = living_rules::map::chunk_id(nx, ny);
+            for s in chunk_few(ctx, nb, Few::Lights).iter() {
+                let st = sc.structure(&s.kind);
+                let l = st.light();
+                if l <= 0.0 {
+                    continue;
+                }
+                let dx = (x0 - s.x).max(0.0).max(s.x - x1);
+                let dy = (y0 - s.y).max(0.0).max(s.y - y1);
+                let bound = l + 0.05;
+                if dx * dx + dy * dy > bound * bound {
+                    continue;
+                }
+                if st.burns.is_some() {
+                    if living_rules::fire::lit(s.lit_until_ms, now) {
+                        next_expiry = next_expiry.min(s.lit_until_ms);
+                        lights.push((s.x, s.y, l));
+                    }
+                } else {
+                    lights.push((s.x, s.y, l));
+                }
+            }
+        }
+    }
+    let lights = Rc::new(lights);
+    let tag = if LIGHTS_WROTE.with(std::cell::Cell::get) == t { t } else { 0 };
+    CHUNK_LIT.with(|c| {
+        c.borrow_mut().insert(chunk, ChunkLit { rev: lrev, sc_rev: srev, tag, built_ms: now, next_expiry, lights: lights.clone() });
+    });
+    lights
 }
 
 /// Gather within the observer's reach or the world's glow, subject to the gaze ceiling.
@@ -1282,19 +1685,22 @@ pub fn gather_radius(ctx: &ReducerContext, senses: &living_rules::sight::Senses,
     (senses.bound(senses.sight.max(glow) + keep), lit)
 }
 
-/// Whether a spot is in lamplight: within the light of a structure that gives it (its kind's
-/// `lights`, or a fire's `burns.light`). A kind that `burns` gives light only while it is lit
-/// (`lit_until_ms` ahead of now): a lamp out of oil is dark. False at once when no kind gives
-/// light.
-pub fn lit_at(ctx: &ReducerContext, at: (f32, f32)) -> bool {
-    let sc = scripts(ctx);
-    let widest = sc.widest_light();
+fn lit_at_cached(ctx: &ReducerContext, at: (f32, f32), srev: u32, widest: f32) -> bool {
     if widest <= 0.0 {
         return false;
     }
     let now = now_ms(ctx);
-    // Only the kinds that give light, read in place (a battle's remains give none): the same
-    // answer as a walk of every structure within `widest`, since a light reaches no farther.
+    let max_side = living_rules::map::MAX_SIDE as f32;
+    if at.0 >= 0.0 && at.1 >= 0.0 && at.0 < max_side && at.1 < max_side {
+        let lrev = LIGHTS_REV.with(std::cell::Cell::get);
+        let lights = chunk_lights_at(ctx, living_rules::map::chunk_of(at.0, at.1), widest, lrev, srev, stamp(ctx), now);
+        return !lights.is_empty()
+            && lights.iter().any(|&(lx, ly, l)| {
+                let d = dist(at, (lx, ly));
+                d <= widest && d <= l
+            });
+    }
+    let sc = scripts(ctx);
     chunks_around(at.0, at.1, widest).into_iter().any(|c| {
         chunk_few(ctx, c, Few::Lights).iter().any(|s| {
             let d = dist(at, (s.x, s.y));
@@ -1303,6 +1709,16 @@ pub fn lit_at(ctx: &ReducerContext, at: (f32, f32)) -> bool {
             d <= widest && l > 0.0 && d <= l && (t.burns.is_none() || living_rules::fire::lit(s.lit_until_ms, now))
         })
     })
+}
+
+/// Whether a spot is in lamplight: within the light of a structure that gives it (its kind's
+/// `lights`, or a fire's `burns.light`). A kind that `burns` gives light only while it is lit
+/// (`lit_until_ms` ahead of now): a lamp out of oil is dark. False at once when no kind gives
+/// light.
+pub fn lit_at(ctx: &ReducerContext, at: (f32, f32)) -> bool {
+    let srev = scripts_rev(ctx);
+    let widest = widest_light_cached(ctx, srev);
+    lit_at_cached(ctx, at, srev, widest)
 }
 
 /// How a creature moves now (the `motion` law): its run, flight and step aside as shares of its
@@ -1737,6 +2153,14 @@ pub(crate) fn structures_revision() -> u64 {
 pub fn invalidate_structures_in(ctx: &ReducerContext, chunk: u32) {
     STRUCTURES_REVISION.with(|revision| revision.set(revision.get().wrapping_add(1)));
     let t = stamp(ctx);
+    LIGHTS_REV.with(|r| r.set(r.get().wrapping_add(1)));
+    LIGHTS_WROTE.with(|w| w.set(t));
+    CHUNK_LIT.with(|c| {
+        let mut c = c.borrow_mut();
+        if !c.is_empty() {
+            c.clear();
+        }
+    });
     CHUNK_STRUCTURES.with(|c| c.borrow_mut().invalidate(t, Some(chunk)));
 }
 
@@ -1744,6 +2168,14 @@ pub fn invalidate_structures_in(ctx: &ReducerContext, chunk: u32) {
 pub fn invalidate_structures(ctx: &ReducerContext) {
     STRUCTURES_REVISION.with(|revision| revision.set(revision.get().wrapping_add(1)));
     let t = stamp(ctx);
+    LIGHTS_REV.with(|r| r.set(r.get().wrapping_add(1)));
+    LIGHTS_WROTE.with(|w| w.set(t));
+    CHUNK_LIT.with(|c| {
+        let mut c = c.borrow_mut();
+        if !c.is_empty() {
+            c.clear();
+        }
+    });
     CHUNK_STRUCTURES.with(|c| c.borrow_mut().invalidate(t, None));
 }
 
