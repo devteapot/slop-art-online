@@ -31,6 +31,7 @@ BASE = {
     "belly": 0.0,
     "neck": 1.0,
     "arm": 1.0,
+    "delt": 1.0,
     "leg": 1.0,
     "hand": 1.0,
     "foot": 1.0,
@@ -57,16 +58,17 @@ MORPHS = {
         "arm": 0.83,
     },
     "Sex_Male": {
-        "sh_w": 0.016,
-        "chest": 1.27,
+        "sh_w": 0.007,
+        "chest": 1.22,
         "chest_d": 1.18,
         "bust": 0.0,
         "waist": 1.19,
         "hip": 0.93,
         "neck": 1.27,
-        "arm": 1.29,
+        "arm": 1.12,
+        "delt": 0.90,
         "leg": 1.09,
-        "hand": 1.13,
+        "hand": 1.03,
         "foot": 1.10,
         "jaw": 1.17,
         "chin": 0.008,
@@ -87,7 +89,7 @@ MORPHS = {
         "belly": 0.008,
         "neck": 0.92,
         "arm": 1.04,
-        "leg": 1.05,
+        "leg": 0.98,
         "jaw": 0.95,
         "chin": -0.006,
         "cheek": 0.004,
@@ -174,6 +176,17 @@ HEAD = [
     (0.194, 0.196, 0.030, 0.032, 0.036, 2.0, "cr"),
 ]
 HS = 1.185
+# How far the ring under the head follows the neck's own column instead of the head's underside.
+# The body's skin ends half-way to that ring, so this is what keeps the top of the neck a neck:
+# at 0 it flares toward the head, in front of a thick neck's throat and behind a thin neck's nape.
+NECK_TOP = 0.85
+# The arm against the clip library skeleton, as a scale on each upper arm joint (body.py) and the
+# same shortening of the cage. At the library length the fingertips hang at mid thigh.
+ARM = 0.91
+# How much shorter the arm and the leg of a child are, by the same means.
+CHILD_ARM, CHILD_LEG = 0.18, 0.13
+# The elder's arm, shorter by the drop the stoop gives the shoulders.
+ELDER_ARM = 0.05
 YS = 0.010
 LEGPHI = [306, 342, 18, 54, 90, 126, 162, 198, 234, 270]
 ARMALPHA = [-72, -36, 0, 36, 72, 108, 144, 180, 216, 252]
@@ -200,9 +213,9 @@ NLEG = len(LEG) + len(FOOT)
 FOOT_PLAN_SCALE = math.sqrt(1.09)
 
 
-def sup(theta, rx, f, b, cy, n):
-    e = 2.0 / n
+def sup(theta, rx, f, b, cy, n, n_back=None):
     s, c = math.sin(theta), math.cos(theta)
+    e = 2.0 / (n if c >= 0 or n_back is None else n_back)
     x = rx * math.copysign(abs(s) ** e, s)
     y = cy - f * abs(c) ** e if c >= 0 else cy + b * abs(c) ** e
     return x, y
@@ -221,6 +234,7 @@ def positions(P, joints):
     FING = {name: finger(name, tip) for name, tip in zip(FN, (0.022, 0.024, 0.022, 0.019))}
     THUMB = finger("Thumb", 0.024)
     V = {}
+    elder = P["stoop"] / MORPHS["Age_Elder"]["stoop"]
     # ---- torso
     for k, (z, rx, f, b, cy, g, dzb) in enumerate(TORSO):
         if g == "hip":
@@ -248,16 +262,22 @@ def positions(P, joints):
             rx *= 1.26 * P["neck"]
             f *= 1.15 * P["neck"]
             b *= 1.15 * P["neck"]
-        # Ease the rib cage forward and settle the shoulder girdle into the back curve.
-        bend = {"chest": 0.35, "sh": 0.75, "nb": 0.95, "neck": 1.10}.get(g, 0.0)
+        # Ease the rib cage forward and settle the shoulder girdle into the back curve. The chest's
+        # rings lean ring by ring: one step for the whole chest pressed its top ring up under the
+        # shoulders' first, a corner at the shoulder blades.
+        bend = {"sh": 0.75, "nb": 1.00, "neck": 1.15}.get(g, 0.0)
+        if g == "chest":
+            bend = (0.20, 0.40, 0.58)[k - 5]
         st = -P["stoop"] * bend
         if 3 <= k <= 12:
-            b += P["stoop"] * (0.04, 0.35, 0.92, 1.43, 1.75, 1.84, 1.70, 1.31, 0.81, 0.29)[k - 3]
+            # A long curve from the waist to the base of the neck: a peak under the neck reads as a hump.
+            b += P["stoop"] * (0.04, 0.20, 0.58, 0.86, 1.08, 1.19, 1.08, 0.90, 0.72, 0.42)[k - 3]
         if g in ("chest", "sh"):
             f -= P["stoop"] * 0.32
         for j in range(NT):
             th = j * 2 * math.pi / NT
-            x, y = sup(th, rx, f, b, cy, 2.5)
+            # A stooped back is rounder across the shoulder blades than the upright one's box.
+            x, y = sup(th, rx, f, b, cy, 2.5, 2.5 - 0.5 * elder if 7 <= k <= 10 else None)
             if 7 <= k <= 10:
                 # Widen only the lateral wall; keep the pectoral plane separate.
                 wall = SJ[0] + P["sh_w"] - (0.043, 0.029, 0.022, 0.034)[k - 7]
@@ -308,7 +328,13 @@ def positions(P, joints):
             th = j * 2 * math.pi / NT
             x, y = sup(th, w, f, b, 0.0, n)
             z = zf * (1 + math.cos(th)) / 2 + zb * (1 - math.cos(th)) / 2
-            V[("T", NTOR + i, j)] = HJ + hs * np.array([x, y + YS, z]) + head_offset
+            point = HJ + hs * np.array([x, y + YS, z]) + head_offset
+            if g == "under":
+                upper, lower = V[("T", NTOR - 1, j)], V[("T", NTOR - 2, j)]
+                along = np.clip((point[2] - upper[2]) / (upper[2] - lower[2]), 0.0, 2.0)
+                column = upper + (upper - lower) * along
+                point[:2] += NECK_TOP * (column[:2] - point[:2])
+            V[("T", NTOR + i, j)] = point
     V[("HP",)] = HJ + hs * np.array([0, YS + 0.002, 0.202]) + head_offset
     # ---- left arm: rings 1..11 (ring 0 is the armhole in the torso)
     au = nrm(EJ - SJ)
@@ -335,8 +361,12 @@ def positions(P, joints):
     ]
     for r, (c, t, rn, ru, tw, nfix) in enumerate(arm_spec, start=1):
         if r == 8:
-            rn *= 1.11
-            ru *= 1.11
+            rn *= 1.05
+            ru *= 1.05
+        if r <= 2:
+            # The deltoid's own girth, so a thick arm need not carry a shelf at the outer shoulder.
+            rn *= (P["delt"], 0.5 + 0.5 * P["delt"])[r - 1]
+            ru *= (P["delt"], 0.5 + 0.5 * P["delt"])[r - 1]
         n = nfix if nfix is not None else lerp(X, hn, tw)
         n = nrm(n - n.dot(t) * t)
         u = nrm(np.cross(n, t))
@@ -465,8 +495,10 @@ def positions(P, joints):
     # Child silhouette: shorter long bones relative to the ribcage, rounder abdomen.
     if P.get("child"):
         for v in V.values():
-            v[0] -= 0.18 * max(v[0] - SJ[0], 0.0)
-            v[2] -= 0.17 * min(v[2], HIP[2])
+            v[0] -= CHILD_ARM * max(v[0] - SJ[0], 0.0)
+            v[2] -= CHILD_LEG * min(v[2], HIP[2])
+    for v in V.values():
+        v[0] -= (1 - ARM * (1 - ELDER_ARM * elder)) * max(v[0] - SJ[0], 0.0)
     # Translate the upper limb as a unit with its narrower clavicle, preserving
     # elbow and wrist placement in the character-specific bind.
     for key, point in V.items():
