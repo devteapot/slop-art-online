@@ -376,22 +376,41 @@ impl Policy for RoleNet {
         let (raw, next_state) = self.forward(&enc.global, &enc.entities, &m.state, history);
         m.state = next_state;
 
-        // Movement head (player-equivalent run mask: never run below `stamina_resume`).
+        let (ux, uy) = if let Some(b) = perceived_target_basis(&enc.entities) {
+            m.last_basis = Some(b);
+            b
+        } else {
+            m.last_basis.unwrap_or((1.0, 0.0))
+        };
+        let (rx, ry) = (-uy, ux);
+
+        // Movement head in target-relative SO(2) frame (rotates back to world frame using only
+        // the perceived target's delivered `(dx, dy)`; player-equivalent run mask enforced).
         let move_p = sigmoid(raw[0]);
-        let (mx, my) = (raw[1], raw[2]);
-        let mn = mx.hypot(my);
+        let (mf, ml) = (raw[1], raw[2]);
+        let mn = mf.hypot(ml);
+        let (wmx, wmy) = if mn > 0.15 {
+            ((mf * ux + ml * rx) / mn, (mf * uy + ml * ry) / mn)
+        } else {
+            (0.0, 0.0)
+        };
         let run = enc.mask.run_allowed && sigmoid(raw[3]) > 0.5;
         if move_p > 0.5 && mn > 0.15 {
-            out.moving = Some((mx / mn, my / mn, run));
+            out.moving = Some((wmx, wmy, run));
         } else {
             out.moving = Some((0.0, 0.0, false));
         }
 
-        // Facing head.
-        let (fx, fy) = (raw[4], raw[5]);
-        let fn_ = fx.hypot(fy);
+        // Facing head in target-relative SO(2) frame.
+        let (ff, fl) = (raw[4], raw[5]);
+        let fn_ = ff.hypot(fl);
+        let (wfx, wfy) = if fn_ > 0.15 {
+            ((ff * ux + fl * rx) / fn_, (ff * uy + fl * ry) / fn_)
+        } else {
+            (0.0, 0.0)
+        };
         if fn_ > 0.15 {
-            out.face = Some((fx / fn_, fy / fn_));
+            out.face = Some((wfx, wfy));
         }
 
         // Skill head: player-equivalent ActionMask applied to logits before softmax6.
@@ -408,14 +427,14 @@ impl Policy for RoleNet {
                 let (ax, ay) = match skill.as_str() {
                     "dodge" | "jump" => {
                         if mn > 0.15 {
-                            (here.0 + mx / mn, here.1 + my / mn)
+                            (here.0 + wmx, here.1 + wmy)
                         } else {
                             (here.0, here.1)
                         }
                     }
                     "block" => {
                         if fn_ > 0.15 {
-                            (here.0 + fx / fn_, here.1 + fy / fn_)
+                            (here.0 + wfx, here.1 + wfy)
                         } else {
                             (here.0, here.1)
                         }
@@ -424,7 +443,7 @@ impl Policy for RoleNet {
                         if let Some(t) = o.other(target_id) {
                             Observation::at(t, o.now_ms)
                         } else if fn_ > 0.15 {
-                            (here.0 + fx / fn_ * 2.0, here.1 + fy / fn_ * 2.0)
+                            (here.0 + wfx * 2.0, here.1 + wfy * 2.0)
                         } else {
                             (here.0, here.1)
                         }
@@ -434,6 +453,20 @@ impl Policy for RoleNet {
             }
         }
         out
+    }
+}
+
+/// Player-equivalent SO(2) unit basis `(ux, uy)` pointing from self toward the perceived delegated
+/// target, derived strictly from `entities` (`e[1] > 0.5`, i.e. delivered `seen_bodies`). Returns
+/// `None` when no target is perceived.
+#[inline]
+pub fn perceived_target_basis(entities: &[[f32; ENTITY_DIM]]) -> Option<(f32, f32)> {
+    let t = entities.iter().find(|e| e[1] > 0.5)?;
+    let d = t[2].hypot(t[3]);
+    if d > 1e-4 {
+        Some((t[2] / d, t[3] / d))
+    } else {
+        None
     }
 }
 
@@ -600,12 +633,9 @@ fn rotate_sample(s: &TrainSample, cos_t: f32, sin_t: f32) -> TrainSample {
         out.history[base + 1] = hx;
         out.history[base + 2] = hy;
     }
-    let (mx, my) = rot(out.move_dx, out.move_dy);
-    out.move_dx = mx;
-    out.move_dy = my;
-    let (fx, fy) = rot(out.face_dx, out.face_dy);
-    out.face_dx = fx;
-    out.face_dy = fy;
+    // `move_dx/move_dy` and `face_dx/face_dy` are already in the rotation-invariant SO(2)
+    // target-relative frame `(fwd, lat)`, so rotating only the world-frame inputs teaches exact
+    // 360-degree rotational equivariance.
     out
 }
 

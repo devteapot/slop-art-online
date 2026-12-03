@@ -75,11 +75,14 @@ pub struct Memory {
     /// The observation clock at the first decision since the reset (ms; 0: none yet): times in the
     /// state are seconds since it, small enough for an f32 to hold exactly.
     pub t0_ms: u64,
+    /// Last perceived unit vector `(ux, uy)` toward the delegated target (reset on epoch/brief
+    /// change) so SO(2) target-frame movement continues smoothly after a target leaves sight.
+    pub last_basis: Option<(f32, f32)>,
 }
 
 impl Memory {
     pub fn new(epoch: u32, brief: u32) -> Self {
-        Self { state: [0.0; STATE], history: VecDeque::with_capacity(HISTORY), epoch, brief, t0_ms: 0 }
+        Self { state: [0.0; STATE], history: VecDeque::with_capacity(HISTORY), epoch, brief, t0_ms: 0, last_basis: None }
     }
 
     /// A new epoch or a new brief revision starts it afresh; returns whether it was reset.

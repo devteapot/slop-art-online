@@ -14,7 +14,7 @@ use crate::{dummy_slow_timer, dummy_tick_timer, init_island, make_auth, ts_ms};
 use living_authority::native_step as auth;
 use living_authority::native_step::tables::{
     body, body_brief, body_session, body_slot, character, land, law_override, resource_node, skill_card,
-    skill_use, structure, vitals,
+    skill_use, steer, structure, vitals,
 };
 use serde::{Deserialize, Serialize};
 use spacetimedb::test_utils::{TestAuth, TestContext};
@@ -237,14 +237,21 @@ fn observe_player(
     }
 }
 
-/// Find `count` guaranteed-walkable open spots on the island, matching `nb_pilot.py::find_open_spots`.
+/// Find `count` guaranteed-walkable open spots on the island, matching `nb_pilot.py::find_open_spots`
+/// while excluding water/rock resource nodes (`fishing_spot`, `boulder`).
 fn find_open_spots(test: &TestContext, count: usize, min_sep: f32) -> Vec<(f32, f32)> {
     let land = test.db.land().id().find(0).expect("land row");
     let (ax, ay) = (land.arrive_x, land.arrive_y);
     let structs: Vec<(f32, f32)> = test.db.structure().iter().map(|s| (s.x, s.y)).collect();
     let mut cands: Vec<(f32, f32)> = vec![(ax - 60.0, ay)];
-    cands.extend(test.db.resource_node().iter().map(|r| (r.x, r.y)));
     cands.extend(test.db.body().iter().map(|b| (b.x, b.y)));
+    cands.extend(
+        test.db
+            .resource_node()
+            .iter()
+            .filter(|r| matches!(r.kind.as_str(), "berry_bush" | "tree" | "clay_bank"))
+            .map(|r| (r.x, r.y)),
+    );
     cands.sort_by(|a, b| {
         let da = (a.0 - (ax - 60.0)).powi(2) + (a.1 - ay).powi(2);
         let db = (b.0 - (ax - 60.0)).powi(2) + (b.1 - ay).powi(2);
@@ -391,7 +398,18 @@ fn place_pair_clean(
         auth::set_behavior(ctx, fid, r#"{"wait":120}"#.into())?;
         auth::place_at(ctx, sid, sx, sy)?;
         let sb = ctx.db.body().id().find(sid).unwrap();
-        auth::place_at(ctx, fid, sb.x + dx, sb.y + dy)?;
+        // If `sb + (dx, dy)` lands in water/rock, fall back cleanly along the opposite/orthogonal offsets (setup-only).
+        let offsets = [(dx, dy), (-dx, -dy), (-dy, dx), (dy, -dx), (2.0, 0.0), (-2.0, 0.0)];
+        let mut placed = false;
+        for (ox, oy) in offsets {
+            if auth::place_at(ctx, fid, sb.x + ox, sb.y + oy).is_ok() {
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            return Err(format!("could not place foe near ({:.1},{:.1})", sb.x, sb.y));
+        }
         auth::admin_set_vitals(ctx, fid, 100.0)?;
         if foe_spear {
             auth::grant_items(ctx, fid, "spear".into(), 1)?;
@@ -609,11 +627,6 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
         let viewer_jwt = format!(r#"{{"iss":"r2-collect","sub":"{viewer_sub}"}}"#);
         let viewer_id = Identity::from_claims("r2-collect", &viewer_sub);
         let viewer_conn = 5000 + i as u128;
-        test.with_reducer_tx(make_auth(admin_jwt, 110 + (i as u128) * 20), |ctx| {
-            auth::body_open(ctx, sid, viewer_id)
-        })
-        .expect("body_open collect");
-        overlays.insert(viewer_id, ViewerOverlay::default());
 
         install_brief_with_warmup(
             &test,
@@ -643,6 +656,30 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
             samples_written: 0,
             leaked_frames: 0,
             out_of_scope_presses: 0,
+        });
+    }
+
+    // Open ALL player-equivalent body sessions together right before t=0, then run 15 sweep ticks
+    // (~255 ms < 750 ms lease) so every session is live and has a fresh perceived set at t=0!
+    for (i, st) in states.iter().enumerate() {
+        test.with_reducer_tx(make_auth(admin_jwt, 1500 + (i as u128) * 2), |ctx| {
+            auth::body_open(ctx, st.sid, st.viewer_id)
+        })
+        .expect("body_open collect");
+        overlays.insert(st.viewer_id, ViewerOverlay::default());
+    }
+    for _ in 0..15 {
+        now_ms += 17;
+        test.clock.set(ts_ms(now_ms));
+        test.with_reducer_tx(TestAuth::internal(), |ctx| auth::tick(ctx, dummy_tick_timer()))
+            .expect("post-open sweep tick");
+        drain_events(&mut overlays, &mut all_uses);
+    }
+    for st in &states {
+        let row = test.db.body_session().actor().find(st.sid).expect("body_session row");
+        assert!(row.live, "session for sid={} not live at t=0!", st.sid);
+        let _ = test.with_reducer_tx(make_auth(&st.viewer_jwt, st.viewer_conn), |ctx| {
+            auth::body_beat(ctx, row.epoch)
         });
     }
 
@@ -819,15 +856,8 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
 
             if let Some(prev) = st.prev.take() {
                 let mut intent = Intent::default();
+                let steer = test.db.steer().id().find(st.sid);
                 let spd = me_body.vx.hypot(me_body.vy);
-                let (move_active, move_dx, move_dy, run) = if spd > 0.05 {
-                    let (ux, uy) = (me_body.vx / spd, me_body.vy / spd);
-                    intent.moving = Some((ux, uy, me_body.running));
-                    (1.0, ux, uy, if me_body.running { 1.0 } else { 0.0 })
-                } else {
-                    intent.moving = Some((0.0, 0.0, false));
-                    (0.0, 0.0, 0.0, 0.0)
-                };
                 let face_ang = me_body.heading + me_body.face_off;
                 let (face_dx, face_dy) = (face_ang.cos(), face_ang.sin());
                 intent.face = Some((face_dx, face_dy));
@@ -850,21 +880,55 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
                     intent.release = Some("block".into());
                 }
 
-                // Exact same-tick cue alignment as `living/mind/src/body/mod.rs::observe_main`:
-                // if the authority graph reacted on the exact tick a foe windup started or ended,
-                // pair pre-action self state with `cur_enc`'s perceived entities & cues.
-                let mut sample_enc = prev.enc;
-                if let Some((sk, ..)) = &intent.press {
-                    if sk == "dodge" || sk == "block" {
-                        let prev_winding = sample_enc.entities.iter().any(|e| e[1] > 0.5 && e[9] > 0.0 && e[11] > 0.5);
-                        let cur_winding = cur_enc.entities.iter().any(|e| e[1] > 0.5 && e[9] > 0.0 && e[11] > 0.5);
-                        if !prev_winding && cur_winding {
-                            sample_enc.entities = cur_enc.entities.clone();
-                            let cues_start = encode::OWN + encode::ITEM_STATS;
-                            let cues_end = cues_start + encode::CUES * encode::CUE;
-                            sample_enc.global[cues_start..cues_end].copy_from_slice(&cur_enc.global[cues_start..cues_end]);
+                // Extract the teacher's exact commanded SO(2) target-frame movement intent from
+                // `Steer` (eliminates `turn_rate` velocity lag while staying purely a training label).
+                // `GOAL_NONE=0`, `GOAL_CREATURE=2`, `GOAL_FLEE=4`, `FLAG_RUN=8`.
+                let (move_active, m_fwd, m_lat, run) = match steer.as_ref() {
+                    Some(sr) if sr.goal == 4 && (!sr.reported || spd > 0.05) => {
+                        (1.0f32, -1.0f32, 0.0f32, if (sr.flags & 8) != 0 { 1.0f32 } else { 0.0f32 })
+                    }
+                    Some(sr) if sr.goal == 2 && (!sr.reported || spd > 0.05) => {
+                        (1.0f32, 1.0f32, 0.0f32, if (sr.flags & 8) != 0 { 1.0f32 } else { 0.0f32 })
+                    }
+                    Some(sr) if sr.goal == 0 || sr.reported => (0.0, 0.0, 0.0, 0.0),
+                    _ => {
+                        if spd > 0.05 {
+                            let (bux, buy) = crate::mind_body::net::perceived_target_basis(&cur_enc.entities)
+                                .or(st.memory.last_basis)
+                                .unwrap_or((1.0, 0.0));
+                            let (brx, bry) = (-buy, bux);
+                            let (vxu, vyu) = (me_body.vx / spd, me_body.vy / spd);
+                            (
+                                1.0,
+                                vxu * bux + vyu * buy,
+                                vxu * brx + vyu * bry,
+                                if me_body.running { 1.0 } else { 0.0 },
+                            )
+                        } else {
+                            (0.0, 0.0, 0.0, 0.0)
                         }
                     }
+                };
+
+                // Exact same-tick cue alignment as `living/mind/src/body/mod.rs::observe_main`:
+                // if the authority graph reacted on the exact tick a foe windup started or ended
+                // (via dodge, block, or footwork step-out / re-entry), pair pre-action self state
+                // with `cur_enc`'s perceived entities & cues at `now_ms`.
+                let mut sample_enc = prev.enc;
+                let prev_winding = sample_enc.entities.iter().any(|e| e[1] > 0.5 && e[9] > 0.0 && e[11] > 0.5);
+                let cur_winding = cur_enc.entities.iter().any(|e| e[1] > 0.5 && e[9] > 0.0 && e[11] > 0.5);
+                let windup_start_react = !prev_winding
+                    && cur_winding
+                    && (matches!(&intent.press, Some((sk, ..)) if sk == "dodge" || sk == "block")
+                        || (move_active > 0.5 && m_fwd < -0.5));
+                let windup_end_react = prev_winding
+                    && !cur_winding
+                    && ((move_active > 0.5 && m_fwd > 0.5) || (prev.had_block && !cur_had_block));
+                if windup_start_react || windup_end_react {
+                    sample_enc.entities = cur_enc.entities.clone();
+                    let cues_start = encode::OWN + encode::ITEM_STATS;
+                    let cues_end = cues_start + encode::CUES * encode::CUE;
+                    sample_enc.global[cues_start..cues_end].copy_from_slice(&cur_enc.global[cues_start..cues_end]);
                 }
                 if prev.had_block && !cur_had_block {
                     sample_enc.entities = cur_enc.entities.clone();
@@ -881,10 +945,28 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
                     }
                 }
 
+                // Update persistent SO(2) target basis (identical to `RoleNet::decide`).
+                let (ux, uy) = if let Some(b) = crate::mind_body::net::perceived_target_basis(&sample_enc.entities) {
+                    st.memory.last_basis = Some(b);
+                    b
+                } else {
+                    st.memory.last_basis.unwrap_or((1.0, 0.0))
+                };
+                let (rx, ry) = (-uy, ux);
+                if move_active > 0.5 {
+                    let mn = m_fwd.hypot(m_lat).max(1e-4);
+                    let (wmx, wmy) = ((m_fwd * ux + m_lat * rx) / mn, (m_fwd * uy + m_lat * ry) / mn);
+                    intent.moving = Some((wmx, wmy, run > 0.5));
+                } else {
+                    intent.moving = Some((0.0, 0.0, false));
+                }
+
                 let mem_flat = st.memory.flat();
                 let history = mem_flat[crate::mind_body::policy::STATE..].to_vec();
                 let encoded_intent = intent.encode(&prev.sv);
                 st.memory.remember(encoded_intent);
+
+                let (f_fwd, f_lat) = (face_dx * ux + face_dy * uy, face_dx * rx + face_dy * ry);
 
                 samples.push(TrainSample {
                     episode: st.spec.episode.clone(),
@@ -894,12 +976,12 @@ fn run_collect_session(sess: CollectSessionSpec, fov_on: bool) -> (Vec<TrainSamp
                     mask: sample_enc.mask,
                     history,
                     move_active,
-                    move_dx,
-                    move_dy,
+                    move_dx: m_fwd,
+                    move_dy: m_lat,
                     run,
                     face_active: 1.0,
-                    face_dx,
-                    face_dy,
+                    face_dx: f_fwd,
+                    face_dy: f_lat,
                     skill_class,
                     was_rooted: prev.was_rooted,
                 });
@@ -1076,24 +1158,6 @@ fn run_eval_episode(ep: EvalEpisodeSpec, fov_on: bool, net: Option<Arc<RoleNet>>
     if ep.arm == "learned" {
         let net_ref = net.as_ref().expect("learned arm requires weights_path");
         policy_version = net_ref.version();
-        test.with_reducer_tx(make_auth(admin_jwt, 125), |ctx| {
-            auth::body_open(ctx, sid, viewer_id)
-        })
-        .expect("body_open eval");
-        overlays.insert(viewer_id, ViewerOverlay::default());
-        capture_recs.push(serde_json::json!({
-            "kind": "layout",
-            "own": encode::OWN,
-            "item_stats": encode::ITEM_STATS,
-            "global_len": encode::GLOBAL_LEN,
-            "entity_dim": encode::ENTITY_DIM,
-        }));
-        capture_recs.push(serde_json::json!({
-            "kind": "session",
-            "actor": sid,
-            "epoch": 1,
-            "event": "opened",
-        }));
         if let Some(ref b) = ep.brief {
             install_brief_with_warmup(
                 &test,
@@ -1107,6 +1171,36 @@ fn run_eval_episode(ep: EvalEpisodeSpec, fov_on: bool, net: Option<Arc<RoleNet>>
                 &mut now_ms,
             );
         }
+        test.with_reducer_tx(make_auth(admin_jwt, 125), |ctx| {
+            auth::body_open(ctx, sid, viewer_id)
+        })
+        .expect("body_open eval");
+        overlays.insert(viewer_id, ViewerOverlay::default());
+        for _ in 0..15 {
+            now_ms += 17;
+            test.clock.set(ts_ms(now_ms));
+            test.with_reducer_tx(TestAuth::internal(), |ctx| auth::tick(ctx, dummy_tick_timer()))
+                .expect("eval post-open sweep tick");
+            drain_events(&mut overlays, &mut all_uses);
+        }
+        let row = test.db.body_session().actor().find(sid).expect("eval body_session row");
+        assert!(row.live, "eval body_session not live at t=0");
+        let _ = test.with_reducer_tx(make_auth(&viewer_jwt, viewer_conn), |ctx| {
+            auth::body_beat(ctx, row.epoch)
+        });
+        capture_recs.push(serde_json::json!({
+            "kind": "layout",
+            "own": encode::OWN,
+            "item_stats": encode::ITEM_STATS,
+            "global_len": encode::GLOBAL_LEN,
+            "entity_dim": encode::ENTITY_DIM,
+        }));
+        capture_recs.push(serde_json::json!({
+            "kind": "session",
+            "actor": sid,
+            "epoch": row.epoch,
+            "event": "opened",
+        }));
     }
 
     // Start both subject and foe simultaneously at t=0. ZERO mid-episode heals/teleports after this!

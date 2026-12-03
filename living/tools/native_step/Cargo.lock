@@ -2628,6 +2628,8 @@ dependencies = [
 name = "native-step"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "blake3",
  "icu_calendar",
  "icu_collections",
  "icu_locale",

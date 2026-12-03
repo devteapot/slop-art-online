@@ -159,18 +159,16 @@ def teacher_graph_r2(goal: str, stance: str = "even", privileged_control: bool =
         }
 
     if goal == "hold":
-        run_d, dmin, dmax = (3.0, 3.8, 4.9) if stance == "guarded" else ((2.8, 3.5, 4.6) if stance == "even" else (2.6, 3.2, 4.3))
+        # Hold cleanly at 4.3-5.2 m against a pursuing foe (even a slightly faster foe):
+        # sprint back whenever foe closes < 4.3 m (stamina > 34), walk back at 4.3-4.8 m,
+        # and walk back IN whenever foe is > 5.2 m so it never drifts past 6.5 m.
+        run_d, dmin, dmax = (4.4, 4.9, 5.4) if stance == "guarded" else ((4.2, 4.7, 5.2) if stance == "even" else (4.0, 4.5, 5.0))
         return {
             "first": [
                 {
                     "if": {
-                        "cond": {"doing": {"who": "person", "is": "hostile", "phase": "winding up", "at_me": True, "within": 3.0}},
-                        "then": {
-                            "first": [
-                                {"do": {"skill": "block", "qty": 1200}},
-                                {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax, "run": False}},
-                            ]
-                        },
+                        "cond": {"doing": {"who": "person", "is": "hostile", "phase": "winding up", "at_me": True, "within": 3.4}},
+                        "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax, "run": False}},
                     }
                 },
                 {
@@ -178,16 +176,16 @@ def teacher_graph_r2(goal: str, stance: str = "even", privileged_control: bool =
                         "cond": {
                             "all": [
                                 {"near": {"target": {"id": "__FOE__"}, "within": run_d}},
-                                {"stamina": {"above": 32}},
+                                {"stamina": {"above": 34}},
                             ]
                         },
-                        "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax - 0.3, "run": True}},
+                        "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax + 0.4, "run": True}},
                     }
                 },
                 {
                     "if": {
                         "cond": {"near": {"target": {"id": "__FOE__"}, "within": dmin}},
-                        "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax - 0.2, "run": False}},
+                        "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": dmax + 0.2, "run": False}},
                     }
                 },
                 {
@@ -200,40 +198,33 @@ def teacher_graph_r2(goal: str, stance: str = "even", privileged_control: bool =
             ]
         }
 
-    # goal == "engage": stamina-economy defense + sustained counter-strike offense.
-    close_d = 1.2 if stance == "pressing" else 1.3
-    if stance == "guarded":
-        defend_branch = {
-            "first": [
-                {"if": {"cond": {"stamina": {"above": 60}}, "then": {"do": {"skill": "dodge"}}}},
-                {"do": {"skill": "block", "qty": 1200}},
-                {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": 3.8, "run": False}},
-            ]
-        }
-    else:
-        # Block-first (8 stamina vs 20 dodge), zero-stamina step-out fallback if stamina < 5.
-        defend_branch = {
-            "first": [
-                {"do": {"skill": "block", "qty": 1200}},
-                {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": 3.8, "run": False}},
-            ]
-        }
+    # goal == "engage": pure zero-stamina footwork spacing + walking windup step-out + cornered block.
+    # `strike` reach is 1.6 m; melee blow reach+lunge is 2.2 m.
+    # Key stamina-physics law (`breath.rs`): both `block` and `run` drain stamina and reset
+    # `stamina_delay_s = 1.0 s`, whereas walking (`run: False`, 2.6 m/s) costs 0 stamina and regenerates
+    # +25 stamina/s continuously DURING the foe's windup!
+    # Hover at 1.25-1.58 m (inside 1.6 m strike reach, backing off gently to 1.45 m between strikes if
+    # crowded < 1.25 m); on any windup, walk straight back to 2.65 m (clears 2.2 m reach+lunge cleanly
+    # while staying well inside the 4.0 m contact band!), blocking only if physically cornered (< 0.75 m).
+    close_d = 1.45
+    back_to = 2.75 if stance == "guarded" else 2.65
+    defend_branch = {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": back_to, "run": False}}
 
     return {
         "first": [
             {
                 "if": {
-                    "cond": {"doing": {"who": "person", "is": "hostile", "phase": "winding up", "at_me": True, "within": 3.6}},
+                    "cond": {"doing": {"who": "person", "is": "hostile", "phase": "winding up", "at_me": True, "within": 3.2}},
                     "then": defend_branch,
                 }
             },
-            # Close in cleanly: run only if far (> 3.5 m) AND rested (> 45 stamina); walk in close.
+            # Close in cleanly to 1.45 m (inside strike reach 1.6 m): run only if far (> 4.0 m) AND rested (> 50 stamina).
             {
                 "if": {
                     "cond": {
                         "all": [
-                            {"not": {"near": {"target": {"id": "__FOE__"}, "within": 3.5}}},
-                            {"stamina": {"above": 45}},
+                            {"not": {"near": {"target": {"id": "__FOE__"}, "within": 4.0}}},
+                            {"stamina": {"above": 50}},
                         ]
                     },
                     "then": {"do": {"skill": "close_in", "target": {"id": "__FOE__"}, "distance": close_d, "run": True}},
@@ -241,13 +232,19 @@ def teacher_graph_r2(goal: str, stance: str = "even", privileged_control: bool =
             },
             {
                 "if": {
-                    "cond": {"not": {"near": {"target": {"id": "__FOE__"}, "within": 2.0}}},
+                    "cond": {"not": {"near": {"target": {"id": "__FOE__"}, "within": 1.58}}},
                     "then": {"do": {"skill": "close_in", "target": {"id": "__FOE__"}, "distance": close_d, "run": False}},
                 }
             },
-            # Strike whenever stamina >= 20 (authority `can` checks cost 20); if < 20, fall through to
-            # calm recovery (`wait` -> drops any held guard cleanly and regenerates 25 stamina/s!).
+            # Strike whenever stamina >= 20 (inside 1.6 m reach).
             {"do": {"skill": "strike", "target": {"id": "__FOE__"}}},
+            # Between strikes (cooldown / breath regen), gently hold spacing at 1.25-1.45 m (0 stamina walk!).
+            {
+                "if": {
+                    "cond": {"near": {"target": {"id": "__FOE__"}, "within": 1.25}},
+                    "then": {"do": {"skill": "back_off", "target": {"id": "__FOE__"}, "distance": 1.45, "run": False}},
+                }
+            },
             {"wait": 1},
         ]
     }
@@ -656,9 +653,12 @@ def cmd_collect(args):
         ("engage", "guarded", 0.3, 0.4, [-0.3, 0.1], [5.0, 2.0], True, 2.0, 3.0, 70.0, False, False),
         ("engage", "pressing", 0.8, 0.7, [0.5, 0.2], [4.0, -4.0], True, 1.2, 1.8, 85.0, False, False),
         ("engage", "even", 0.5, 0.5, [0.0, 0.0], [-2.5, 2.5], True, 1.5, 2.5, 75.0, False, True),
-        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
-        ("hold", "guarded", 0.2, 0.4, [-0.2, 0.2], [-4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
-        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [0.0, 5.0], True, 1.5, 2.5, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [7.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [2.2, 0.0], True, 2.0, 3.0, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [-2.5, 1.5], True, 1.5, 2.5, 70.0, False, False),
+        ("hold", "guarded", 0.2, 0.4, [-0.2, 0.2], [-7.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [0.0, 7.5], True, 1.5, 2.5, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [7.0, -3.5], True, 2.0, 3.0, 70.0, False, False),
         ("hold", "pressing", 0.4, 0.6, [0.2, 0.1], [3.0, 3.0], True, 2.0, 3.0, 70.0, False, False),
         ("withdraw", "guarded", 0.1, 0.3, [-0.6, 0.0], [4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
         ("withdraw", "guarded", 0.1, 0.3, [-0.6, 0.0], [-4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
@@ -673,6 +673,7 @@ def cmd_collect(args):
         ("engage", "even", 0.5, 0.5, [0.0, 0.0], [4.5, 1.0], True, 1.5, 2.5, 70.0, False, True),
         ("engage", "guarded", 0.3, 0.4, [-0.3, 0.1], [-2.5, -2.5], True, 2.0, 3.0, 70.0, False, False),
         ("hold", "even", 0.3, 0.5, [0.0, 0.2], [4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
+        ("hold", "even", 0.3, 0.5, [0.0, 0.2], [2.5, -1.5], True, 2.0, 3.0, 70.0, False, False),
         ("hold", "guarded", 0.2, 0.4, [-0.2, 0.2], [0.0, -4.5], True, 2.0, 3.0, 70.0, False, False),
         ("withdraw", "guarded", 0.1, 0.3, [-0.6, 0.0], [4.5, 0.0], True, 2.0, 3.0, 70.0, False, False),
         ("withdraw", "guarded", 0.1, 0.3, [-0.6, 0.0], [-3.5, 3.5], True, 2.0, 3.0, 70.0, False, False),
@@ -700,6 +701,9 @@ def cmd_collect(args):
             continue
         ast_kept.append(f"tr_{k:02d}:{goal}:{stance}")
         fg = foe_heavy_graph(pa, pb, hb, irr, mix)
+        # Balance decision share across goals: `engage` kills the foe in ~25-40s, `hold` runs 55s,
+        # and `withdraw` runs 12s (actively fleeing while/just after foe leaves sight, not 35s idle).
+        dur = float(args.duration_s) if goal == "engage" else (55.0 if goal == "hold" else 12.0)
         train_duels.append({
             "episode": f"r2_tr_{k:02d}_{goal}_{stance}",
             "split": "train",
@@ -712,7 +716,38 @@ def cmd_collect(args):
             "teacher_name": f"r2-econ-{goal}-{stance}",
             "brief": {"goal": goal, "stance": stance, "risk": risk, "style": style, "ttl_s": 300.0, "traits": traits, "rationale": "r2 collect"},
             "skills": SKILLS_IN_SCOPE,
-            "duration_s": float(args.duration_s),
+            "duration_s": dur,
+            "reapproach": (goal != "withdraw"),
+        })
+
+    # Second wave across engage + hold + withdraw (rotated bearings, strictly inside train ranks 22..53)
+    # so short lethal engage fights (~30s) AND crisp hold/withdraw control stay balanced (~55/30/15%).
+    wave2_pool = [v for v in train_variants if v[0] == "engage"][:12] + [v for v in train_variants if v[0] == "hold"][:6] + [v for v in train_variants if v[0] == "withdraw"][:2]
+    for k, v in enumerate(wave2_pool):
+        goal, stance, risk, style, traits, off, spear, pa, pb, hb, irr, mix = v
+        # Rotate starting offset by 90 deg for extra bearing diversity
+        rot_off = [-off[1], off[0]]
+        tg = teacher_graph_r2(goal, stance)
+        viols = audit_teacher_graph_ast(tg)
+        if viols:
+            ast_excluded.append({"episode": f"tr2_{k:02d}", "violations": viols})
+            continue
+        ast_kept.append(f"tr2_{k:02d}:{goal}:{stance}")
+        fg = foe_heavy_graph(pa, pb, hb, irr, mix)
+        dur = float(args.duration_s) if goal == "engage" else (50.0 if goal == "hold" else 12.0)
+        train_duels.append({
+            "episode": f"r2_tr2_{k:02d}_{goal}_{stance}",
+            "split": "train",
+            "actor_rank": 22 + k,
+            "site_idx": 22 + ((k + 7) % 32),
+            "offset": rot_off,
+            "foe_spear": spear,
+            "foe_graph": graph_json(fg),
+            "teacher_graph": graph_json(tg),
+            "teacher_name": f"r2-econ-{goal}-{stance}",
+            "brief": {"goal": goal, "stance": stance, "risk": risk, "style": style, "ttl_s": 300.0, "traits": traits, "rationale": "r2 collect w2"},
+            "skills": SKILLS_IN_SCOPE,
+            "duration_s": dur,
             "reapproach": (goal != "withdraw"),
         })
 
@@ -727,6 +762,7 @@ def cmd_collect(args):
             continue
         ast_kept.append(f"va_{k:02d}:{goal}:{stance}")
         fg = foe_heavy_graph(pa, pb, hb, irr, mix)
+        dur = float(args.duration_s) if goal == "engage" else (45.0 if goal == "hold" else 12.0)
         val_duels.append({
             "episode": f"r2_va_{k:02d}_{goal}_{stance}",
             "split": "val",
@@ -739,18 +775,21 @@ def cmd_collect(args):
             "teacher_name": f"r2-econ-{goal}-{stance}",
             "brief": {"goal": goal, "stance": stance, "risk": risk, "style": style, "ttl_s": 300.0, "traits": traits, "rationale": "r2 val collect"},
             "skills": SKILLS_IN_SCOPE,
-            "duration_s": float(args.duration_s),
+            "duration_s": dur,
             "reapproach": (goal != "withdraw"),
         })
 
-    # Pack into 10 parallel sessions (4-5 well-separated duels per island arena) for max 10-core speed!
-    all_duels = train_duels + val_duels
-    n_sess = min(10, len(all_duels))
-    buckets = [[] for _ in range(n_sess)]
-    for idx, d in enumerate(all_duels):
-        buckets[idx % n_sess].append(d)
-    for idx, b in enumerate(buckets):
-        sessions.append({"session": f"s{idx:02d}", "duels": b})
+    # Pack into sessions ensuring every duel inside a single TestContext has unique actor_rank & site_idx!
+    wave1 = train_duels[:32] + val_duels
+    wave2 = train_duels[32:]
+    for prefix, pool, n_b in (("w1", wave1, 10), ("w2", wave2, 6)):
+        if not pool:
+            continue
+        buckets = [[] for _ in range(min(n_b, len(pool)))]
+        for idx, d in enumerate(pool):
+            buckets[idx % len(buckets)].append(d)
+        for idx, b in enumerate(buckets):
+            sessions.append({"session": f"{prefix}_{idx:02d}", "duels": b})
 
     cfg = {
         "threads": 10,
@@ -762,7 +801,7 @@ def cmd_collect(args):
     cfg_path = out_dir / "collect-config.json"
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
 
-    print(f"[Step 2] Running native-step r2-collect ({len(train_duels)} train + {len(val_duels)} val duels across {n_sess} arenas, duration={args.duration_s}s, 0 mid-ep heals/teleports)...", flush=True)
+    print(f"[Step 2] Running native-step r2-collect ({len(train_duels)} train + {len(val_duels)} val duels across {len(sessions)} arenas, duration={args.duration_s}s, 0 mid-ep heals/teleports)...", flush=True)
     out_txt = run_pinned([str(NATIVE_STEP_BIN), "r2-collect", str(cfg_path)])
     summary = json.loads(out_txt)
 
@@ -852,6 +891,7 @@ def cmd_brief_swap(args):
     ]
     episodes = []
     fg = graph_json(foe_heavy_graph(2.0, 3.0, 70.0, False, False))
+    rep_offsets = [[5.0, 0.0], [-5.0, 0.0], [0.0, 5.0]]
     for rep in range(1, args.replicates + 1):
         for name, bcfg in briefs:
             episodes.append({
@@ -859,8 +899,8 @@ def cmd_brief_swap(args):
                 "variant": f"brief-swap:{name}",
                 "arm": "learned",
                 "actor_rank": 20,  # strictly disjoint from ep11-20 (10..19) and train/val (22..69)
-                "site_idx": 20 + (rep % 2),
-                "offset": [5.0, 0.0],
+                "site_idx": 20,
+                "offset": rep_offsets[(rep - 1) % len(rep_offsets)],
                 "foe_spear": True,
                 "foe_graph": fg,
                 "subject_graph": graph_json(delegate_leaf_graph(name, exit_hp=15.0)),
