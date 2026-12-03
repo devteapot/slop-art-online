@@ -166,8 +166,8 @@ def garment_weights(key, anchor, point, outfit, original):
         side = "R" if key[1] == "RL" else "L"
         share = 0.55 if key[2] == 1 else 0.98
         return {f"J_Bip_{side}_UpperLeg": share, "J_Bip_C_Hips": 1 - share}
-    if key[0] == "cuff":
-        side = "R" if key[1] == "RA" else "L"
+    if key[0] == "cuff" or anchor[0] in ("A","RA") and anchor[1] in (2,3):
+        side = "R" if anchor[0] == "RA" else "L"
         return {f"J_Bip_{side}_UpperArm": 1.0}
 
     if outfit == "shirt" and anchor[0] in ("C", "RC"):
