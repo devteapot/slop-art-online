@@ -1,4 +1,3 @@
-use crate::det::Det;
 // A player's walk keys and held look, replayed through the steering rules (`steer::plan`, the
 // facing segments `steer::walk_facing` and `steer::stand_facing`) the way the authority's
 // `motion` drives them for `human_move` and `human_face`: the same intent checks, brake and

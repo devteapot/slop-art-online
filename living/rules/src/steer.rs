@@ -1136,6 +1136,7 @@ mod reversal_tests {
     use super::*;
 
     mod drive {
+        pub use crate::det::Det;
         pub use crate::map::Map;
         pub use crate::steer as geo;
         include!("steer_drive.rs");

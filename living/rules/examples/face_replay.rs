@@ -15,6 +15,7 @@ use serde_json::Value;
 
 mod drive {
     use super::{geo, Map};
+    use living_rules::det::Det;
     include!("../src/steer_drive.rs");
 }
 use drive::*;
