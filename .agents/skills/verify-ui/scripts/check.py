@@ -4619,10 +4619,12 @@ def kin(run, c):
     words, "Your parent" and "not in sight" for the nameless one far off, nothing of an unseen
     relative's health, life or place; the community's founder, days and the home's way and
     distance; the partner's window with my offer and the rules' act on `own_bond` (Withdraw),
-    which withdraws it (`decline` naming the offer), the card going with the row; the suitor's
-    window opened with the card and the rules' acts on `bond` in their declared order (Accept,
-    then Decline); Decline turns the offer down (the row gone, the maker told); offered again,
-    Accept sends `conceive` toward them, naming the offer, and is taken up, dropping my own
+    which withdraws it even out of sight (`decline` naming the offer, outcome labelled `withdraw`,
+    note reading "Withdraw …", partner told, card gone); the suitor's window opened with the card
+    and the rules' acts on `bond` in their declared order (Accept, then Decline); with the suitor
+    out of sight, Decline is refused truthfully ("… is not in sight", no raw `#N`, row and card
+    stay); back in sight, Decline turns the offer down (the row gone, the maker told); offered
+    again, Accept sends `conceive` toward them, naming the offer, and is taken up, dropping my own
     standing offer; a reconnect brings the rows back. The scene puts every row back."""
     s = "kin"
     rs = residents(run, n=8)
@@ -4653,29 +4655,30 @@ def kin(run, c):
     # Offered again after the decline, with my own offer to D standing again (owner SQL), so
     # taking E's up shows that it drops mine.
     court2 = f'sql|INSERT INTO bond_offer (id, "from", "to", at_ms) VALUES ({KIN_IDS + 1}, {{me}}, {D}, {{now_ms}});' + court
-    # Out of sight the authority refuses the act before the rules see it ("no #N in sight"); in
-    # sight the rules withdraw it. D comes beside me for that, then goes back 40 m off.
+    # Withdrawing my own offer works without sight (D stays 40 m off). Declining someone else's
+    # incoming offer still requires sight: E steps 40 m off for the refusal case, then comes back.
     hold = json.dumps(json.dumps({"wait": 600}))
-    near = f"near=place_at|{D}|(mx+1.2)|(my-1.4);set_behavior|{D}|{hold}"
-    away = f"away=place_at|{D}|(mx+40)|(my);set_behavior|{D}|{hold}"
-    refused = f"refused=sql|SELECT * FROM bond_offer WHERE id = {KIN_IDS};sql|SELECT id, ok, skill, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
-    withdrawn = (f"withdrawn=sql|SELECT * FROM bond_offer WHERE id = {KIN_IDS};sql|SELECT id, ok, skill, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
+    e_away = f"e_away=place_at|{E}|(mx+40)|(my+1);set_behavior|{E}|{hold}"
+    e_near = f"e_near=place_at|{E}|(mx-0.6)|(my+1.3);set_behavior|{E}|{hold}"
+    withdrawn = (f"withdrawn=sql|SELECT * FROM bond_offer WHERE id = {KIN_IDS};sql|SELECT id, ok, skill, what, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
                  f";sql|SELECT kind, text FROM experience WHERE observer = {D}")
+    refused = f"refused=sql|SELECT * FROM bond_offer WHERE \"to\" = {{me}};sql|SELECT id, ok, skill, what, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
     declined = f"declined=sql|SELECT * FROM bond_offer WHERE \"to\" = {{me}};sql|SELECT kind, text FROM experience WHERE observer = {E}"
     taken = "taken=sql|SELECT * FROM expecting WHERE b = {me};sql|SELECT * FROM bond_offer WHERE \"to\" = {me};sql|SELECT * FROM bond_offer WHERE \"from\" = {me}"
     plan = ("ready;sync:scene;sync:kit;wait:3;key:KeyL:tap;wait:0.6;click:@log:tab:1;wait:1;dump:people;shot:01_people;"
-            "click:@log:kin:2;wait:1;dump:partner;shot:02_partner_offer;click:@person:bond:{D}:0;wait:3;dump:refused;shot:03_refused_unseen;sync:refused;"
-            "sync:near;wait:3;dump:near;click:@person:bond:{D}:0;wait:3;dump:withdrawn;shot:03_withdrawn;sync:withdrawn;sync:away;wait:2;"
+            "click:@log:kin:2;wait:1;dump:partner;shot:02_partner_offer;click:@person:bond:{D}:0;wait:3;dump:withdrawn;shot:03_withdrawn;sync:withdrawn;"
             "click:@win:Person{D}:close;wait:0.5;"
-            "sync:court;wait:4;dump:court;shot:04_courted;click:@person:bond:{E}:1;wait:3;dump:declined;shot:05_declined;sync:declined;"
-            "sync:court2;wait:4;dump:court2;click:@person:bond:{E}:0;wait:4;dump:accepted;shot:06_taken_up;sync:taken;"
-            "reconnect;wait:10;dump:recon0;key:KeyL:tap;wait:0.6;click:@log:tab:1;wait:1;dump:recon;shot:07_after_reconnect;quit").replace("{D}", str(D)).replace("{E}", str(E))
+            "sync:court;wait:4;dump:court;shot:04_courted;"
+            "sync:e_away;wait:3;dump:e_away;click:@person:bond:{E}:1;wait:3;dump:refused;shot:05_refused_unseen;sync:refused;"
+            "sync:e_near;wait:3;dump:e_near;click:@person:bond:{E}:1;wait:3;dump:declined;shot:06_declined;sync:declined;"
+            "sync:court2;wait:4;dump:court2;click:@person:bond:{E}:0;wait:4;dump:accepted;shot:07_taken_up;sync:taken;"
+            "reconnect;wait:10;dump:recon0;key:KeyL:tap;wait:0.6;click:@log:tab:1;wait:1;dump:recon;shot:08_after_reconnect;quit").replace("{D}", str(D)).replace("{E}", str(E))
     # A, C and E in sight (E within the 2 m the rules give `conceive`); B and D far off, held still.
     places = [f"{A}:-1.8:1.2", f"{C}:1.6:1.4", f"{E}:-0.6:1.3", f"{B}:0:-40", f"{D}:40:0"]
     me = None
     with resident_fixture(run, [A, B, C, D, E]):
         try:
-            out, code, text = drive(run, s, plan, places=places, syncs=[f"kit={kit}", refused, near, away, withdrawn, f"court={court}", declined, f"court2={court2}", taken])
+            out, code, text = drive(run, s, plan, places=places, syncs=[f"kit={kit}", withdrawn, f"court={court}", e_away, refused, e_near, declined, f"court2={court2}", taken])
             sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
             me = sc.get("me")
         finally:
@@ -4689,7 +4692,7 @@ def kin(run, c):
     view_rows = [x for x in snaps.get("kit", []) if "FROM my_kin" in x["query"]]
     cols = {k for r in (view_rows[0]["rows"] if view_rows else []) for k in r}
     c.check(s, "the client's own my_kin rows carry ids and relations only (no alive, hp, name or place)", cols == {"id", "relation"}, str(view_rows[:1])[:300])
-    d = {k: dump(out, k) or {} for k in ["people", "partner", "refused", "near", "withdrawn", "court", "declined", "court2", "accepted", "recon"]}
+    d = {k: dump(out, k) or {} for k in ["people", "partner", "withdrawn", "court", "e_away", "refused", "e_near", "declined", "court2", "accepted", "recon"]}
     kin_of = lambda k: d[k].get("kin") or {}
     rows = kin_of("people").get("rows") or []
     by = {r["id"]: r for r in rows}
@@ -4702,8 +4705,7 @@ def kin(run, c):
     c.check(s, "my child in sight: their name, the rules' word for a child, here now", cc.get("title") == names[C] and cc.get("word") in KIN_WORDS["child"] and cc.get("note") == f"your {cc.get('word')} · here now", str(cc))
     c.check(s, "a parent the rules give no name, out of sight (seen earlier as a stranger): the relation alone (\"Your parent\", \"not in sight\")", b.get("title") == "Your parent" and b.get("note") == "not in sight" and b.get("word") == "parent" and b.get("named") is False, str(b))
     c.check(s, "my partner, named, out of sight: the name, \"your partner · not in sight\"", dd.get("title") == names[D] and dd.get("note") == "your partner · not in sight" and dd.get("here") is False, str(dd))
-    # D is brought into sight (`near`, `withdrawn`) only to withdraw my offer.
-    unseen = [k for k in d if k not in ("near", "withdrawn")]
+    unseen = list(d)
     leaks = [(k, t) for k in unseen for r in (kin_of(k).get("rows") or []) if r["id"] in (B, D) for t in (r["title"], r["note"])
              if re.search(r"\d|\b(alive|dead|died|hp|health|wounded|hurt|north|south|east|west|here now|m away)\b", t, re.I)]
     c.check(s, "nothing of an unseen relative's health, life or place on screen", not leaks, str(leaks))
@@ -4729,17 +4731,19 @@ def kin(run, c):
     c.check(s, "my courting offer: a card in their window, \"You asked … to start a family\", counting down", mine and mine[0]["text"].startswith(f"You asked {names[D]} to start a family.") and re.search(r"\d+:\d\d left$", mine[0]["text"]), str(mine))
     c.check(s, "its buttons are the skills the rules put on `own_bond`, labelled for that place (shipped: decline, \"Withdraw\")", [(a_.get("skill"), a_.get("label")) for a_ in own] == [("decline", "Withdraw")] and wd in tags_of("partner") and f"person:bond:{D}:1" not in tags_of("partner"), str((own, sorted(t for t in tags_of("partner") if t.startswith("person:bond")))))
     sent = re.findall(rf'verbs: Withdraw → \{{"bond":{KIN_IDS},"do":"decline","target":\{{"id":{D}\}}\}}', L)
-    c.check(s, "Withdraw sends the rules' act toward them, naming the offer (human_act decline, bond), once per click", len(sent) == 2, str(re.findall(r"verbs: Withdraw → .*", L))[:300])
+    c.check(s, "Withdraw sends the rules' act toward them, naming the offer (human_act decline, bond)", len(sent) == 1, str(re.findall(r"verbs: Withdraw → .*", L))[:300])
     # The newest decline outcome is this click's (an earlier run of the same player leaves rows).
     newest = lambda k: max(snap(k, 1), key=lambda o_: o_["id"], default={})
-    no = [o_ for o_ in [newest("refused")] if o_ and not o_.get("ok")]
-    c.check(s, "out of sight it is refused truthfully: a refused outcome, the offer and its card stay", no and snap("refused", 0) and wd in tags_of("refused") and [b_ for b_ in bonds("refused") if not b_["incoming"]], f"outcomes {snap('refused', 1)}; row {snap('refused', 0)}")
-    c.check(s, "the refusal is a note in the authority's words", no and any(n.lower().startswith(no[0]["why"].lower().rstrip(".")) for n in d["refused"].get("notes") or []), str((d["refused"].get("notes"), [o_.get("why") for o_ in no])))
-    c.check(s, "fixture: brought beside me, the partner is in sight", D in set(d["near"].get("perceived") or []), str(d["near"].get("perceived")))
     outs = [newest("withdrawn")]
-    c.check(s, "in sight the rules withdrew it: the row gone, an accepted outcome, the card and its button gone", not snap("withdrawn", 0) and outs[0].get("ok") and outs[0]["id"] != (no[0]["id"] if no else None) and wd not in tags_of("withdrawn") and not [b_ for b_ in bonds("withdrawn") if not b_["incoming"]],
-            f"row {snap('withdrawn', 0)}; outcomes {outs}; D told {[r_['text'] for r_ in snap('withdrawn', 2) if 'withdrew' in r_.get('text', '')]}")
-    c.check(s, "the outcome is a note in the rules' words (\"Withdrew your offer to start a family …\")", any("withdrew your offer to start a family" in n.lower() for n in d["withdrawn"].get("notes") or []), str(d["withdrawn"].get("notes")))
+    d_told = [r_["text"] for r_ in snap("withdrawn", 2) if "withdrew their offer to start a family" in r_.get("text", "")]
+    c.check(s, "out of sight Withdraw succeeds: partner still unseen, row gone, withdraw outcome, card gone, partner told",
+            D not in set(d["withdrawn"].get("perceived") or []) and not snap("withdrawn", 0) and outs[0].get("ok")
+            and str(outs[0].get("what") or "").startswith("withdraw") and wd not in tags_of("withdrawn")
+            and not [b_ for b_ in bonds("withdrawn") if not b_["incoming"]] and d_told,
+            f"perceived {d['withdrawn'].get('perceived')}; row {snap('withdrawn', 0)}; outcomes {outs}; D told {d_told}")
+    c.check(s, "the withdrawal's outcome note reads with \"Withdraw\" (\"Withdraw › … withdrew your offer to start a family …\")",
+            any(n.startswith("Withdraw") and "withdrew your offer to start a family" in n.lower() for n in d["withdrawn"].get("notes") or []),
+            str(d["withdrawn"].get("notes")))
     inc = [b_ for b_ in bonds("court") if b_["with"] == E and b_["incoming"]]
     tag = f"person:bond:{E}:0"
     acts = kin_of("court").get("acts") or []
@@ -4749,7 +4753,18 @@ def kin(run, c):
     c.check(s, "the suitor is named as I see them (not known by name: no name)", inc and names[E] not in inc[0]["text"], str(inc))
     c.check(s, "it is noted once, in the authority's words", len([n for n in d["court"].get("notes") or [] if "wants to start a family with you" in n]) == 1, str(d["court"].get("notes")))
     first = inc[0]["id"] if inc else None
-    c.check(s, "Decline sends the rules' decline toward the suitor, naming the offer", first is not None and re.search(rf'verbs: Decline → \{{"bond":{first},"do":"decline","target":\{{"id":{E}\}}\}}', L) is not None, str(re.findall(r"verbs: Decline → .*", L))[:300])
+    c.check(s, "fixture: moved 40 m off, the suitor is out of sight", E not in set(d["e_away"].get("perceived") or []), str(d["e_away"].get("perceived")))
+    no = [o_ for o_ in [newest("refused")] if o_ and not o_.get("ok") and o_["id"] != outs[0].get("id")]
+    why = (no[0].get("why") or "") if no else ""
+    c.check(s, "declining an incoming offer whose maker is out of sight is refused truthfully (\"… is not in sight\", no #N), row and card stay",
+            no and no[0].get("code") == "unseen" and "is not in sight" in why.lower() and not re.search(r"#\d+", why)
+            and snap("refused", 0) and f"person:bond:{E}:1" in tags_of("refused") and [b_ for b_ in bonds("refused") if b_["incoming"]],
+            f"outcomes {snap('refused', 1)}; row {snap('refused', 0)}")
+    c.check(s, "the refusal is a note in the authority's words, with no #N",
+            no and any(n.lower().startswith(why.lower().rstrip(".")) and "is not in sight" in n.lower() and not re.search(r"#\d+", n) for n in d["refused"].get("notes") or []),
+            str((d["refused"].get("notes"), why)))
+    c.check(s, "fixture: brought back beside me, the suitor is in sight", E in set(d["e_near"].get("perceived") or []), str(d["e_near"].get("perceived")))
+    c.check(s, "Decline sends the rules' decline toward the suitor, naming the offer (once out of sight, once in sight)", first is not None and len(re.findall(rf'verbs: Decline → \{{"bond":{first},"do":"decline","target":\{{"id":{E}\}}\}}', L)) == 2, str(re.findall(r"verbs: Decline → .*", L))[:300])
     told = [r_["text"] for r_ in snap("declined", 1) if "declined your offer to start a family" in r_.get("text", "")]
     c.check(s, "the rules turned it down: nothing standing to me, the card gone, the maker told", not snap("declined", 0) and tag not in tags_of("declined") and not [b_ for b_ in bonds("declined") if b_["incoming"]] and told, f"standing {snap('declined', 0)}; told {told}")
     c.check(s, "the outcome is a note in the rules' words (\"Declined … offer to start a family\")", any("declined" in n.lower() and "offer to start a family" in n for n in d["declined"].get("notes") or []), str(d["declined"].get("notes")))

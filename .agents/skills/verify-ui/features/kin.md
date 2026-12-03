@@ -13,7 +13,7 @@ Perception parity, phase 0 (`docs/PERCEPTION_PARITY_AUDIT.md`): a character's gr
 - `fallback`: a relative the rules give no name, out of sight: "Your parent", "not in sight".
 - `no-leak`: nothing of an unseen relative's health, life or place; the client's `my_kin` rows hold `id` and `relation` only.
 - `community`: the name, founder and days, the home's way and distance; the name counts as given me (`given_places`).
-- `courting`: an incoming card with the rules' acts in their declared order (Accept, then Decline); Decline turns it down (the row gone, the maker told); Accept sent and taken up; my own card with Withdraw, which withdraws it; taking one up drops mine; each outcome a note in the rules' words.
+- `courting`: an incoming card with the rules' acts in their declared order (Accept, then Decline); Decline out of sight is refused truthfully without `#N` (row and card stay) and in sight turns it down (row gone, maker told); Accept sent and taken up; my own card with Withdraw, which withdraws it without needing sight (outcome note reading "Withdraw", partner told); taking one up drops mine; each outcome a note in the rules' words.
 - `reconnect`: the views asked again; the rows back.
 
 ## Dump keys
@@ -26,19 +26,18 @@ Preconditions: baseline; five adult residents. Scene setup is owner SQL and admi
 
 - `ready;sync:scene;sync:kit;wait:3;key:KeyL:tap;click:@log:tab:1;dump:people` → `kin.rows` parents, partner, child; `perceived` holds A and C, not B or D.
 - `click:@log:kin:2` → `Person<D>` Left, `kin.bonds` my offer to D, `kin.own_acts` `[decline "Withdraw"]`, `person:bond:<D>:0` (no `:1`).
-- `click:@person:bond:<D>:0;wait:3;sync:refused` (D 40 m off, not perceived) → the authority refuses the act before the rules see it: the newest `decline` `act_outcome` is not `ok` (`unseen`, "no #<D> in sight"), the note "No #<D> in sight", the row and the card stay.
-- `sync:near` (admin `place_at` D beside me, held) → D perceived; `click:@person:bond:<D>:0;wait:3;sync:withdrawn` → client.log `verbs: Withdraw → {"bond":990001,"do":"decline","target":{"id":<D>}}`; the `bond_offer` row gone, an `ok` `act_outcome` for `decline`; the card and its button gone; a note "Withdrew your offer to start a family with …"; D's `experience` has "… withdrew their offer to start a family."; `sync:away` puts D back 40 m off.
+- `click:@person:bond:<D>:0;wait:3;sync:withdrawn` (D still 40 m off, out of sight) → client.log `verbs: Withdraw → {"bond":990001,"do":"decline","target":{"id":<D>}}`; withdrawing one's own offer needs no sight: the `bond_offer` row gone, an `ok` `act_outcome` for `decline` with `what` starting `"withdraw"`, the card and its button gone; a note starting `"Withdraw"` ("Withdraw › person (withdrew your offer to start a family with …)"); D's `experience` has "… withdrew their offer to start a family.".
 - `click:@win:Person<D>:close;sync:court;wait:4` → `Person<E>` Left, `person:bond:<E>:0` and `:1` (`:0` left of `:1`), `kin.acts` `[conceive "Accept", decline "Decline"]`, one note "… wants to start a family with you".
-- `click:@person:bond:<E>:1;wait:3;sync:declined` → `verbs: Decline → {"bond":<id>,"do":"decline","target":{"id":<E>}}`; no `bond_offer` to me; E's `experience` has "… declined your offer to start a family."; the card gone; a note "Declined …'s offer to start a family".
+- `sync:e_away` (admin `place_at` E 40 m off, held) → E not perceived; `click:@person:bond:<E>:1;wait:3;sync:refused` → declining someone else's incoming offer needs sight: the newest `decline` `act_outcome` is not `ok` (`unseen`, "… is not in sight", no raw `#N`), the note shows the authority's words with no `#N`, the offer row and card stay.
+- `sync:e_near` (admin `place_at` E beside me, held) → E perceived; `click:@person:bond:<E>:1;wait:3;sync:declined` → `verbs: Decline → {"bond":<id>,"do":"decline","target":{"id":<E>}}`; no `bond_offer` to me; E's `experience` has "… declined your offer to start a family."; the card gone; a note "Declined …'s offer to start a family".
 - `sync:court2` (owner SQL puts my offer to D back, id 990002; E's admin `mind_act` conceive again) → the card back with a new id; `click:@person:bond:<E>:0` → `verbs: Accept → {"bond":<id>,"do":"conceive","target":{"id":<E>}}`; owner SQL `expecting` has `b = me`; no `bond_offer` to or from me; both cards gone.
 - `reconnect;wait:10` → `kin views applied for #<me>` twice in client.log; the rows back.
-- Scenario: `check.py --run $R kin` (37 checks). It puts every row back (also after a failed drive), and the borrowed residents' places and graphs.
+- Scenario: `check.py --run $R kin` (38 checks). It puts every row back (also after a failed drive), and the borrowed residents' places and graphs.
 
 ## Gotchas
 
 - Under the shipped rules every relative is known by name (`my_known_names` holds parents, children and their other parent), so "Your parent" shows only for a relative with no name; the scene blanks one to reach it. Suitors and founders who are not kin or community members are the ordinary unnamed case.
 - Taking up the offer makes a child on the way (`expecting`); the scene deletes it at the end, so no birth follows on the scratch world.
-- Withdrawing needs the other one in sight: `human_act` resolves `target: {"id": N}` only for someone perceived, so a withdrawal of an offer to someone out of sight is refused ("no #N in sight") before decline's rules run (bond-decline, 2026-11-27). The scene shows that refusal, then brings D beside me.
-- The act's outcome line is worded by the skill's `label` (the one field the authority reads), so a withdrawal's note reads "Decline › person (Withdrew your offer …)": `labels` changes the button only.
+- Withdrawing one's own offer needs no sight (`is_own_bond_withdraw`, `bond-decline` `3ba4aadda`), and its outcome is labelled `withdraw → person` so the note reads "Withdraw › person (withdrew your offer …)". Declining someone else's incoming offer still requires sight; an out-of-sight refusal reads "<name or a stranger> is not in sight" with no raw `#N`.
 - `act_outcome` rows outlive a drive; a scene reads the newest one for its click.
 - Not covered by the scene: the rules' own refusals of a named offer ("that offer is gone", "that offer has expired"; verify-player `bond_decline.py`), a new character after a death (the subscription is asked again when `my_id` changes; the views themselves follow the caller's living character), and a sexed word for a relative never seen this session (it is the neutral word by design).
