@@ -2,6 +2,7 @@
 //! Only characters within sight/hearing of an event receive a percept; the mind never
 //! reads world tables for its characters' context.
 
+use living_rules::det::Det;
 use crate::tables::*;
 use crate::common::{self, dist, direction, pos};
 use serde_json::{json, Map as JMap, Value};
@@ -1124,6 +1125,11 @@ thread_local! {
     static SCENE_STRUCTURES: std::cell::RefCell<SceneStructureCache> = Default::default();
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SCENE_STRUCTURES.with(|c| *c.borrow_mut() = Default::default());
+}
+
 /// Repeated requests at the same position and radius in one transaction share the exact
 /// selection. The renderer still reads live contents and fire state for the selected IDs.
 fn scene_structures(ctx: &ReducerContext, me: &Character, at: (f32, f32), r: f32) -> std::rc::Rc<SceneStructures> {
@@ -1670,7 +1676,7 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
     // the compass, how far), never who it is.
     if common::senses_of(ctx, id, &w, now).field.is_some() {
         let heading = ctx.db.body().id().find(id).map_or(0.0, |b| common::facing_at(&b, now));
-        scene["you"]["facing"] = json!(living_rules::sight::COMPASS8[living_rules::sight::compass8(at, (at.0 + heading.cos(), at.1 + heading.sin())) as usize]);
+        scene["you"]["facing"] = json!(living_rules::sight::COMPASS8[living_rules::sight::compass8(at, (at.0 + heading.d_cos(), at.1 + heading.d_sin())) as usize]);
         let laws = common::laws(ctx);
         let heard: Vec<Value> = heard_now
             .iter()

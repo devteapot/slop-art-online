@@ -223,3 +223,10 @@ pub fn answered(ctx: &ReducerContext, actor: u32, issued_ms: u64, now: u64) {
 pub fn cancel(ctx: &ReducerContext, actor: u32) {
     ctx.db.fast_ask().actor().delete(actor);
 }
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SEEN.with(|c| c.borrow_mut().clear());
+    BUCKET.with(|c| c.set((0.0, 0)));
+    WAITING.with(|c| c.set(false));
+}

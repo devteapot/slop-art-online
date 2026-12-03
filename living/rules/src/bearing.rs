@@ -4,6 +4,7 @@
 //! scene (what is in sight and remembered places, docs/MOVEMENT_MIND.md step 3) and the mind's
 //! place lists, so a deliberation and a talk turn give the same way and the same distance.
 
+use crate::det::Det;
 /// Within this many metres a place is "here".
 pub const HERE_M: f32 = 4.0;
 
@@ -14,7 +15,7 @@ pub fn direction(from: (f32, f32), to: (f32, f32)) -> &'static str {
     if dx.abs() < 0.5 && dy.abs() < 0.5 {
         return "here";
     }
-    let a = dy.atan2(dx).to_degrees();
+    let a = dy.d_atan2(dx).to_degrees();
     match a {
         a if (-22.5..22.5).contains(&a) => "east",
         a if (22.5..67.5).contains(&a) => "southeast",

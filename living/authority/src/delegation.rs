@@ -300,6 +300,68 @@ pub fn input_for(ctx: &ReducerContext, skill: Option<&str>) -> Result<(Character
     Ok((c, Driver::Body))
 }
 
+/// Diagnostic `det_clock` staging equivalent of [`body_open`]: opens a body session for `actor`
+/// with deterministic `body` identity at `now`, using the same checks and initial sweep.
+pub(crate) fn open_actor(ctx: &ReducerContext, actor: u32, body: Identity, controller: Identity, now: u64) -> Result<(), String> {
+    if !on(ctx) {
+        return Err("this world's bodies take no delegated steps (the body_delegate_on law is off)".into());
+    }
+    let c = ctx.db.character().id().find(actor).ok_or("no such character")?;
+    if !c.alive || !c.ai {
+        return Err(format!("#{actor} cannot open a body session"));
+    }
+    let old = ctx.db.body_session().actor().find(actor);
+    if let Some(s) = old.clone().filter(|s| s.live) {
+        lapse(ctx, s, now, "replaced by a new epoch");
+    }
+    let epoch = old.as_ref().map_or(1, |s| s.epoch.saturating_add(1));
+    let row = BodySession { actor, identity: body, controller, epoch, live: true, lease_ms: now + lease(ctx), opened_ms: now, beat_ms: now };
+    if old.is_some() {
+        ctx.db.body_session().actor().update(row);
+    } else {
+        ctx.db.body_session().insert(row);
+    }
+    crate::perception::sweep_viewer_now(ctx, actor, body, now);
+    Ok(())
+}
+
+/// Diagnostic `det_clock` staging equivalent of [`body_beat`] for `actor` at `now`.
+pub(crate) fn beat_actor(ctx: &ReducerContext, actor: u32, now: u64) -> Result<(), String> {
+    if !on(ctx) {
+        return Err("body_delegate_on is off".into());
+    }
+    let mut s = ctx.db.body_session().actor().find(actor).ok_or("no body session")?;
+    if !s.live || s.lease_ms < now {
+        return Err("body session has lapsed".into());
+    }
+    s.lease_ms = now + lease(ctx);
+    s.beat_ms = now;
+    ctx.db.body_session().actor().update(s);
+    Ok(())
+}
+
+/// Diagnostic `det_clock` staging equivalent of [`input_for`] when called inside `tick` for `actor`.
+pub(crate) fn input_for_actor(ctx: &ReducerContext, actor: u32, skill: Option<&str>, now: u64) -> Result<(Character, Driver), String> {
+    if !on(ctx) {
+        return Err("body_delegate_on is off".into());
+    }
+    let mut s = ctx.db.body_session().actor().find(actor).ok_or("no body session")?;
+    if !s.live || s.lease_ms < now {
+        return Err("body session has lapsed".into());
+    }
+    let c = ctx.db.character().id().find(actor).filter(|c| c.alive && c.ai).ok_or("no living ai character")?;
+    let slot = ctx.db.body_slot().actor().find(actor).ok_or("no step of the plan is delegated to the body now")?;
+    if let Some(k) = skill {
+        if !slot.skills.iter().any(|x| x == k) {
+            return Err(format!("{k} is not among the delegated skills"));
+        }
+    }
+    s.lease_ms = now + lease(ctx);
+    s.beat_ms = now;
+    ctx.db.body_session().actor().update(s);
+    Ok((c, Driver::Body))
+}
+
 /// A session does not end with its connection: every HTTP call is a connection of its own, so the
 /// lease alone decides (a controller whose connection is gone sends no beat and lapses within it).
 

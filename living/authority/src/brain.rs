@@ -3560,3 +3560,18 @@ fn note_sight_changes(actor: u32, seen: &[NearCreature]) {
 pub fn reset_sight_profile() {
     PROFILE_VISIBLE.with(|visible| visible.borrow_mut().clear());
 }
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SEEN.with(|c| c.borrow_mut().clear());
+    FAMILIAR_NEW.with(|c| c.borrow_mut().clear());
+    NOTICED_AT.with(|c| c.borrow_mut().clear());
+    LOOKED_AT.with(|c| c.borrow_mut().clear());
+    CUE_HELD.with(|c| c.borrow_mut().clear());
+    NEED_CUTS.with(|c| c.borrow_mut().clear());
+    LEGACY.with(|c| c.borrow_mut().clear());
+    FIRST_SIGHT.with(|c| c.borrow_mut().clear());
+    ALARM_CELLS.with(|c| c.borrow_mut().clear());
+    STATUS_PREV.with(|c| c.borrow_mut().clear());
+    PROFILE_VISIBLE.with(|c| c.borrow_mut().clear());
+}

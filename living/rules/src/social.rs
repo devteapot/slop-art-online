@@ -13,6 +13,7 @@
 //!   refused before its rules are asked unless that creature is coming toward the actor.
 //! - `record`: each use is kept in `skill_use`, like a combat move (intention to outcome).
 
+use crate::det::Det;
 use std::collections::BTreeMap;
 
 pub const TRAITS: &[&str] = &["look", "faces", "turn", "aside", "record"];
@@ -85,7 +86,7 @@ pub fn bearing(from: (f32, f32), heading: f32, to: (f32, f32)) -> f32 {
     if dx.abs() < 1e-4 && dy.abs() < 1e-4 {
         return 0.0;
     }
-    crate::steer::wrap(dy.atan2(dx) - heading).abs()
+    crate::steer::wrap(dy.d_atan2(dx) - heading).abs()
 }
 
 /// How fast something at `at` moving with velocity `v` closes on `me` (tiles/s; negative when

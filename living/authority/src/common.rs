@@ -1,5 +1,6 @@
 //! Shared authority helpers: caches, time, positions, needs, inventory, spatial queries.
 
+use crate::floor::genesis;
 use crate::tables::*;
 use living_rules::graph::Node;
 use living_rules::map::{chunks_around, Map};
@@ -188,29 +189,37 @@ thread_local! {
 /// instances (whose first call takes the fingerprint afresh) carry on. One scan of `st_table`
 /// (about 150 short rows) through the host's uncached calls.
 pub fn schema_moved(reducer: &str) -> bool {
-    let Ok(st_table) = spacetimedb::sys::table_id_from_name("st_table") else { return false };
-    let Ok(mut rows) = spacetimedb::sys::datastore_table_scan_bsatn(st_table) else { return false };
-    let mut buf = Vec::with_capacity(16 * 1024);
-    while !rows.is_exhausted() {
-        rows.read(&mut buf);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = reducer;
+        return false;
     }
-    // FNV-1a over the rows' bytes (never 0, so 0 means "not yet taken").
-    let h = buf.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3)) | 1;
-    SCHEMA.with(|s| {
-        let (seen, told) = s.get();
-        if seen == 0 {
-            s.set((h, false));
-            return false;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Ok(st_table) = spacetimedb::sys::table_id_from_name("st_table") else { return false };
+        let Ok(mut rows) = spacetimedb::sys::datastore_table_scan_bsatn(st_table) else { return false };
+        let mut buf = Vec::with_capacity(16 * 1024);
+        while !rows.is_exhausted() {
+            rows.read(&mut buf);
         }
-        if seen == h {
-            return false;
-        }
-        if !told {
-            log::warn!("{reducer}: the database's tables changed under this module instance (a module update was published); this call does nothing, and the new module carries on");
-            s.set((seen, true));
-        }
-        true
-    })
+        // FNV-1a over the rows' bytes (never 0, so 0 means "not yet taken").
+        let h = buf.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3)) | 1;
+        SCHEMA.with(|s| {
+            let (seen, told) = s.get();
+            if seen == 0 {
+                s.set((h, false));
+                return false;
+            }
+            if seen == h {
+                return false;
+            }
+            if !told {
+                log::warn!("{reducer}: the database's tables changed under this module instance (a module update was published); this call does nothing, and the new module carries on");
+                s.set((seen, true));
+            }
+            true
+        })
+    }
 }
 
 thread_local! {
@@ -246,7 +255,14 @@ pub fn now_ms(ctx: &ReducerContext) -> u64 {
 /// as this transaction's time, so every `now_ms` in it gives the same.
 pub fn det_now_ms(ctx: &ReducerContext) -> u64 {
     let k = clock(ctx);
-    let now = crate::det::next_ms(k.last_ms, k.tick);
+    let base = if k.last_ms != 0 {
+        k.last_ms
+    } else {
+        let g = ctx.db.genesis().id().find(0).map_or(0, |g| g.updated_ms);
+        let l = ctx.db.law_change().iter().map(|c| c.at_ms).max().unwrap_or(0);
+        world(ctx).epoch_ms.max(g).max(l)
+    };
+    let now = crate::det::next_ms(base, k.tick);
     let st = stamp(ctx);
     TX.with(|t| {
         let (_, _, seq, _) = t.get();
@@ -2641,4 +2657,43 @@ pub fn nearest_key(d: f32, i: usize) -> u64 {
     let b = d.to_bits() as i32;
     let t = b ^ ((((b >> 31) as u32) >> 1) as i32);
     ((((t as u32) ^ 0x8000_0000) as u64) << 32) | i as u64
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    MAP.with(|c| *c.borrow_mut() = None);
+    SCRIPTS.with(|c| *c.borrow_mut() = None);
+    GRAPHS.with(|c| c.borrow_mut().clear());
+    GENES.with(|c| c.borrow_mut().clear());
+    PROFILE.with(|c| c.set(false));
+    DETAIL.with(|c| c.set(false));
+    SCENES.with(|c| c.set((0, 0, 0)));
+    DIAG.with(|c| c.borrow_mut().clear());
+    SCHEMA.with(|c| c.set((0, false)));
+    TX.with(|c| c.set((0, 0, 0, 0)));
+    WORLD.with(|c| *c.borrow_mut() = None);
+    LAW_REV.with(|c| c.set(None));
+    SCRIPTS_REV.with(|c| c.set(None));
+    COUNTS.with(|c| c.set(Counts::ZERO));
+    MAP_PATCHED.with(|c| *c.borrow_mut() = (0, Vec::new()));
+    GATES_CHANGED.with(|c| c.set(0));
+    COVER_FOR.with(|c| c.set(None));
+    COVER_BUILT.with(|c| c.set(None));
+    COVER_GEOMETRY.with(|c| *c.borrow_mut() = None);
+    LAWS.with(|c| c.set(None));
+    CALENDAR.with(|c| c.set(None));
+    HOT.with(|c| *c.borrow_mut() = ((0, 0, 0, 0), HashMap::new()));
+    CHUNK_BODIES.with(|c| *c.borrow_mut() = ((0, 0), HashMap::new()));
+    WRITTEN.with(|c| c.borrow_mut().clear());
+    SMELLED.with(|c| c.borrow_mut().clear());
+    CHUNK_RESOURCES.with(|c| *c.borrow_mut() = WriteCache::new());
+    STRUCTURES_REVISION.with(|c| c.set(0));
+    CHUNK_STRUCTURES.with(|c| *c.borrow_mut() = WriteCache::new());
+    REMAINS_LABELS.with(|c| *c.borrow_mut() = WriteCache::new());
+    TRAITS.with(|c| *c.borrow_mut() = WriteCache::new());
+    CHUNK_WARMING.with(|c| c.borrow_mut().clear());
+    WARMING_REV.with(|c| c.set(u32::MAX));
+    CHUNK_FEW.with(|c| *c.borrow_mut() = (u32::MAX, std::collections::BTreeMap::new()));
+    CHUNK_BRIEF.with(|c| c.borrow_mut().clear());
+    BYSTANDER.with(|c| c.borrow_mut().clear());
 }

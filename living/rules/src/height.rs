@@ -13,6 +13,7 @@
 //!   to about 60 m with ridged noise. Small rock outcrops become knolls, large rock regions
 //!   mountains, and the map's rim (outside counts as rock) a mountain wall.
 
+use crate::det::Det;
 use crate::map::{Map, Terrain};
 
 /// Surface of still water (metres).
@@ -191,7 +192,7 @@ impl Ground {
         let rock = self.field(&self.rock, x, y).clamp(0.0, 1.0);
         let hills = (fbm(self.seed ^ 0xA5A5, x, y, 1.0 / 90.0, 2) * 0.5 + 0.5) * HILLS * smoothstep(2.0, INLAND_HILLS, wd);
         let ridge = 1.0 - fbm(self.seed ^ 0x5A5A, x, y, 1.0 / 28.0, 3).abs();
-        let mountains = (rock.powf(1.5) * MOUNTAINS + ridge * ridge * RIDGES * rock) * smoothstep(1.0, INLAND_MOUNTAINS, wd);
+        let mountains = (rock.d_powf(1.5) * MOUNTAINS + ridge * ridge * RIDGES * rock) * smoothstep(1.0, INLAND_MOUNTAINS, wd);
         local + hills + mountains
     }
 }

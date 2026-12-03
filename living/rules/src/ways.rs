@@ -8,6 +8,7 @@
 //! short enough for an ordinary walk. World creation uses it once, to give people who travel a
 //! known way the stages of it as remembered places; nothing per tick reads it.
 
+use crate::det::Det;
 use crate::land::Land;
 use crate::settle::V2;
 use std::cmp::Ordering;
@@ -30,7 +31,7 @@ pub struct Ways {
 }
 
 fn d(a: V2, b: V2) -> f32 {
-    (a.0 - b.0).hypot(a.1 - b.1)
+    (a.0 - b.0).d_hypot(a.1 - b.1)
 }
 
 fn cell(p: V2) -> (i32, i32) {

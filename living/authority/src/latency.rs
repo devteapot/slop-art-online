@@ -8,6 +8,11 @@ thread_local! {
     static LAST_MARK: Cell<Option<i64>> = const { Cell::new(None) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    LAST_MARK.with(|c| c.set(None));
+}
+
 /// Called after the tick's last write. View refresh and commit are later, in the host.
 pub fn end_tick(ctx: &ReducerContext, tick: u64, now: u64) {
     let reducer_us = crate::common::stamp(ctx);

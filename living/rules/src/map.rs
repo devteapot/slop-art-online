@@ -1,6 +1,7 @@
 //! Tile map: terrain generation, chunk addressing and grid pathfinding.
 //! Positions are continuous tile coordinates; tile (i, j) spans [i, i+1) × [j, j+1).
 
+use crate::det::Det;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -338,7 +339,7 @@ impl Map {
         for dy in -r..=r {
             for dx in -r..=r {
                 let (cx, cy) = ((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5);
-                let d = (cx - x).hypot(cy - y);
+                let d = (cx - x).d_hypot(cy - y);
                 if d > radius || best.is_some_and(|b| d >= b.0) || !ok(tx + dx, ty + dy) {
                     continue;
                 }

@@ -9,6 +9,7 @@
 //! Practice is separate and not inherited: each use of a skill makes one a little better at
 //! it, with diminishing returns.
 
+use crate::det::Det;
 use std::collections::BTreeMap;
 
 use crate::graph::{Desire, Node, Weight, PLAN_ROUTINE};
@@ -37,7 +38,7 @@ fn is_trait(name: &str) -> bool {
 fn normal(u: &mut dyn FnMut() -> f32) -> f32 {
     let a = u().max(1e-6);
     let b = u();
-    (-2.0 * a.ln()).sqrt() * (std::f32::consts::TAU * b).cos()
+    (-2.0 * a.d_ln()).sqrt() * (std::f32::consts::TAU * b).d_cos()
 }
 
 /// A mutation of typical size `scale`: usually small, rarely six times larger.
@@ -112,7 +113,7 @@ pub fn is_skilled(skill: &str) -> bool {
 
 /// How much better practice makes one at a skill after `uses` successful uses: up to 60%.
 pub fn practice_factor(uses: u32) -> f32 {
-    1.0 + 0.6 * (1.0 - (-(uses as f32) / 60.0).exp())
+    1.0 + 0.6 * (1.0 - (-(uses as f32) / 60.0).d_exp())
 }
 
 /// How good a body is at a skill: its inborn knack times its practice.

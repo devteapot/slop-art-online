@@ -41,6 +41,11 @@ thread_local! {
     static SWEPT: RefCell<BTreeMap<u32, u64>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SWEPT.with(|c| c.borrow_mut().clear());
+}
+
 /// Whether a structure of `kind` holds things one may look into.
 pub fn is_store(ctx: &ReducerContext, kind: &str) -> bool {
     kind == "remains" || kind == "trap" || common::scripts(ctx).structure(kind).holds.is_some()

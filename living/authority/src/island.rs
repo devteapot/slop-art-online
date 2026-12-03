@@ -12,6 +12,7 @@
 //!
 //! The `Land` itself (about 9 MB) is dropped before resources and people are placed.
 
+use living_rules::det::Det;
 use crate::common;
 use crate::seed::{SeedMap, SeedTown};
 use crate::tables::*;
@@ -213,7 +214,7 @@ pub fn host(seed: u64, m: &SeedMap, land: &landgen::Land, params: &LandParams, c
                         fields.push(near((l.centre.0 + ux * k * l.width_m, l.centre.1 + uy * k * l.width_m)));
                     }
                 }
-                k if home(k) => homes.push(((l.centre.0 - c.0).hypot(l.centre.1 - c.1), near(host::door(l)))),
+                k if home(k) => homes.push(((l.centre.0 - c.0).d_hypot(l.centre.1 - c.1), near(host::door(l)))),
                 _ => {}
             }
         }
@@ -312,7 +313,7 @@ pub fn match_seed<'a>(h: &Hosted, towns: &'a [SeedTown], villages: &'a [SeedTown
         let key = |i: usize| {
             let s = &h.settlements[i];
             let off_region = !t.region.is_empty() && !t.region.contains(&s.region);
-            (off_region, anchor.map_or(0.0, |a| (s.centre.0 - a.0).hypot(s.centre.1 - a.1)))
+            (off_region, anchor.map_or(0.0, |a| (s.centre.0 - a.0).d_hypot(s.centre.1 - a.1)))
         };
         let best = (0..out.len()).filter(|&i| out[i].is_none() && h.settlements[i].site_id == *k).min_by(|&a, &b| {
             let (ka, kb) = (key(a), key(b));

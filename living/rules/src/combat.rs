@@ -9,6 +9,7 @@
 //! the **release** (effects apply, or a missile leaves), a **recovery** (no other combat move
 //! but a dodge) and a **cooldown** counted from the start. See docs/COMBAT.md.
 
+use crate::det::Det;
 /// How a player aims a combat skill, and which of the engine's primitives it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Aim {
@@ -358,7 +359,7 @@ pub fn sweep(a: (f32, f32), b: (f32, f32), c: (f32, f32), r: f32) -> Option<f32>
 /// Whether a guard facing `guard` (unit) covers a blow coming from `from` (unit, from the
 /// defender toward where the blow comes from), within `arc_deg` either side of the guard.
 pub fn guarded(guard: (f32, f32), from: (f32, f32), arc_deg: f32) -> bool {
-    guard.0 * from.0 + guard.1 * from.1 >= arc_deg.to_radians().cos()
+    guard.0 * from.0 + guard.1 * from.1 >= arc_deg.to_radians().d_cos()
 }
 
 /// A missile's flight, from the skill script (`<skill>_missile(a)`): metres per second, how

@@ -10,6 +10,7 @@
 
 pub trait Det: Sized {
     fn d_exp(self) -> Self;
+    fn d_ln(self) -> Self;
     fn d_tanh(self) -> Self;
     fn d_powf(self, e: Self) -> Self;
     fn d_hypot(self, o: Self) -> Self;
@@ -23,6 +24,10 @@ impl Det for f32 {
     #[inline]
     fn d_exp(self) -> f32 {
         libm::expf(self)
+    }
+    #[inline]
+    fn d_ln(self) -> f32 {
+        libm::logf(self)
     }
     #[inline]
     fn d_tanh(self) -> f32 {

@@ -29,6 +29,11 @@ thread_local! {
     static NEXT_COMPACT: RefCell<BTreeMap<(u32, u32), usize>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    NEXT_COMPACT.with(|c| c.borrow_mut().clear());
+}
+
 /// Drop an actor's per-block compaction cooldowns on death (`act::forget_dead`).
 pub(crate) fn forget(actor: u32) {
     NEXT_COMPACT.with(|m| {

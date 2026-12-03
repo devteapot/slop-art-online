@@ -253,6 +253,33 @@ thread_local! {
     static BUDGET: Cell<(usize, i64)> = const { Cell::new((FRAME_ROWS_PER_TICK, 0)) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SEQ.with(|c| c.set(0));
+    MOVED.with(|c| c.borrow_mut().clear());
+    FOUGHT.with(|c| c.borrow_mut().clear());
+    HURT.with(|c| c.borrow_mut().clear());
+    DID.with(|c| c.borrow_mut().clear());
+    PENDING.with(|c| c.borrow_mut().clear());
+    NEAR_OF.with(|c| c.borrow_mut().clear());
+    TARGETS.with(|c| c.borrow_mut().clear());
+    TARGET_DIRTY.with(|c| c.borrow_mut().clear());
+    ENGAGED.with(|c| c.borrow_mut().clear());
+    CHANGES.with(|c| c.borrow_mut().clear());
+    DELIVERY.with(|c| c.set(true));
+    CUED_SEQ.with(|c| c.set(0));
+    CUE_TICK.with(|c| c.set(0));
+    MOTION_TABLES.with(|c| c.set(None));
+    CHAR_TABLES.with(|c| c.set(None));
+    LINES_TABLE.with(|c| c.set(None));
+    LINES_CHECKED.with(|c| c.set((0, 0, 0)));
+    FIGHTER_TABLES.with(|c| c.set(None));
+    ANY_STATE.with(|c| c.set(None));
+    VIEWERS.with(|c| c.borrow_mut().clear());
+    NOW.with(|c| *c.borrow_mut() = None);
+    BUDGET.with(|c| c.set((FRAME_ROWS_PER_TICK, 0)));
+}
+
 /// The step's budget for the tick that started at `start_us`: an eighth less when it started a
 /// slot or more after the previous tick (a boundary was missed: the previous one's transaction
 /// ran past it, or something queued ahead of this one), [`FRAME_ROWS_STEP`] more otherwise. A
@@ -1234,7 +1261,7 @@ fn show_motion(ctx: &ReducerContext, viewer: u32, who: Identity, body: u32, near
             common::diag(|| "frames:far_kept", 1);
             return false;
         }
-        ctx.db.seen_body_copy().delete(row);
+        ctx.db.seen_body_copy().viewer_body().delete((who, body));
         ctx.db.seen_body_copy().insert(SeenBodyCopy { viewer: who, body, near, seg });
         return true;
     }
@@ -1502,9 +1529,7 @@ fn all_private_fighters(ctx: &ReducerContext) -> usize {
 
 /// Delete viewer `who`'s public copy of `body`, if there is one.
 fn drop_public(ctx: &ReducerContext, who: Identity, body: u32) {
-    for r in ctx.db.seen_body_copy().viewer_body().filter((who, body)).collect::<Vec<_>>() {
-        ctx.db.seen_body_copy().delete(r);
-    }
+    ctx.db.seen_body_copy().viewer_body().delete((who, body));
 }
 
 /// Where viewer `who`'s copies stand (`copy_state`; no row, or a world that never had one in this
@@ -1602,7 +1627,7 @@ fn all_private(ctx: &ReducerContext) -> usize {
     // The private copies are keyed by the viewer's character (`key`): its `player` row.
     let mut chars: HashMap<Identity, Option<u32>> = HashMap::new();
     for r in &rows {
-        ctx.db.seen_body_copy().delete(r.clone());
+        ctx.db.seen_body_copy().viewer_body().delete((r.viewer, r.body));
         let Some(viewer) = *chars.entry(r.viewer).or_insert_with(|| ctx.db.player().identity().find(r.viewer).map(|p| p.character)) else { continue };
         let k = key(viewer, r.body);
         // As in `to_public`: a private row already there is replaced.

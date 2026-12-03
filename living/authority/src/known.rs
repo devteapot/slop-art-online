@@ -41,6 +41,15 @@ thread_local! {
     static EPOCH: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SEARCH.with(|c| c.borrow_mut().clear());
+    REVISION.with(|c| c.borrow_mut().clear());
+    PENDING.with(|c| c.borrow_mut().clear());
+    RINGS.with(|c| c.borrow_mut().clear());
+    EPOCH.with(|c| c.set(None));
+}
+
 /// The map's edit count now.
 pub fn epoch(ctx: &ReducerContext) -> u32 {
     if let Some(e) = EPOCH.with(|e| e.get()) {

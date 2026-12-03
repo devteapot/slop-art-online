@@ -42,6 +42,7 @@
 //! yet was not an individual then would be an invisible repeated blow, which forced contact rules
 //! out by construction: it is logged as an error (`heed invariant: …`).
 
+use living_rules::det::Det;
 use crate::common::{self, NearCreature};
 use crate::tables::*;
 use living_rules::heed::{self as h, Candidate, ClosingTracker, Held, Limits, Pick, Place, Policy, SelfState, Visible};
@@ -108,6 +109,15 @@ thread_local! {
     /// Minds' own policies, parsed once per write: actor -> (the row's `written_ms`, the policy).
     /// A hint checked against the `heed_policy` row at every read (docs: reducers, global state).
     static OWN: RefCell<HashMap<u32, (u64, Rc<Policy>)>> = RefCell::new(HashMap::new());
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    HEED.with(|c| c.borrow_mut().clear());
+    CONTACT.with(|c| c.borrow_mut().clear());
+    WINDUPS.with(|c| c.borrow_mut().clear());
+    INSTINCTS.with(|c| c.borrow_mut().clear());
+    OWN.with(|c| c.borrow_mut().clear());
 }
 
 #[derive(Clone, Copy)]
@@ -905,7 +915,7 @@ pub fn throng_lines(ctx: &ReducerContext, me: u32, at: (f32, f32), throng: &[Nea
             let n = cs.len();
             let about = if n <= 5 { n } else { (n + 2) / 5 * 5 };
             let (cx, cy) = (cs.iter().map(|c| c.pos.0).sum::<f32>() / n as f32, cs.iter().map(|c| c.pos.1).sum::<f32>() / n as f32);
-            let spread = cs.iter().map(|c| (c.pos.0 - cx).hypot(c.pos.1 - cy)).fold(0.0f32, f32::max) * 2.0;
+            let spread = cs.iter().map(|c| (c.pos.0 - cx).d_hypot(c.pos.1 - cy)).fold(0.0f32, f32::max) * 2.0;
             let across = if spread < 3.0 { "a few metres".to_string() } else { format!("about {:.0} m", (spread / 5.0).round().max(1.0) * 5.0) };
             // Which way they move, relative to me: the mean velocity along the line to me.
             let (mut toward, mut moving) = (0.0f32, 0usize);
@@ -914,7 +924,7 @@ pub fn throng_lines(ctx: &ReducerContext, me: u32, at: (f32, f32), throng: &[Nea
                 if let Some(b) = ctx.db.body().id().find(c.id).filter(|b| now < b.next_ms && (b.vx != 0.0 || b.vy != 0.0)) {
                     moving += 1;
                     let (dx, dy) = (at.0 - c.pos.0, at.1 - c.pos.1);
-                    toward += (b.vx * dx + b.vy * dy) / dx.hypot(dy).max(0.01);
+                    toward += (b.vx * dx + b.vy * dy) / dx.d_hypot(dy).max(0.01);
                 }
                 if crate::perception::visibly(ctx, &sc, c.id, now).is_some_and(|v| v.combat) {
                     fighting += 1;

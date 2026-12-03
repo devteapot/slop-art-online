@@ -11,6 +11,7 @@
 //! road just ahead, and sweeps the segment across the map so it ends before an obstacle or
 //! just past a chunk boundary.
 
+use crate::det::Det;
 use crate::map::{chunk_of, Map, Terrain};
 
 pub const TAU: f32 = std::f32::consts::TAU;
@@ -25,11 +26,11 @@ pub fn arc(x: f32, y: f32, heading: f32, speed: f32, turn: f32, dt: f32) -> (f32
         return (x, y, heading + turn * dt);
     }
     if turn.abs() < 1e-4 {
-        return (x + speed * heading.cos() * dt, y + speed * heading.sin() * dt, heading);
+        return (x + speed * heading.d_cos() * dt, y + speed * heading.d_sin() * dt, heading);
     }
     let h1 = heading + turn * dt;
     let r = speed / turn;
-    (x + r * (h1.sin() - heading.sin()), y - r * (h1.cos() - heading.cos()), h1)
+    (x + r * (h1.d_sin() - heading.d_sin()), y - r * (h1.d_cos() - heading.d_cos()), h1)
 }
 
 /// Pose `dt` seconds into a segment: turning at `turn` for the first `turn_s` seconds,
@@ -253,7 +254,7 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 
 /// Whether a body can be at `p` moving along `h` (terrain there and just ahead).
 pub fn passable(map: &Map, p: (f32, f32), h: f32, clearance: f32) -> bool {
-    map.free(p.0, p.1) && map.free(p.0 + h.cos() * clearance, p.1 + h.sin() * clearance)
+    map.free(p.0, p.1) && map.free(p.0 + h.d_cos() * clearance, p.1 + h.d_sin() * clearance)
 }
 
 /// Plan a segment from pose `(p, heading)` moving at `cur_speed` toward `want`.
@@ -313,7 +314,7 @@ pub fn road_pace(speed: f32, share: f32, t: &Tuning) -> f32 {
 /// Share of road on the ground just ahead (the next two tiles along `dir`): roads speed a
 /// walker up in proportion, without a steering update at every road edge.
 pub fn road_share(map: &Map, p: (f32, f32), dir: f32) -> f32 {
-    let (c, s) = (dir.cos(), dir.sin());
+    let (c, s) = (dir.d_cos(), dir.d_sin());
     let n = (0..5).filter(|k| map.at(p.0 + c * 0.5 * *k as f32, p.1 + s * 0.5 * *k as f32) == Terrain::Road).count();
     n as f32 / 5.0
 }
@@ -363,7 +364,7 @@ pub const FLEE_ON_M: f32 = 6.0;
 /// How far a body can go straight along `h` from `p`, up to `max` metres (0.25 m steps, kept
 /// `clearance` from obstacles as steering keeps it).
 pub fn free_run(map: &Map, p: (f32, f32), h: f32, max: f32, clearance: f32) -> f32 {
-    let (c, s) = (h.cos(), h.sin());
+    let (c, s) = (h.d_cos(), h.d_sin());
     let n = (max / 0.25).ceil().max(1.0) as u32;
     let mut ok = 0.0f32;
     for k in 1..=n {
@@ -388,8 +389,8 @@ pub fn free_run(map: &Map, p: (f32, f32), h: f32, max: f32, clearance: f32) -> f
 /// for the farthest point of the way to the best tile that it can see in a straight line. `None`:
 /// no reachable tile is [`ROOM_M`] farther from the threat (cornered).
 pub fn flee_way(map: &Map, p: (f32, f32), threat: (f32, f32), heading: f32, look: f32, reach: f32, clearance: f32) -> Option<f32> {
-    let d0 = (p.0 - threat.0).hypot(p.1 - threat.1);
-    let away = if d0 < 1e-3 { heading } else { (p.1 - threat.1).atan2(p.0 - threat.0) };
+    let d0 = (p.0 - threat.0).d_hypot(p.1 - threat.1);
+    let away = if d0 < 1e-3 { heading } else { (p.1 - threat.1).d_atan2(p.0 - threat.0) };
     let look = look.max(ROOM_M * 2.0);
     if free_run(map, p, away, look, clearance) >= look {
         return Some(away);
@@ -422,13 +423,13 @@ pub fn flee_way(map: &Map, p: (f32, f32), threat: (f32, f32), heading: f32, look
         }
         let (cx, cy) = centre(k);
         if k != start {
-            let dt = (cx - threat.0).hypot(cy - threat.1);
+            let dt = (cx - threat.0).d_hypot(cy - threat.1);
             // How far it could keep running straight away from there: a slot or a notch that
             // gains a few metres and then traps the body loses to open ground.
-            let on = if dt >= d0 + ROOM_M { free_run(map, (cx, cy), (cy - threat.1).atan2(cx - threat.0), FLEE_ON_M, clearance) } else { 0.0 };
+            let on = if dt >= d0 + ROOM_M { free_run(map, (cx, cy), (cy - threat.1).d_atan2(cx - threat.0), FLEE_ON_M, clearance) } else { 0.0 };
             let gain = (dt + on).min(d0 + look + FLEE_ON_M);
-            let toward = (cy - p.1).atan2(cx - p.0);
-            let score = gain - 0.25 * cost as f32 / 100.0 + 2.0 * (near[k] - d0).min(0.0) + 0.3 * wrap(toward - heading).cos();
+            let toward = (cy - p.1).d_atan2(cx - p.0);
+            let score = gain - 0.25 * cost as f32 / 100.0 + 2.0 * (near[k] - d0).min(0.0) + 0.3 * wrap(toward - heading).d_cos();
             if dt >= d0 + ROOM_M && best.map_or(true, |(b, _)| score > b) {
                 best = Some((score, k));
             }
@@ -447,7 +448,7 @@ pub fn flee_way(map: &Map, p: (f32, f32), threat: (f32, f32), heading: f32, look
             g[j] = c;
             parent[j] = k;
             let (jx, jy) = centre(j);
-            near[j] = near[k].min((jx - threat.0).hypot(jy - threat.1));
+            near[j] = near[k].min((jx - threat.0).d_hypot(jy - threat.1));
             heap.push(std::cmp::Reverse((c, j)));
         }
     }
@@ -464,7 +465,7 @@ pub fn flee_way(map: &Map, p: (f32, f32), threat: (f32, f32), heading: f32, look
         k = parent[k];
         aim = c;
     }
-    Some((aim.1 - p.1).atan2(aim.0 - p.0))
+    Some((aim.1 - p.1).d_atan2(aim.0 - p.0))
 }
 
 // ---- movement intents ---------------------------------------------------------------------
@@ -518,7 +519,7 @@ pub fn apart_push(me: (f32, f32), mates: &[(f32, f32)], apart: f32) -> (f32, f32
     }
     for q in mates {
         let (dx, dy) = (me.0 - q.0, me.1 - q.1);
-        let d = dx.hypot(dy);
+        let d = dx.d_hypot(dy);
         if d >= apart {
             continue;
         }
@@ -542,18 +543,18 @@ pub const APART_WEIGHT: f32 = 1.5;
 /// along the band, to the side the push points (round `at`, never in or out of the band).
 /// `None` when there is no push and it stands.
 pub fn apart_way(me: (f32, f32), at: (f32, f32), way: Option<f32>, push: (f32, f32)) -> Option<f32> {
-    let strength = push.0.hypot(push.1);
+    let strength = push.0.d_hypot(push.1);
     if strength < 1e-3 {
         return way;
     }
     match way {
-        Some(w) => Some((w.sin() + APART_WEIGHT * push.1).atan2(w.cos() + APART_WEIGHT * push.0)),
+        Some(w) => Some((w.d_sin() + APART_WEIGHT * push.1).d_atan2(w.d_cos() + APART_WEIGHT * push.0)),
         None => {
             // Along the circle about `at` through `me`: the tangent the push leans to.
             let (dx, dy) = (me.0 - at.0, me.1 - at.1);
-            let d = dx.hypot(dy);
+            let d = dx.d_hypot(dy);
             if d < 1e-3 {
-                return Some(push.1.atan2(push.0));
+                return Some(push.1.d_atan2(push.0));
             }
             let (tx, ty) = (-dy / d, dx / d);
             let along = push.0 * tx + push.1 * ty;
@@ -563,7 +564,7 @@ pub fn apart_way(me: (f32, f32), at: (f32, f32), way: Option<f32>, push: (f32, f
                 return None;
             }
             let s = along.signum();
-            Some((s * ty).atan2(s * tx))
+            Some((s * ty).d_atan2(s * tx))
         }
     }
 }
@@ -630,9 +631,9 @@ pub fn band_margin(near: f32, far: f32) -> f32 {
 /// (-1 backing off, +1 closing in, 0 standing): one that is moving carries on [`band_margin`]
 /// into the band before it stands.
 pub fn band_way(me: (f32, f32), at: (f32, f32), near: f32, far: f32, going: i8) -> Option<(f32, bool)> {
-    let d = (at.0 - me.0).hypot(at.1 - me.1);
+    let d = (at.0 - me.0).d_hypot(at.1 - me.1);
     let m = band_margin(near, far);
-    let toward = (at.1 - me.1).atan2(at.0 - me.0);
+    let toward = (at.1 - me.1).d_atan2(at.0 - me.0);
     if d < near || (going < 0 && d < near + m) {
         return Some((if d < 1e-3 { 0.0 } else { wrap(toward + PI) }, false));
     }
@@ -647,8 +648,8 @@ pub fn band_way(me: (f32, f32), at: (f32, f32), near: f32, far: f32, going: i8) 
 /// half the radius (at least a metre) off it.
 pub fn orbit_way(me: (f32, f32), at: (f32, f32), radius: f32, side: f32) -> f32 {
     let (dx, dy) = (me.0 - at.0, me.1 - at.1);
-    let d = dx.hypot(dy);
-    let out = if d < 1e-3 { 0.0 } else { dy.atan2(dx) };
+    let d = dx.d_hypot(dy);
+    let out = if d < 1e-3 { 0.0 } else { dy.d_atan2(dx) };
     // A positive angle is a turn to the left (`walk_face`): facing it (out + π), one's left is
     // out + π + π/2, the way round with the angle about it decreasing.
     let s = if side < 0.0 { 1.0 } else { -1.0 };
@@ -658,12 +659,12 @@ pub fn orbit_way(me: (f32, f32), at: (f32, f32), radius: f32, side: f32) -> f32 
 
 /// How a body moves relative to `at`: -1 away, +1 toward, 0 standing or going round.
 pub fn going(me: (f32, f32), v: (f32, f32), at: (f32, f32)) -> i8 {
-    let s = v.0.hypot(v.1);
+    let s = v.0.d_hypot(v.1);
     if s < 1e-3 {
         return 0;
     }
     let (dx, dy) = (at.0 - me.0, at.1 - me.1);
-    let d = dx.hypot(dy).max(1e-3);
+    let d = dx.d_hypot(dy).max(1e-3);
     let c = (v.0 * dx + v.1 * dy) / (s * d);
     if c > 0.3 {
         1

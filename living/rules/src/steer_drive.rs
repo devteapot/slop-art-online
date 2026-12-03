@@ -1,3 +1,4 @@
+use crate::det::Det;
 // A player's walk keys and held look, replayed through the steering rules (`steer::plan`, the
 // facing segments `steer::walk_facing` and `steer::stand_facing`) the way the authority's
 // `motion` drives them for `human_move` and `human_face`: the same intent checks, brake and
@@ -72,7 +73,7 @@ pub struct Drive {
 }
 
 fn speed_of(b: &Body) -> f32 {
-    b.vx.hypot(b.vy)
+    b.vx.d_hypot(b.vy)
 }
 
 fn moving(b: &Body) -> bool {
@@ -106,8 +107,8 @@ fn set_motion(b: &mut Body, heading: f32, speed: f32, turn: f32, turn_s: f32) {
     b.heading = heading;
     b.turn = if turn_s > 0.0 { turn } else { 0.0 };
     b.turn_s = if turn != 0.0 { turn_s } else { 0.0 };
-    b.vx = speed * heading.cos();
-    b.vy = speed * heading.sin();
+    b.vx = speed * heading.d_cos();
+    b.vy = speed * heading.d_sin();
 }
 
 fn halt(b: &mut Body) {
@@ -200,7 +201,7 @@ impl Drive {
         let t0 = resume_at(&self.b, now);
         anchor(&mut self.b, t0);
         if self.st.walking {
-            let want = geo::Want { dir: self.st.gy.atan2(self.st.gx), speed: self.b.speed.max(0.1), agile: false, max_dt: self.laws.steer_s };
+            let want = geo::Want { dir: self.st.gy.d_atan2(self.st.gx), speed: self.b.speed.max(0.1), agile: false, max_dt: self.laws.steer_s };
             let seg = geo::plan(&self.map, (self.b.x, self.b.y), self.b.heading, v_cur, want, &self.laws.tune);
             set_motion(&mut self.b, geo::wrap(seg.heading), seg.speed, seg.turn, seg.turn_s);
             self.b.next_ms = if seg.speed == 0.0 && seg.turn == 0.0 { due(t0, seg.dur.max(0.25), MIN_STEP_MS) } else { due(t0, seg.dur, MIN_STEP_MS) };
@@ -212,7 +213,7 @@ impl Drive {
     }
 
     fn start(&mut self, now: u64, dir: (f32, f32), speed: f32) {
-        let n = dir.0.hypot(dir.1);
+        let n = dir.0.d_hypot(dir.1);
         self.st.walking = true;
         self.st.gx = dir.0 / n;
         self.st.gy = dir.1 / n;
@@ -265,7 +266,7 @@ impl Drive {
         match i {
             Input::Move { dir, run } => {
                 let unit = dir.and_then(|(x, y)| {
-                    let n = x.hypot(y);
+                    let n = x.d_hypot(y);
                     (n > 1e-3).then(|| (x / n, y / n))
                 });
                 let same = match unit {
@@ -286,7 +287,7 @@ impl Drive {
                 }
             }
             Input::Look { dir } => {
-                let want = dir.and_then(|(x, y)| (x.hypot(y) > 1e-3).then(|| y.atan2(x)));
+                let want = dir.and_then(|(x, y)| (x.d_hypot(y) > 1e-3).then(|| y.d_atan2(x)));
                 let mv = moving(&self.b);
                 let slack = self.laws.slack;
                 match want {

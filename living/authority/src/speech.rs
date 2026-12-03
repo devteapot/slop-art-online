@@ -7,6 +7,7 @@
 //! `human_speak`), minds (`mind_say`, `mind_install`) and behaviour graphs (`say` nodes) all
 //! speak through it.
 
+use living_rules::det::Det;
 use crate::common::{self, direction, pos};
 use crate::perceive::percept;
 use crate::tables::*;
@@ -234,7 +235,7 @@ pub fn speak(ctx: &ReducerContext, speaker: u32, text: &str, to: u32, way: &str,
         let people: Vec<Hearer> = hearers
             .iter()
             .filter(|(c, _, _)| !asleep.contains(&c.id))
-            .map(|(c, d, p)| Hearer { id: c.id, d: *d, off: if *d < 0.01 { 0.0 } else { living_rules::steer::wrap((p.1 - at.1).atan2(p.0 - at.0) - face).abs() } })
+            .map(|(c, d, p)| Hearer { id: c.id, d: *d, off: if *d < 0.01 { 0.0 } else { living_rules::steer::wrap((p.1 - at.1).d_atan2(p.0 - at.0) - face).abs() } })
             .collect();
         for old in ctx.db.audience().at_ms().filter(..now.saturating_sub(AUDIENCE_KEEP_MS)).map(|a| a.id).collect::<Vec<_>>() {
             ctx.db.audience().id().delete(old);

@@ -3,6 +3,7 @@
 //! a death, and the places each settled resident knows (home, work, the square, an evening
 //! spot). Routines live in the residents' own graphs; nothing here decides for anyone.
 
+use living_rules::det::Det;
 use crate::common::{self, dist};
 use crate::tables::*;
 use spacetimedb::{ReducerContext, Table};
@@ -152,6 +153,13 @@ thread_local! {
     /// `since_ms`. Another transaction's rows are dropped when it is first touched, so nothing
     /// outlives the transaction that wrote it (one rolled back included).
     static ENDED: RefCell<(i64, HashMap<u32, Doing>)> = RefCell::new((0, HashMap::new()));
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    RAIN.with(|c| c.set(None));
+    COMMOTIONS.with(|c| *c.borrow_mut() = None);
+    ENDED.with(|c| *c.borrow_mut() = (0, HashMap::new()));
 }
 
 /// This transaction's ended rows (`ENDED`), cleared first if they are another's.
@@ -378,7 +386,7 @@ pub fn motion_of(b: &Body, now: u64) -> (f32, (f32, f32)) {
     let v = (b.vx * b.vx + b.vy * b.vy).sqrt();
     let (_, _, h) = living_rules::steer::pose(b.x, b.y, b.heading, v, b.turn, b.turn_s, dt);
     let moving = now < b.next_ms && v > 0.0;
-    (h, if moving { (v * h.cos(), v * h.sin()) } else { (0.0, 0.0) })
+    (h, if moving { (v * h.d_cos(), v * h.d_sin()) } else { (0.0, 0.0) })
 }
 
 // ---- places a settled resident knows ---------------------------------------------

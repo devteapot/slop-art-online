@@ -7,6 +7,7 @@
 //! `act::damage`. Players and behavior graphs reach the same `act::begin`; a player's direct
 //! input runs as the `act::PLAYER` node (no walking into reach: out of reach is refused).
 
+use living_rules::det::Det;
 use crate::act::{self, Resolved};
 use crate::common::{self, dist, pos};
 use crate::tables::*;
@@ -844,6 +845,11 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
     // A person's character, or one a body controller drives under a delegated leaf, the skill within
     // the leaf's scope (docs/NEURAL_BODY.md): the same checks, budget, costs and outcomes.
     let (me, driver) = crate::delegation::input_for(ctx, Some(&skill))?;
+    use_skill_as(ctx, me.id, driver, skill, target, x, y, common::now_ms(ctx))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn use_skill_as(ctx: &ReducerContext, actor: u32, driver: crate::delegation::Driver, skill: String, target: u32, x: f32, y: f32, now: u64) -> Result<(), String> {
     let sc = common::scripts(ctx);
     let Some(shape) = sc.combat(&skill).filter(|_| sc.shapes().on_bar(&skill)) else {
         return Err(format!("{skill} is not on the skill bar"));
@@ -851,19 +857,18 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
     if !x.is_finite() || !y.is_finite() {
         return Err("aim must be finite".into());
     }
-    let now = common::now_ms(ctx);
-    if !crate::motion::spend_input(ctx, me.id, now) {
+    if !crate::motion::spend_input(ctx, actor, now) {
         return Err("too many inputs".into());
     }
     let source = if driver == crate::delegation::Driver::Body { crate::delegation::SOURCE } else { "player" };
-    let use_id = attempt(ctx, me.id, &skill, source, target, (x, y), now);
+    let use_id = attempt(ctx, actor, &skill, source, target, (x, y), now);
     let refuse = |why: String| {
         outcome_of(ctx, use_id, &format!("refused: {why}"), now);
-        let at = ctx.db.body().id().find(me.id).map(|b| pos(&b, now)).unwrap_or((x, y));
-        show_to(ctx, me.id, now, Seen { kind: seen::REFUSED, actor: me.id, target, skill: shape.code, at, note: why.chars().take(120).collect(), ..Default::default() });
+        let at = ctx.db.body().id().find(actor).map(|b| pos(&b, now)).unwrap_or((x, y));
+        show_to(ctx, actor, now, Seen { kind: seen::REFUSED, actor, target, skill: shape.code, at, note: why.chars().take(120).collect(), ..Default::default() });
         Ok(())
     };
-    let Some(body) = ctx.db.body().id().find(me.id) else { return refuse("you have no body".into()) };
+    let Some(body) = ctx.db.body().id().find(actor) else { return refuse("you have no body".into()) };
     let here = pos(&body, now);
     let aim = rules::unit(x - here.0, y - here.1);
     // How the rules say the skill is aimed (its `<skill>_combat()`), not which skill it is.
@@ -872,7 +877,7 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
             Some(t) => t,
             None => return refuse(format!("no one there to {skill}")),
         },
-        Aim::SelfOrAlly => match if target == 0 { creature(ctx, me.id, now) } else { creature(ctx, target, now) } {
+        Aim::SelfOrAlly => match if target == 0 { creature(ctx, actor, now) } else { creature(ctx, target, now) } {
             Some(t) => t,
             None => return refuse(format!("no one there to {skill}")),
         },
@@ -883,7 +888,7 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
         Aim::Facing => {
             // Unaimed, a guard goes up the way the body faces (its held look), not its travel.
             let f = common::facing_at(&body, now);
-            Resolved::point(aim.map_or((here.0 + f.cos(), here.1 + f.sin()), |d| (here.0 + d.0, here.1 + d.1)))
+            Resolved::point(aim.map_or((here.0 + f.d_cos(), here.1 + f.d_sin()), |d| (here.0 + d.0, here.1 + d.1)))
         }
         // A dash goes the way it is aimed, else away from what is coming.
         Aim::Dash | Aim::None => aim.map_or_else(Resolved::none, |d| Resolved::point((here.0 + d.0, here.1 + d.1))),
@@ -891,22 +896,22 @@ pub fn use_skill(ctx: &ReducerContext, skill: String, target: u32, x: f32, y: f3
     // Taking the controls: the plan becomes waiting, as for movement (a body controller acts within
     // the plan's delegated step instead). A walk under way resumes once a rooting move or a dash is over.
     if driver == crate::delegation::Driver::Player {
-        crate::player_controls(ctx, me.id, now)?;
+        crate::player_controls(ctx, actor, now)?;
     }
     let mut deferred = false;
-    if (shape.rooted || shape.aim == Aim::Dash) && !rooted_now(ctx, me.id) {
-        if let Some(st) = ctx.db.steer().id().find(me.id).filter(|st| st.goal == crate::motion::GOAL_DIRECTION) {
-            defer_move(ctx, me.id, st.gx, st.gy, st.flags & crate::motion::FLAG_RUN != 0);
+    if (shape.rooted || shape.aim == Aim::Dash) && !rooted_now(ctx, actor) {
+        if let Some(st) = ctx.db.steer().id().find(actor).filter(|st| st.goal == crate::motion::GOAL_DIRECTION) {
+            defer_move(ctx, actor, st.gx, st.gy, st.flags & crate::motion::FLAG_RUN != 0);
             deferred = true;
         }
     }
     // A guard is held until let go, at most as long as the rules allow.
     let qty = shape.hold_ms;
-    match act::begin(ctx, me.id, act::PLAYER, 0, &skill, resolved, "", qty, "", "", ("", 0), (0, 0, 0), None, Default::default(), now) {
+    match act::begin(ctx, actor, act::PLAYER, 0, &skill, resolved, "", qty, "", "", ("", 0), (0, 0, 0), None, Default::default(), now) {
         Ok(()) => Ok(()),
         Err(why) => {
             // Nothing started, so the walk under way simply goes on.
-            if let Some(mut r) = ctx.db.readiness().id().find(me.id).filter(|r| deferred && r.move_pending) {
+            if let Some(mut r) = ctx.db.readiness().id().find(actor).filter(|r| deferred && r.move_pending) {
                 r.move_pending = false;
                 ctx.db.readiness().id().update(r);
             }
@@ -921,11 +926,20 @@ pub fn release_skill(ctx: &ReducerContext, skill: String) -> Result<(), String> 
     crate::floor::ready(ctx)?;
     // Letting go is always within scope (docs/NEURAL_BODY.md).
     let (me, _) = crate::delegation::input_for(ctx, None)?;
-    let now = common::now_ms(ctx);
-    if let Some(a) = ctx.db.activity().id().find(me.id).filter(|a| a.skill == skill && a.node == act::PLAYER) {
+    release_skill_as(ctx, me.id, &skill, common::now_ms(ctx))
+}
+
+pub(crate) fn release_skill_as(ctx: &ReducerContext, actor: u32, skill: &str, now: u64) -> Result<(), String> {
+    if let Some(a) = ctx.db.activity().id().find(actor).filter(|a| a.skill == skill && a.node == act::PLAYER) {
         act::let_go(ctx, a, now);
     }
     Ok(())
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    HUMANS.with(|h| *h.borrow_mut() = None);
+    HUMANS_CHANGED.with(|c| c.set(i64::MIN));
 }
 
 /// A creature as a target, if it has a body.

@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2021"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Prototype: native in-process stepping through SpacetimeDB 2.14.1's `test_utils::TestContext`.
+native-step = ["spacetimedb/test-utils"]
 
 [dependencies]
 # `unstable` (SpacetimeDB 2.14.1) is needed for two things, both to re-test on any SpacetimeDB

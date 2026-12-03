@@ -558,3 +558,8 @@ fn expected(g: &Genesis, size: u32) -> u32 {
 pub fn seed_row(ctx: &ReducerContext) -> Option<FloorSeed> {
     ctx.db.floor_seed().id().find(0)
 }
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    WORK.with(|c| *c.borrow_mut() = None);
+}

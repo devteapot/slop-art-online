@@ -29,6 +29,9 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
         crate::det::perturb();
     }
     let _draws = det.then(|| crate::seed::Creating::start(crate::det::SEED, common::clock(ctx).tick + 1));
+    if det {
+        crate::det::apply_staged(ctx, common::clock(ctx).tick + 1, now);
+    }
     if det && (common::clock(ctx).tick + 1) % 60 == 0 {
         housekeeping_body(ctx)?;
     }
@@ -268,6 +271,12 @@ thread_local! {
     static MIGRATION_MINUTE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    SPOIL.with(|c| c.set((0, 0, 0)));
+    MIGRATION_MINUTE.with(|c| c.set(0));
+}
+
 /// The wilds beyond the map: once a minute, a species that has lived here and is down to
 /// fewer than its floor gets a group of newcomers at an edge, unless newcomers (or the
 /// world's first animals) came within its interval. When they last came is read from the
@@ -468,7 +477,7 @@ fn birth(ctx: &ReducerContext, a: u32, b: u32, now: u64) {
     for _ in 0..litter {
         let id = if kind == "person" {
             let used: Vec<String> = ctx.db.character().kind().filter("person").map(|c| c.name).collect();
-            let pick = crate::seed::rng(ctx).gen_range(0..NAMES.len());
+            let pick = crate::seed::rng(ctx).gen_range(0..NAMES.len() as u32) as usize;
             let name = (0..NAMES.len()).map(|i| NAMES[(pick + i) % NAMES.len()]).find(|n| !used.iter().any(|u| u == n)).map(String::from).unwrap_or_else(|| format!("Child{}", used.len()));
             seed::spawn_with(ctx, &name, "person", controller, minded, at, now, 0.0, (pa.id, pb.id))
         } else {

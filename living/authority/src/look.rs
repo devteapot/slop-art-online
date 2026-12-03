@@ -96,6 +96,11 @@ thread_local! {
     static LOOKS: RefCell<Option<(Rc<str>, Option<Rc<SeedLooks>>)>> = const { RefCell::new(None) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    LOOKS.with(|c| *c.borrow_mut() = None);
+}
+
 /// The world's look data: its seed's `looks`, when the world wears that generation
 /// (`world.look_book`). `None` for a world without looks, a floor without a seed yet, or a world
 /// whose seed carries another generation than the one it was made or `relook`ed with.

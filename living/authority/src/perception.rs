@@ -32,6 +32,7 @@
 //! inside the transaction that wrote what they read, whenever a row they read changes, so the
 //! cost grows with players × updates of what each perceives (measured in docs/PERCEPTION.md).
 
+use living_rules::det::Det;
 use crate::common::{self, pos, NearCreature};
 use crate::tables::*;
 use living_rules::map::Map;
@@ -1079,7 +1080,7 @@ pub fn doing_of(ctx: &ReducerContext, id: u32, observer: (u32, &str, (f32, f32))
     match (st, b) {
         (Some(st), Some(b)) => {
             let dt = now.min(b.next_ms).saturating_sub(b.t_ms) as f32 / 1000.0;
-            let (x, y, heading) = living_rules::steer::pose(b.x, b.y, b.heading, b.vx.hypot(b.vy), b.turn, b.turn_s, dt);
+            let (x, y, heading) = living_rules::steer::pose(b.x, b.y, b.heading, b.vx.d_hypot(b.vy), b.turn, b.turn_s, dt);
             let among = std::iter::once((observer.0, observer.1, observer.2)).filter(|_| observer.0 != id).chain(seen.iter().filter(|c| c.id != id).map(|c| (c.id, &*c.kind, c.pos)));
             let run = st.flags & crate::motion::FLAG_RUN != 0;
             Some(match moving_ahead((x, y), heading, among) {
@@ -1113,12 +1114,12 @@ fn toward_label(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> S
 /// The nearest of `among` (id, kind, position) that a mover at `at` heading `heading` walks
 /// toward (within about 18° of its line), if any.
 pub fn moving_ahead<'a>(at: (f32, f32), heading: f32, among: impl IntoIterator<Item = (u32, &'a str, (f32, f32))>) -> Option<(u32, &'a str)> {
-    let (hx, hy) = (heading.cos(), heading.sin());
+    let (hx, hy) = (heading.d_cos(), heading.d_sin());
     among
         .into_iter()
         .filter_map(|(id, kind, p)| {
             let (dx, dy) = (p.0 - at.0, p.1 - at.1);
-            let d = dx.hypot(dy);
+            let d = dx.d_hypot(dy);
             (d > 0.3 && (dx * hx + dy * hy) / d >= TOWARD_COS).then_some((d, id, kind))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -1184,7 +1185,7 @@ impl Visibly {
             return self.target == me;
         }
         let (dx, dy) = (me_at.0 - at.0, me_at.1 - at.1);
-        let d = dx.hypot(dy);
+        let d = dx.d_hypot(dy);
         (self.aim.0 != 0.0 || self.aim.1 != 0.0) && d > 0.01 && (dx * self.aim.0 + dy * self.aim.1) / d >= TOWARD_COS
     }
 
@@ -1201,7 +1202,7 @@ impl Visibly {
 /// points at, else the compass way it goes ("walk east").
 pub fn moving_label<'a>(run: bool, at: (f32, f32), heading: f32, among: impl IntoIterator<Item = (&'a str, (f32, f32))>) -> String {
     let gait = if run { "run" } else { "walk" };
-    let (hx, hy) = (heading.cos(), heading.sin());
+    let (hx, hy) = (heading.d_cos(), heading.d_sin());
     match moving_ahead(at, heading, among.into_iter().map(|(k, p)| (0, k, p))) {
         Some((_, kind)) => format!("{gait} → {kind}"),
         None => format!("{gait} {}", common::direction(at, (at.0 + 2.0 * hx, at.1 + 2.0 * hy))),
@@ -2490,9 +2491,7 @@ pub fn forget(ctx: &ReducerContext, id: u32, viewer: Identity) {
     for p in ctx.db.motion_near().viewer().filter(viewer).map(|p| p.id).collect::<Vec<_>>() {
         ctx.db.motion_near().id().delete(p);
     }
-    for p in ctx.db.seen_body_copy().viewer().filter(viewer).collect::<Vec<_>>() {
-        ctx.db.seen_body_copy().delete(p);
-    }
+    ctx.db.seen_body_copy().viewer().delete(viewer);
     for p in ctx.db.fighter_near().viewer().filter(viewer).map(|p| p.id).collect::<Vec<_>>() {
         ctx.db.fighter_near().id().delete(p);
     }
@@ -3098,4 +3097,29 @@ pub fn drop_mirrors(ctx: &ReducerContext) -> usize {
         crate::frame::set_copy_state(ctx, CopyState { mirrored: false, ..s });
     }
     ids.len()
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    REGARDS.with(|c| *c.borrow_mut() = None);
+    DRESS.with(|c| c.borrow_mut().clear());
+    ANSWERS.with(|c| *c.borrow_mut() = Answers::default());
+    ANSWERS_GEN.with(|c| c.set(0));
+    ANSWERS_BUMPS.with(|c| c.set(0));
+    LAST.with(|c| c.borrow_mut().clear());
+    SEEN_N.with(|c| c.borrow_mut().clear());
+    PROJECTED.with(|c| c.borrow_mut().clear());
+    MEMORY_TEST.with(|c| c.set(0));
+    BANDS.with(|c| *c.borrow_mut() = None);
+    KEPT.with(|c| c.borrow_mut().clear());
+    SWEPT_TICK.with(|c| c.set(0));
+    TOUCHED.with(|c| c.borrow_mut().clear());
+    CHANGED.with(|c| c.borrow_mut().clear());
+    MARKS.with(|c| c.set(0));
+    KEPT_COUNTS.with(|c| c.set([0; 5]));
+    EXACT_COUNTS.with(|c| c.set([0; 6]));
+    HEARD_LAST.with(|c| c.borrow_mut().clear());
+    HEARD_KEPT.with(|c| c.borrow_mut().clear());
+    VITALS_KEPT.with(|c| c.borrow_mut().clear());
+    KEEP_COUNTS.with(|c| c.set([0; 9]));
 }

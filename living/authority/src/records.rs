@@ -459,6 +459,11 @@ thread_local! {
     static STANCES: RefCell<Option<(u64, HashMap<(u64, u64), (String, f32)>)>> = const { RefCell::new(None) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    STANCES.with(|c| *c.borrow_mut() = None);
+}
+
 /// How one side regards another, when a stance record says (docs/WORLD_RULES.md, "Standing").
 pub fn stance(ctx: &ReducerContext, holder: u64, toward: u64) -> Option<(String, f32)> {
     if holder == 0 || toward == 0 {

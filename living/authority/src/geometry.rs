@@ -201,6 +201,11 @@ thread_local! {
     static WORK: RefCell<Option<Work>> = const { RefCell::new(None) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    WORK.with(|c| *c.borrow_mut() = None);
+}
+
 /// Every band of this land's cover geometry is kept. False for a world that is not a land.
 pub fn ready(ctx: &ReducerContext) -> bool {
     ctx.db.land().id().find(0).is_some_and(|l| ctx.db.cover_ground().count() as usize >= crate::island::cover_bands(l.size))

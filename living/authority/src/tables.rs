@@ -2967,3 +2967,19 @@ pub struct BodySession {
     pub opened_ms: u64,
     pub beat_ms: u64,
 }
+
+/// Diagnostic input-staging queue under `det_clock` (native-stepping prototype; never read when
+/// `det_clock` is off, deleted inside the tick that applies it, private: zero player fan-out).
+#[spacetimedb::table(accessor = det_input)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetInput {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[index(btree)]
+    pub tick: u64,
+    pub seq: u32,
+    pub actor: u32,
+    pub kind: String,
+    pub payload: String,
+}

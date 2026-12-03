@@ -44,6 +44,8 @@ mod throng;
 mod fast;
 mod known;
 mod latency;
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub mod native_step;
 
 use spacetimedb::{ReducerContext, ScheduleAt, Table, ViewContext};
 use std::time::Duration;
@@ -570,7 +572,7 @@ const PLACE_RADIUS: f32 = 6.0;
 
 /// The nearest walkable tile within [`PLACE_RADIUS`] of `want` that no other body stands on
 /// (bodies of the chunks around it, through the `body.chunk` index), or a refusal.
-fn free_spot(ctx: &ReducerContext, id: u32, want: (f32, f32), exact: bool, from: Option<(f32, f32)>, now: u64) -> Result<(f32, f32), String> {
+pub(crate) fn free_spot(ctx: &ReducerContext, id: u32, want: (f32, f32), exact: bool, from: Option<(f32, f32)>, now: u64) -> Result<(f32, f32), String> {
     let taken: std::collections::HashSet<(i32, i32)> = common::creatures_near(ctx, want, PLACE_RADIUS + 1.5, now)
         .into_iter()
         .filter(|c| c.id != id)
@@ -993,11 +995,15 @@ pub fn human_face(ctx: &ReducerContext, dx: f32, dy: f32) -> Result<(), String> 
     crate::floor::ready(ctx)?;
     // A person's character, or one a body controller drives under a delegated leaf.
     let (me, _) = delegation::input_for(ctx, None)?;
+    human_face_as(ctx, me.id, dx, dy, common::now_ms(ctx))
+}
+
+pub(crate) fn human_face_as(ctx: &ReducerContext, actor: u32, dx: f32, dy: f32, now: u64) -> Result<(), String> {
     if !dx.is_finite() || !dy.is_finite() {
         return Err("direction must be finite".into());
     }
     let dir = (dx != 0.0 || dy != 0.0).then_some((dx, dy));
-    motion::look(ctx, me.id, dir, common::now_ms(ctx))
+    motion::look(ctx, actor, dir, now)
 }
 
 /// Select Middle (0), Far (1) or Near (2). The scheduled sight sweep applies the new band.
@@ -1064,14 +1070,17 @@ pub fn human_move(ctx: &ReducerContext, dx: f32, dy: f32, run: bool) -> Result<(
     // A person's character, or one a body controller drives under a delegated leaf
     // (docs/NEURAL_BODY.md): the same checks, budget and steering either way.
     let (me, driver) = delegation::input_for(ctx, None)?;
-    latency::nav(ctx, me.id, "human_move", 0, format_args!(""));
+    human_move_as(ctx, me.id, driver, dx, dy, run, common::now_ms(ctx))
+}
+
+pub(crate) fn human_move_as(ctx: &ReducerContext, actor: u32, driver: delegation::Driver, dx: f32, dy: f32, run: bool, now: u64) -> Result<(), String> {
+    latency::nav(ctx, actor, "human_move", 0, format_args!(""));
     if !dx.is_finite() || !dy.is_finite() {
         return Err("direction must be finite".into());
     }
-    let now = common::now_ms(ctx);
     // A blow, a shot or a dash under way holds the body: the movement follows when it ends.
-    if combat::rooted_now(ctx, me.id) {
-        combat::defer_move(ctx, me.id, dx, dy, run);
+    if combat::rooted_now(ctx, actor) {
+        combat::defer_move(ctx, actor, dx, dy, run);
         return Ok(());
     }
     let dir = (dx != 0.0 || dy != 0.0).then_some((dx, dy));
@@ -1083,18 +1092,18 @@ pub fn human_move(ctx: &ReducerContext, dx: f32, dy: f32, run: bool) -> Result<(
         // plan becomes "wait".
         // A skill done on the move (`on_the_move`: a wave, a nod) carries on as one walks.
         let on_the_move = |a: &Activity| living_rules::catalog::skill(&a.skill).is_some_and(|k| k.on_the_move);
-        if let Some(a) = ctx.db.activity().id().find(me.id).filter(|a| a.skill != "wait" && !(guard(a) && a.node == act::PLAYER) && !on_the_move(a)) {
+        if let Some(a) = ctx.db.activity().id().find(actor).filter(|a| a.skill != "wait" && !(guard(a) && a.node == act::PLAYER) && !on_the_move(a)) {
             act::cancel_moved(ctx, a, now);
         }
         // A person taking the controls replaces the plan; a body controller acts within the plan's
         // delegated step, which the graph keeps.
         if driver == delegation::Driver::Player {
-            player_controls(ctx, me.id, now)?;
+            player_controls(ctx, actor, now)?;
         }
     }
     // A guard is held at a walk.
-    let guarding = ctx.db.activity().id().find(me.id).is_some_and(|a| guard(&a));
-    motion::intent(ctx, me.id, dir, run && !guarding, || act::walk_speed(ctx, me.id, now), now)
+    let guarding = ctx.db.activity().id().find(actor).is_some_and(|a| guard(&a));
+    motion::intent(ctx, actor, dir, run && !guarding, || act::walk_speed(ctx, actor, now), now)
 }
 
 const MOVING: &str = "moving yourself";

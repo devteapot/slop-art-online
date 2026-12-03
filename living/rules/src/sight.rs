@@ -16,6 +16,7 @@
 //! out to `side_deg`, and nothing beyond, except all round within `near_m`. Someone already
 //! seen keeps `margin_deg` more on each angle, as they keep the keep margin on the distance.
 
+use crate::det::Det;
 use crate::map::Map;
 use crate::steer::wrap;
 
@@ -161,7 +162,7 @@ pub fn within(eye: (f32, f32), heading: f32, at: (f32, f32), dist: f32, senses: 
 
 /// The angle (radians, -π..π) between where a body at `eye` faces and the direction to `at`.
 pub fn off_facing(eye: (f32, f32), heading: f32, at: (f32, f32)) -> f32 {
-    wrap((at.1 - eye.1).atan2(at.0 - eye.0) - heading)
+    wrap((at.1 - eye.1).d_atan2(at.0 - eye.0) - heading)
 }
 
 /// The eight compass ways, clockwise from north (`+y` is south on the world's map).
@@ -170,7 +171,7 @@ pub const COMPASS8: [&str; 8] = ["north", "north-east", "east", "south-east", "s
 /// Which of the eight compass ways `to` lies from `from` (0 north, clockwise; `+y` is south).
 pub fn compass8(from: (f32, f32), to: (f32, f32)) -> u8 {
     // North is -y: an angle measured clockwise from north.
-    let a = (to.0 - from.0).atan2(-(to.1 - from.1));
+    let a = (to.0 - from.0).d_atan2(-(to.1 - from.1));
     (((a.to_degrees() + 360.0 + 22.5) % 360.0) / 45.0) as u8 % 8
 }
 
@@ -195,13 +196,13 @@ pub fn heard_band(dist: f32, near_m: f32, close_m: f32) -> u8 {
 pub fn heard_point(from: (f32, f32), to: (f32, f32), near_m: f32, close_m: f32, hearing: f32) -> (f32, f32) {
     let way = compass8(from, to) as f32 * std::f32::consts::FRAC_PI_4;
     let (near_m, close_m) = (near_m.max(0.0), close_m.max(near_m.max(0.0)));
-    let d = match heard_band((to.0 - from.0).hypot(to.1 - from.1), near_m, close_m) {
+    let d = match heard_band((to.0 - from.0).d_hypot(to.1 - from.1), near_m, close_m) {
         0 => near_m * 0.5,
         1 => (near_m + close_m) * 0.5,
         _ => close_m + (hearing - close_m).max(2.0) * 0.5,
     };
     // North is -y, clockwise: east is +x.
-    (from.0 + d * way.sin(), from.1 - d * way.cos())
+    (from.0 + d * way.d_sin(), from.1 - d * way.d_cos())
 }
 
 /// Scene key under which a mind's scene lists what it hears but does not see (while its sight

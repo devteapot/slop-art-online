@@ -7,6 +7,7 @@
 //! - digests of the tiles, the ground height and the layout ([`Digests`]), so a client that
 //!   regenerates the land can prove it matches the authority's before it trusts its heights.
 
+use crate::det::Det;
 use crate::det::{fnv1a, FNV_OFFSET};
 use crate::land::{Land, LandParams, SiteKind};
 use crate::map::{Map, Terrain};
@@ -237,7 +238,7 @@ fn rect_distance(p: (f32, f32), centre: (f32, f32), front: (f32, f32), hw: f32, 
     let (fx, fy) = front;
     let (dx, dy) = (p.0 - centre.0, p.1 - centre.1);
     let (a, b) = ((dx * -fy + dy * fx).abs() - hw, (dx * fx + dy * fy).abs() - hd);
-    a.max(0.0).hypot(b.max(0.0))
+    a.max(0.0).d_hypot(b.max(0.0))
 }
 
 /// Whether a newcomer standing at tile `(x, y)` has [`ARRIVAL_CLEAR_M`] of open ground round
@@ -247,7 +248,7 @@ fn open_ground(land: &Land, map: &Map, si: usize, x: i32, y: i32) -> bool {
     let r = ARRIVAL_CLEAR_M.ceil() as i32;
     for j in y - r..=y + r {
         for i in x - r..=x + r {
-            if (i as f32 + 0.5 - p.0).hypot(j as f32 + 0.5 - p.1) <= ARRIVAL_CLEAR_M && !map.walkable(i, j) {
+            if (i as f32 + 0.5 - p.0).d_hypot(j as f32 + 0.5 - p.1) <= ARRIVAL_CLEAR_M && !map.walkable(i, j) {
                 return false;
             }
         }
@@ -281,12 +282,12 @@ pub fn arrival(land: &Land, map: &Map) -> (f32, f32) {
         .map(|q| (q.0.floor() as i32, q.1.floor() as i32))
         .filter(|&(x, y)| map.walkable(x, y))
         .collect();
-    let inner = s.plaza.points.iter().map(|q| (q.0 - c.0).hypot(q.1 - c.1)).fold(f32::INFINITY, f32::min);
+    let inner = s.plaza.points.iter().map(|q| (q.0 - c.0).d_hypot(q.1 - c.1)).fold(f32::INFINITY, f32::min);
     let step = if inner.is_finite() { ARRIVAL_STEP_M.min(inner * 0.5) } else { 0.0 };
     let want = match s.wall.as_ref().and_then(|w| w.gates.first()) {
         Some(g) => {
             let (dx, dy) = (g.at.0 - c.0, g.at.1 - c.1);
-            let n = dx.hypot(dy).max(1e-3);
+            let n = dx.d_hypot(dy).max(1e-3);
             (c.0 + dx / n * step, c.1 + dy / n * step)
         }
         None => c,
@@ -313,7 +314,7 @@ pub fn arrival(land: &Land, map: &Map) -> (f32, f32) {
     let (mut best, mut open): (Option<((f32, f32), f32)>, Option<((f32, f32), f32)>) = (None, None);
     while let Some((x, y)) = queue.pop_front() {
         let p = (x as f32 + 0.5, y as f32 + 0.5);
-        let d = (p.0 - want.0).hypot(p.1 - want.1);
+        let d = (p.0 - want.0).d_hypot(p.1 - want.1);
         if best.map_or(true, |(_, bd)| d < bd) {
             best = Some((p, d));
         }

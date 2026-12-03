@@ -1,5 +1,6 @@
 //! World creation: terrain, resources, people and animals.
 
+use living_rules::det::Det;
 use crate::motion;
 use crate::tables::*;
 use crate::common;
@@ -189,7 +190,7 @@ pub fn drawn_rhythm(id: u32, day: u32) -> Rhythm {
     let mut u = common::hashed_draws(id, 2);
     let mut normal = || {
         let (a, b) = (u().max(1e-6), u());
-        (-2.0 * a.ln()).sqrt() * (std::f32::consts::TAU * b).cos()
+        (-2.0 * a.d_ln()).sqrt() * (std::f32::consts::TAU * b).d_cos()
     };
     let rise_h = (6.0 + 0.8 * normal()).clamp(4.0, 9.0);
     let bed_h = (rise_h + 16.0 + normal()).clamp(19.5, 26.5);
@@ -825,7 +826,7 @@ fn packs(ctx: &ReducerContext, map: &living_rules::map::Map, packs: &[SeedPack],
             });
         }
         for i in (1..refs.len()).rev() {
-            refs.swap(i, rng(ctx).gen_range(0..=i));
+            refs.swap(i, rng(ctx).gen_range(0..=i as u32) as usize);
         }
         let outside = |q: (f32, f32)| settlements.iter().all(|s| common::dist(q, (s.x, s.y)) > s.radius_m + 15.0);
         let in_band = |q: (f32, f32)| band.map_or(true, |(at, b)| (b.from_m..=b.to_m).contains(&common::dist(q, at)));
@@ -834,7 +835,7 @@ fn packs(ctx: &ReducerContext, map: &living_rules::map::Map, packs: &[SeedPack],
             (0..tries).find_map(|_| {
                 let ang: f32 = rng(ctx).gen_range(0.0..std::f32::consts::TAU);
                 let d: f32 = rng(ctx).gen_range(lo..hi.max(lo + 1.0));
-                let q = (r.0 + ang.cos() * d, r.1 + ang.sin() * d);
+                let q = (r.0 + ang.d_cos() * d, r.1 + ang.d_sin() * d);
                 (map.free(q.0, q.1) && outside(q) && in_band(q) && clear_of_roads(map, q, p.road_clear_m)).then_some((q, r))
             })
         };
@@ -997,6 +998,15 @@ pub struct Habitat {
 thread_local! {
     /// The seed's habitats, with the settlements to keep wild animals out of (centre, radius).
     static HABITATS: std::cell::RefCell<Option<(std::collections::BTreeMap<String, Habitat>, Vec<(f32, f32, f32)>)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    DRAWS.with(|c| *c.borrow_mut() = None);
+    ACTIVE.with(|c| *c.borrow_mut() = None);
+    NEWCOMER.with(|c| *c.borrow_mut() = None);
+    RESOURCE_SCALE.with(|c| c.borrow_mut().clear());
+    HABITATS.with(|c| *c.borrow_mut() = None);
 }
 
 pub fn young_instinct(kind: &str) -> String {
@@ -1225,7 +1235,7 @@ fn animal_ground(map: &living_rules::map::Map, kind: &str, x: i32, y: i32) -> bo
         let (habitats, settlements) = h.as_ref()?;
         let hab = habitats.get(kind)?;
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        Some(hab.ground.iter().any(|g| g == t.name()) && !(hab.wild && settlements.iter().any(|s| (px - s.0).hypot(py - s.1) < s.2)))
+        Some(hab.ground.iter().any(|g| g == t.name()) && !(hab.wild && settlements.iter().any(|s| (px - s.0).d_hypot(py - s.1) < s.2)))
     });
     if let Some(ok) = seeded {
         return ok;
@@ -1751,7 +1761,7 @@ fn spawn_resources_in(ctx: &ReducerContext, map: &living_rules::map::Map, rows: 
     // `rng` cost a lookup apiece).
     let mut shuffle = StdRng::seed_from_u64(rng(ctx).next_u64());
     for i in (1..rng_tiles.len()).rev() {
-        let j = shuffle.gen_range(0..=i);
+        let j = shuffle.gen_range(0..=i as u32) as usize;
         rng_tiles.swap(i, j);
     }
     let mut counts = std::collections::HashMap::<&str, u32>::new();
@@ -1804,10 +1814,10 @@ const SYLLABLES: [&str; 40] = [
 fn fresh_name(ctx: &ReducerContext) -> String {
     let used: std::collections::HashSet<String> = ctx.db.character().kind().filter("person").map(|c| c.name).collect();
     loop {
-        let n = rng(ctx).gen_range(2..=3);
+        let n = rng(ctx).gen_range(2u32..=3);
         let mut name = String::new();
         for _ in 0..n {
-            name.push_str(SYLLABLES[rng(ctx).gen_range(0..SYLLABLES.len())]);
+            name.push_str(SYLLABLES[rng(ctx).gen_range(0..SYLLABLES.len() as u32) as usize]);
         }
         let mut c = name.chars();
         let name = c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default();
@@ -1835,13 +1845,13 @@ fn homestead(ctx: &ReducerContext, map: &living_rules::map::Map, taken: &[(f32, 
                 continue;
             }
             let p = (x as f32 + 0.5, y as f32 + 0.5);
-            if taken.iter().any(|q| (q.0 - p.0).hypot(q.1 - p.1) < 24.0) {
+            if taken.iter().any(|q| (q.0 - p.0).d_hypot(q.1 - p.1) < 24.0) {
                 continue;
             }
-            let d = |r: &(String, f32, f32)| (r.1 - p.0).hypot(r.2 - p.1);
+            let d = |r: &(String, f32, f32)| (r.1 - p.0).d_hypot(r.2 - p.1);
             let berries = food.iter().filter(|r| r.0 == "berry_bush" && d(r) < 10.0).count() as f32;
             let fish = food.iter().any(|r| r.0 == "fishing_spot" && d(r) < 14.0);
-            let score = berries.min(6.0) + if fish { 3.0 } else { 0.0 } - (p.0 - cx).hypot(p.1 - cy) / 40.0;
+            let score = berries.min(6.0) + if fish { 3.0 } else { 0.0 } - (p.0 - cx).d_hypot(p.1 - cy) / 40.0;
             if score > best.1 {
                 best = (p, score);
             }
@@ -1932,7 +1942,7 @@ fn buildings(ctx: &ReducerContext, map: &living_rules::map::Map, t: &SeedTown, l
         }
         let spot = (5..=12)
             .flat_map(|r| (0..16).map(move |k| (r as f32, (k as f32 + i as f32 * 0.37) * std::f32::consts::TAU / 16.0)))
-            .map(|(r, a)| ((center.0 + r * a.cos()).floor() + 0.5, (center.1 + r * a.sin()).floor() + 0.5))
+            .map(|(r, a)| ((center.0 + r * a.d_cos()).floor() + 0.5, (center.1 + r * a.d_sin()).floor() + 0.5))
             .find(|p| map.walkable(p.0 as i32, p.1 as i32) && map.walkable(p.0 as i32 + 1, p.1 as i32) && taken.iter().all(|q| common::dist(*q, *p) >= 3.0));
         let Some(at) = spot else {
             log::warn!("{}: no room for {}", t.name, b.name);
@@ -2028,12 +2038,12 @@ fn drawn_households(ctx: &ReducerContext, map: &living_rules::map::Map, t: &Seed
     let center = layout.center;
     let mut roles: Vec<String> = t.occupations.iter().flat_map(|(o, n)| std::iter::repeat(o.clone()).take(*n as usize)).collect();
     for i in (1..roles.len()).rev() {
-        let j = rng(ctx).gen_range(0..=i);
+        let j = rng(ctx).gen_range(0..=i as u32) as usize;
         roles.swap(i, j);
     }
     let mut households: Vec<Vec<String>> = Vec::new();
     while !roles.is_empty() {
-        let n = rng(ctx).gen_range(2..=4).min(roles.len());
+        let n = (rng(ctx).gen_range(2u32..=4) as usize).min(roles.len());
         households.push(roles.drain(..n).collect());
     }
     let mut ids = Vec::new();

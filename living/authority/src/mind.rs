@@ -1,6 +1,7 @@
 //! Reducers used by LLM mind services. A mind may act only for characters it controls.
 //! Graphs are validated here; untrusted model output never changes world facts directly.
 
+use living_rules::det::Det;
 use crate::act::{ACT, ORPHAN};
 use crate::tables::*;
 use crate::{common, perceive};
@@ -782,7 +783,7 @@ fn reach(ctx: &ReducerContext, actor: u32, other: u32, now: u64) -> Reach {
             r.other_m = c.dist.round();
             r.other_where = common::direction(at, c.pos).to_string();
             if r.speed > 0.0 && c.dist > 0.5 {
-                let off = living_rules::steer::wrap((c.pos.1 - at.1).atan2(c.pos.0 - at.0) - common::heading_at(&b, now)).abs();
+                let off = living_rules::steer::wrap((c.pos.1 - at.1).d_atan2(c.pos.0 - at.0) - common::heading_at(&b, now)).abs();
                 r.toward = if off < std::f32::consts::FRAC_PI_3 {
                     1
                 } else if off > 2.0 * std::f32::consts::FRAC_PI_3 {

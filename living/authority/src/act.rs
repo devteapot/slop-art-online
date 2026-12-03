@@ -2,6 +2,7 @@
 //! damage, death and remains. Every outcome is reported back to the behavior node that
 //! requested it (`mind_state.last`) and to perceiving witnesses.
 
+use living_rules::det::Det;
 use crate::motion::{self, Event, Goal, IDLE};
 use crate::perceive::{self, percept, witnessed};
 use crate::tables::*;
@@ -889,8 +890,8 @@ fn intent_check(ctx: &ReducerContext, id: u32, skill: &str, target: &Resolved, s
         let map = common::map(ctx);
         let from = target.at;
         let open = [0.0f32, 0.6, -0.6, 1.2, -1.2].into_iter().any(|spread| {
-            let base = (here.1 - from.1).atan2(here.0 - from.0) + spread;
-            map.free(here.0 + base.cos() * 1.5, here.1 + base.sin() * 1.5)
+            let base = (here.1 - from.1).d_atan2(here.0 - from.0) + spread;
+            map.free(here.0 + base.d_cos() * 1.5, here.1 + base.d_sin() * 1.5)
         });
         if !open && dist(here, from) < spacing.distance.unwrap_or(BACK_OFF_M) {
             return Err("cornered".into());
@@ -1012,6 +1013,11 @@ thread_local! {
     static REFUSAL: std::cell::Cell<&'static str> = const { std::cell::Cell::new(living_rules::outcome::act::REFUSED) };
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    REFUSAL.with(|c| c.set(living_rules::outcome::act::REFUSED));
+}
+
 fn refuse(code: &'static str) {
     REFUSAL.with(|r| r.set(code));
 }
@@ -1118,7 +1124,7 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
                 })
             };
             let faced = common::facing_at(&me, now);
-            let f = face.unwrap_or((faced.cos(), faced.sin()));
+            let f = face.unwrap_or((faced.d_cos(), faced.d_sin()));
             target = Resolved::point((here.0 + f.0, here.1 + f.1));
         }
         _ if aim == Aim::Dash => {
@@ -1133,13 +1139,13 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
                 .and_then(|a| ctx.db.body().id().find(a.id))
                 .map(|b| pos(&b, now));
             let from = threat.unwrap_or((here.0 - 1.0, here.1));
-            let away = (here.1 - from.1).atan2(here.0 - from.0);
+            let away = (here.1 - from.1).d_atan2(here.0 - from.0);
             let map = common::map(ctx);
             let side: f32 = if crate::seed::rng(ctx).gen_range(0..2) == 0 { 1.2 } else { -1.2 };
             let mut pick = None;
             for spread in [side, -side, 0.0, side * 2.0] {
                 let ang = away + spread;
-                let p = (here.0 + ang.cos() * len, here.1 + ang.sin() * len);
+                let p = (here.0 + ang.d_cos() * len, here.1 + ang.d_sin() * len);
                 if map.free(p.0, p.1) {
                     pick = Some(p);
                     break;
@@ -1159,7 +1165,7 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
             for k in 0..12 {
                 let ang: f32 = if keep && k < 6 { me.heading + crate::seed::rng(ctx).gen_range(-turn..turn) } else { crate::seed::rng(ctx).gen_range(0.0..std::f32::consts::TAU) };
                 let r: f32 = crate::seed::rng(ctx).gen_range(3.0..9.0);
-                let p = (here.0 + ang.cos() * r, here.1 + ang.sin() * r);
+                let p = (here.0 + ang.d_cos() * r, here.1 + ang.d_sin() * r);
                 if map.free(p.0, p.1) {
                     pick = Some(p);
                     break;
@@ -1174,8 +1180,8 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
             let clear = common::laws(ctx).flee_clear;
             let map = common::map(ctx);
             let open = [0.0f32, 0.6, -0.6, 1.2, -1.2].into_iter().any(|spread| {
-                let base = (here.1 - from.1).atan2(here.0 - from.0) + spread;
-                map.free(here.0 + base.cos() * clear, here.1 + base.sin() * clear)
+                let base = (here.1 - from.1).d_atan2(here.0 - from.0) + spread;
+                map.free(here.0 + base.d_cos() * clear, here.1 + base.d_sin() * clear)
             });
             if !open {
                 return Err("cornered".into());

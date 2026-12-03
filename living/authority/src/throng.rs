@@ -16,6 +16,7 @@
 //! second) writes the cells again from the rows. [`ANY`] says whether rows may exist, so the
 //! law's kill switch costs nothing while there are none; a fresh instance asks the table once.
 
+use living_rules::det::Det;
 use crate::common::{self, NearCreature};
 use crate::tables::*;
 use living_rules::look::{cloth_index, CLOTH, NO_CLOTH};
@@ -44,6 +45,12 @@ thread_local! {
     static LAST: RefCell<BTreeMap<u32, Vec<u32>>> = const { RefCell::new(BTreeMap::new()) };
     /// Whether `seen_throng` may hold rows (`None`: not known in this instance).
     static ANY: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    LAST.with(|c| c.borrow_mut().clear());
+    ANY.with(|c| c.set(None));
 }
 
 /// About how many: exact to 5, then to the nearest 5.
@@ -188,7 +195,7 @@ pub fn cells(here: (f32, f32), throng: &[NearCreature], moving: impl Fn(u32) -> 
 fn row_of(cell: u32, size: u8, cs: &[&NearCreature], moving: &impl Fn(u32) -> Option<(f32, f32)>, fighting: &impl Fn(u32) -> bool, cloth: &impl Fn(u32) -> u8) -> (Cell6, (f32, f32)) {
     let n = cs.len().max(1);
     let (cx, cy) = (cs.iter().map(|c| c.pos.0).sum::<f32>() / n as f32, cs.iter().map(|c| c.pos.1).sum::<f32>() / n as f32);
-    let spread = cs.iter().map(|c| (c.pos.0 - cx).hypot(c.pos.1 - cy)).fold(0.0f32, f32::max) * 2.0;
+    let spread = cs.iter().map(|c| (c.pos.0 - cx).d_hypot(c.pos.1 - cy)).fold(0.0f32, f32::max) * 2.0;
     let (mut vx, mut vy, mut movers, mut fighters, mut kinds) = (0.0f32, 0.0f32, 0usize, 0usize, 0u8);
     let mut of_kind = [0usize; 4];
     for c in cs {
@@ -209,8 +216,8 @@ fn row_of(cell: u32, size: u8, cs: &[&NearCreature], moving: &impl Fn(u32) -> Op
         kinds |= bit;
         of_kind[slot] += 1;
     }
-    let heading = if movers * 2 >= cs.len() && movers > 0 && (vx / movers as f32).hypot(vy / movers as f32) >= HEADING_MIN_MPS {
-        ((vy.atan2(vx).to_degrees() / 45.0).round().rem_euclid(8.0)) as u8
+    let heading = if movers * 2 >= cs.len() && movers > 0 && (vx / movers as f32).d_hypot(vy / movers as f32) >= HEADING_MIN_MPS {
+        ((vy.d_atan2(vx).to_degrees() / 45.0).round().rem_euclid(8.0)) as u8
     } else {
         STILL
     };

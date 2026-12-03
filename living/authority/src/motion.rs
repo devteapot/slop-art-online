@@ -11,6 +11,7 @@
 //! (among other bodies, chasing, fighting). Changing goals keeps the current heading and
 //! speed, so one movement flows into the next instead of stopping and restarting.
 
+use living_rules::det::Det;
 use crate::common::{self, dist};
 use crate::tables::*;
 use living_rules::map::{chunk_of, Map};
@@ -417,8 +418,8 @@ fn set_motion(b: &mut Body, heading: f32, speed: f32, turn: f32, turn_s: f32) {
     b.heading = heading;
     b.turn = if turn_s > 0.0 { turn } else { 0.0 };
     b.turn_s = if turn != 0.0 { turn_s } else { 0.0 };
-    b.vx = speed * heading.cos();
-    b.vy = speed * heading.sin();
+    b.vx = speed * heading.d_cos();
+    b.vy = speed * heading.d_sin();
 }
 
 fn halt(b: &mut Body) {
@@ -477,7 +478,7 @@ fn separate(ctx: &ReducerContext, id: u32, p: (f32, f32), dir: f32, exclude: u32
     if r <= 0.0 || moves.separation_weight <= 0.0 {
         return (dir, false);
     }
-    let (ux, uy) = (dir.cos(), dir.sin());
+    let (ux, uy) = (dir.d_cos(), dir.d_sin());
     let (mut sx, mut sy, mut n) = (0.0f32, 0.0f32, 0);
     for c in common::creatures_near(ctx, p, r, now) {
         if c.id == id || c.id == exclude {
@@ -498,7 +499,7 @@ fn separate(ctx: &ReducerContext, id: u32, p: (f32, f32), dir: f32, exclude: u32
         return (dir, false);
     }
     let w = moves.separation_weight;
-    ((uy + w * sy).atan2(ux + w * sx), true)
+    ((uy + w * sy).d_atan2(ux + w * sx), true)
 }
 
 /// The push away from others of the body's own kind that it sees within its goal's `apart`
@@ -521,7 +522,7 @@ fn apart_push(ctx: &ReducerContext, b: &Body, st: &Steer, p: (f32, f32), now: u6
 }
 
 fn angle(from: (f32, f32), to: (f32, f32)) -> f32 {
-    (to.1 - from.1).atan2(to.0 - from.0)
+    (to.1 - from.1).d_atan2(to.0 - from.0)
 }
 
 /// Where a goal held by perception (`FLAG_SIGHT`) aims now.
@@ -947,7 +948,7 @@ fn steer_update(ctx: &ReducerContext, b: &mut Body, st: &mut Steer, now: u64, la
         GOAL_DIRECTION => {
             // The way it is told to go, at full speed: a held look (`human_face`) turns only the
             // facing (`settle_face`), never the travel.
-            let way = st.gy.atan2(st.gx);
+            let way = st.gy.d_atan2(st.gx);
             let (dir, crowded) = separate(ctx, b.id, p, way, 0, &moves, now);
             let max_dt = if crowded { laws.steer_s.min(1.0 / laws.crowd_hz) } else { laws.steer_s };
             want = Some(Want { dir, speed: b.speed.max(0.1), agile, max_dt });
@@ -1080,6 +1081,12 @@ thread_local! {
     /// again within `UNREACHABLE_MS` fails at once with the same reason instead of searching
     /// the whole budget again every second. Only a cache: a lost entry costs one search.
     static UNREACHABLE: std::cell::RefCell<std::collections::HashMap<(u32, i32, i32), u64>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    RESUMED.with(|c| *c.borrow_mut() = Default::default());
+    UNREACHABLE.with(|c| c.borrow_mut().clear());
 }
 const UNREACHABLE_MS: u64 = 15_000;
 
@@ -1235,8 +1242,8 @@ pub fn face(ctx: &ReducerContext, id: u32, toward: (f32, f32), now: u64) {
     }
     let before = b.chunk;
     anchor(&mut b, now);
-    let want = (toward.1 - b.y).atan2(toward.0 - b.x);
-    if (toward.0 - b.x).hypot(toward.1 - b.y) < 0.05 {
+    let want = (toward.1 - b.y).d_atan2(toward.0 - b.x);
+    if (toward.0 - b.x).d_hypot(toward.1 - b.y) < 0.05 {
         return;
     }
     let rate = common::moves_of(ctx, id, now).turn_rate.max(0.5);
@@ -1346,7 +1353,7 @@ pub fn look(ctx: &ReducerContext, id: u32, dir: Option<(f32, f32)>, now: u64) ->
     let (mut st, exists) = load_steer(ctx, id);
     let laws = common::laws(ctx);
     let slack = laws.look_slack_deg.to_radians();
-    let want = dir.and_then(|(x, y)| (x.is_finite() && y.is_finite() && x.hypot(y) > 1e-3).then(|| y.atan2(x)));
+    let want = dir.and_then(|(x, y)| (x.is_finite() && y.is_finite() && x.d_hypot(y) > 1e-3).then(|| y.d_atan2(x)));
     let Some(b) = ctx.db.body().id().find(id) else { return Err("no body".into()) };
     let moving = b.vx != 0.0 || b.vy != 0.0;
     let walking = st.goal == GOAL_DIRECTION;
@@ -1375,7 +1382,7 @@ pub fn look(ctx: &ReducerContext, id: u32, dir: Option<(f32, f32)>, now: u64) ->
         start(ctx, id, Goal { kind: GOAL_DIRECTION, target: 0, at: (gx, gy), keep: 0.0, speed, flags, pace, far: 0.0, apart: 0.0 }, now).map(|_| ())
     } else if let (Some(w), false) = (want, moving) {
         let p = common::pos(&b, now);
-        face(ctx, id, (p.0 + w.cos(), p.1 + w.sin()), now);
+        face(ctx, id, (p.0 + w.d_cos(), p.1 + w.d_sin()), now);
         Ok(())
     } else {
         // A release while standing keeps the facing; a look during a glide or a dash is taken

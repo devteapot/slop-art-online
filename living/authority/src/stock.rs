@@ -38,6 +38,11 @@ thread_local! {
     static LOOKED: RefCell<HashMap<u32, (u32, u64)>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+pub(crate) fn reset_caches() {
+    LOOKED.with(|c| c.borrow_mut().clear());
+}
+
 fn bears(ctx: &ReducerContext, n: &ResourceNode, now: u64) -> bool {
     common::amount_now(ctx, &common::stock_of(ctx, n), now) >= 1.0
 }
