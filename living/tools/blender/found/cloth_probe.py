@@ -72,7 +72,7 @@ def outside(points, faces, outer, inner, registration):
     a, b, c = points[tris].transpose(1,0,2)
     normal = np.cross(b-a,c-a)
     emerged = np.einsum("ij,ij->i",points[ids]-a,normal) > 1e-6 * np.linalg.norm(normal,axis=1)
-    return len(np.union1d(ids[emerged],crossings(points,faces,outer,inner)))
+    return np.union1d(ids[emerged],crossings(points,faces,outer,inner))
 
 
 def selftest():
@@ -83,9 +83,9 @@ def selftest():
     assert len(crossings(points, faces, [0], [1])) == 0
     points[3:,2] = -.01
     registration = covered(points, faces, [0], [1])
-    assert outside(points, faces, [0], [1], registration) == 0
+    assert len(outside(points, faces, [0], [1], registration)) == 0
     points[3:,2] = .01
-    assert outside(points, faces, [0], [1], registration) == 3
+    assert len(outside(points, faces, [0], [1], registration)) == 3
 
 
 def probe(source):
@@ -167,6 +167,8 @@ def probe(source):
     skin_mask = np.isin(mats,[0,6])
     skin_coverage = covered(rest,faces,shell,skin_mask)
     leg_coverage = covered(rest,faces,skirt,mats==3)
+    bone_names = np.array([nodes[i]["name"] for i in skin["joints"]])
+    owners = bone_names[indices[np.arange(len(ws)),ws.argmax(axis=1)]]
     result = {}
     for clip in ("walk","run","sit_ground","sword_slash","two_arm_reach"):
         samples = []
@@ -181,14 +183,28 @@ def probe(source):
             for t in np.linspace(0,max(ts[-1] for _,ts,_ in channels),13):
                 samples.append((float(t),{k:v[np.abs(ts-t).argmin()] for k,ts,v in channels}))
         rows = []
+        locations = []
         strain = {k:[] for k in edges}
         for t, pose in samples:
             p = posed(pose)
-            rows.append([round(t,4),outside(p,faces,shell,skin_mask,skin_coverage),outside(p,faces,skirt,mats==3,leg_coverage)])
+            from mathutils.bvhtree import BVHTree
+            hits = outside(p,faces,shell,skin_mask,skin_coverage)
+            legs = outside(p,faces,skirt,mats==3,leg_coverage)
+            rows.append([round(t,4),len(hits),len(legs)])
+            location = {}
+            if len(hits):
+                shell_faces = faces[shell]
+                tree = BVHTree.FromPolygons(p.tolist(),shell_faces.tolist(),all_triangles=True)
+                for vertex in hits:
+                    triangle = shell_faces[tree.find_nearest(p[vertex])[2]]
+                    names = owners[triangle].tolist()
+                    key = owners[vertex] + " against " + max(names,key=names.count)
+                    location[key] = location.get(key,0) + 1
+            locations.append(location)
             for region, e in edges.items():
                 valid = refs[region] > 1e-5
                 strain[region].extend(lengths(p,e)[valid]/refs[region][valid])
-        result[clip] = {"seconds_skin_leggings":rows,"strain_p05_p95":{k:np.percentile(v,[5,95]).round(4).tolist() for k,v in strain.items()}}
+        result[clip] = {"skin_regions":locations,"seconds_skin_leggings":rows,"strain_p05_p95":{k:np.percentile(v,[5,95]).round(4).tolist() for k,v in strain.items()}}
     return result
 
 
