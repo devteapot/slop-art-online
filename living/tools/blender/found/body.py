@@ -255,8 +255,8 @@ def generate(args):
     panels = {}
     for i, (face, _) in enumerate(faces):
         key = face[0]
-        if key[0] == "gore":
-            panels.setdefault((key[1], key[4]), []).append(i)
+        if key[0] in ("gore", "underfold"):
+            panels.setdefault((key[:2], key[4]), []).append(i)
     faces = [([ids[k] for k in face], "band" if args.outfit == "none" and face[0][:2] == ("T", 2) else m) for face, m in faces]
 
     def coords(params):
@@ -388,7 +388,7 @@ def generate(args):
         from clothing import bind_skirt
         hem_height = points[ids["L", 2, 4], 2] - 0.032
         base, normals, js, ws, targets, triangles = bind_skirt(
-            hem_height, base, normals, js, ws, targets, triangles, MATERIALS
+            hem_height, base, normals, js, ws, targets, triangles, MATERIALS, args.level
         )
     primitives = []
     for m in range(len(MATERIALS)):

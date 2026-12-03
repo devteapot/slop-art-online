@@ -93,12 +93,28 @@ def pattern(faces, outfit):
                             face = [corner(r-1,j),corner(r,j),corner(r,j+1),corner(r-1,j+1)]
                             if (face_side == "front") == (side == "L"):
                                 face.reverse()
-                            result.append((face, "band" if r==3 else "top"))
+                            result.append((face, "top"))
+        # The underfold closes the centre seam between the thigh-borne
+        # leaves. Its waist is sewn in and its lower corners float.
+        for facing, q in (("front", 1), ("back", 7)):
+            for r in range(4):
+                for col in range(5):
+                    key = ("underfold", "L", r, col, facing)
+                    anchors[key] = ("L", 2, q)
+                    if r and col:
+                        face = [("underfold", "L", a, b, facing) for a, b in
+                                ((r-1,col-1),(r,col-1),(r,col),(r-1,col))]
+                        if facing == "front":
+                            face.reverse()
+                        result.append((face, "band" if r == 3 else "top"))
     return result, anchors
 
 
 def garment_weights(key, anchor, point, outfit, original):
     """Skin the floating edges and the trouser rise at their actual attachments."""
+    if key[0] == "underfold":
+        # The short recessed facing closes the centre between the moving leaves.
+        return {"J_Bip_C_Hips": 1.0}
     if key[0] == "gore":
         joint = "R" if key[1]=="RL" else "L"
         share = (0.25, 0.50, 0.89, 0.89)[key[2]]
@@ -178,6 +194,21 @@ def tailor(v, anchors, outfit):
                     p[:2] += (p - center)[:2] * (0.07 if r in (3, 4, 7, 8) else 0.055)
     for key, anchor in anchors.items():
         name, side, row, i = key[:4]
+        if name == "underfold":
+            front = key[4] == "front"
+            radius = abs(v["T", 0, 4][0])
+            rail = v["L", 2, 1 if front else 7]
+            top = v["T", 2, 0 if front else 8]
+            p = rail.copy()
+            p[0] = radius * (-0.3, -0.15, 0, 0.15, 0.3)[i]
+            floor = rail[2] + 0.013
+            if row == 0:
+                p[1], p[2] = top[1] * 0.98, top[2] - 0.006
+            else:
+                p[1] = rail[1] * (0.8232, 0.84, 0.8652, 0.84, 0.8232)[i]
+                p[2] = floor + (0.11, 0.013, 0)[row - 1]
+            v[key] = p
+            continue
         if name == "gore":
             front = key[4] == "front"
             sign = 1 if side == "L" else -1
@@ -267,22 +298,38 @@ def fit_shirt_vent(points, js, ws, names, reference, poses):
     return offsets
 
 
-def bind_skirt(height, base, normals, joints, weights, targets, triangles, materials):
+def bind_skirt(height, base, normals, joints, weights, targets, triangles, materials, level):
     """Cut the skirt on the limit surface so its side keeps the fitted thigh silhouette."""
     top, hose, band = (list(materials).index(name) for name in ("top", "shorts", "band"))
     side_material = len(materials)
     vertices = list(base)
+    # On a near mesh the facing follows the front and back of the thigh.
+    # At far resolution the same vent occupies less than one cage segment.
+    lift = 0.0
+    if level > 1:
+        side = np.clip((np.abs(normals[:, 0]) - 0.28) / 0.40, 0, 1)
+        lift = 0.025 * (1 - side**2 * (3 - 2*side))
+        # The back branches turn away from the hanging fingers.
+        free = np.clip((0.105 - np.abs(base[:, 0])) / 0.036, 0, 1)
+        rear = np.clip((base[:, 2] + 0.025) / 0.045, 0, 1)
+        lift *= 1 - rear**2 * (3 - 2*rear) * (1 - free**2 * (3 - 2*free))
+    distance = list(base[:, 1] - height - lift)
     parents = []
     cuts = {}
     seams = set()
     result = []
 
     def intersection(a, b):
+        if abs(distance[a]) < 1e-8:
+            return a
+        if abs(distance[b]) < 1e-8:
+            return b
         key = (min(a, b), max(a, b))
         if key not in cuts:
-            t = (height - vertices[a][1]) / (vertices[b][1] - vertices[a][1])
+            t = -distance[a] / (distance[b] - distance[a])
             cuts[key] = len(vertices)
             vertices.append(vertices[a] + t * (vertices[b] - vertices[a]))
+            distance.append(0.0)
             parents.append((a, b, t))
         return cuts[key]
 
@@ -293,12 +340,12 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
         face = list(face)
         upper, lower = [], []
         for a, b in zip(face, face[1:] + face[:1]):
-            ay, by = vertices[a][1], vertices[b][1]
-            if ay >= height:
+            ay, by = distance[a], distance[b]
+            if ay >= 0:
                 upper.append(a)
-            if ay <= height:
+            if ay <= 0:
                 lower.append(a)
-            if min(ay, by) < height < max(ay, by):
+            if min(ay, by) < 0 < max(ay, by):
                 cut = intersection(a, b)
                 upper.append(cut)
                 lower.append(cut)
@@ -306,7 +353,7 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
             for i in range(1, len(polygon) - 1):
                 result.append(([polygon[0], polygon[i], polygon[i + 1]], fabric))
         for a, b in zip(upper, upper[1:] + upper[:1]):
-            if a != b and max(abs(vertices[i][1] - height) for i in (a, b)) < 1e-8:
+            if a != b and max(abs(distance[i]) for i in (a, b)) < 1e-8:
                 seams.add((a, b))
 
     def interpolate(array):
@@ -333,12 +380,26 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
     shapes = [(interpolate(delta), interpolate(dn)) for delta, dn in targets]
     # The turned edge shares the same skin weights across its width. The
     # centre pieces carry their own binding where they overlap this seam.
-    outer = [(a, b) for a, b in sorted(seams) if abs((base[a, 0] + base[b, 0]) / 2) > 0.050]
+    minimum_x = 0.050 if level > 1 else 0.080
+    outer = [(a, b) for a, b in sorted(seams)
+             if abs((base[a, 0] + base[b, 0]) / 2) > minimum_x
+             and abs((normals[a, 0] + normals[b, 0]) / 2) < 0.89]
     edge = np.array(sorted({i for pair in outer for i in pair}))
     new = {i: len(base) + k for k, i in enumerate(edge)}
-    tangent = np.array([0., 1., 0.]) - normals[edge] * normals[edge, 1, None]
+    # Turn at right angles to the cut even as it curves round a vent.
+    if level == 1:
+        tangent = np.array([0., 1., 0.]) - normals[edge] * normals[edge, 1, None]
+    else:
+        along = np.zeros_like(base)
+        for a, b in sorted(seams):
+            direction = base[b] - base[a]
+            direction /= max(np.linalg.norm(direction), 1e-10)
+            along[a] += direction
+            along[b] += direction
+        tangent = np.cross(along[edge], normals[edge])
+        tangent *= np.where(tangent[:, 1:2] < 0, -1., 1.)
     tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
-    rim = base[edge] + 0.013 * tangent + 0.0007 * normals[edge]
+    rim = base[edge] + 0.012 * tangent + 0.0007 * normals[edge]
     for a, b in outer:
         result.extend((([a, b, new[b]], band), ([a, new[b], new[a]], band)))
 
