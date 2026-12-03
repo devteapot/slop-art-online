@@ -253,6 +253,7 @@ def probe(source, control=None, clips=None):
         islands.append(island)
     bone_names = np.array([nodes[i]["name"] for i in skin["joints"]])
     bone_labels = np.array([name.rsplit("_", 1)[-1] for name in bone_names])
+    hip = np.linalg.inv(ibm)[[nodes[i]["name"] for i in skin["joints"]].index("J_Bip_L_UpperLeg"), 1, 3]
     regions = {"skirt hem": set(), "belt": set(), "sleeve trim": set(), "collar": set()}
     for island in islands:
         vertices = np.array(sorted(island))
@@ -260,7 +261,9 @@ def probe(source, control=None, clips=None):
             indices[vertices].ravel(), weights=ws[vertices].ravel(), minlength=len(bone_names)
         )
         dominant = bone_labels[votes.argmax()]
-        if dominant == "UpperLeg":
+        # A floating centre pleat can be supported at the pelvis while its
+        # binding sits down on the thigh. Count that island in the skirt.
+        if dominant == "UpperLeg" or (dominant == "Hips" and points[vertices, 1].mean() < 0.84 * hip):
             region = "skirt hem"
         elif dominant == "UpperArm":
             region = "sleeve trim"
@@ -281,7 +284,6 @@ def probe(source, control=None, clips=None):
     for region, vertices in regions.items():
         assert vertices, region
         edges[region] = np.array([(a, b) for a in vertices for b in adjacency[a] if a < b])
-    hip = np.linalg.inv(ibm)[[nodes[i]["name"] for i in skin["joints"]].index("J_Bip_L_UpperLeg"), 1, 3]
 
     def lengths(p, e):
         return np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1)

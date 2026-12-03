@@ -28,16 +28,6 @@ def opening_faces(face, row, tag, seam, mat, anchors):
     return result
 
 
-def panel_hem(face, anchors):
-    side = face[0][0]
-    lip = {k[2]: ("skirt", side, 0, k[2]) for k in face}
-    anchors.update({key: (side, 3, q) for q, key in lip.items()})
-    return [
-        ([k if k[1] == 3 else lip[k[2]] for k in face], "band"),
-        ([lip[k[2]] if k[1] == 3 else k for k in face], "shorts"),
-    ]
-
-
 def pattern(faces, outfit):
     openings = {
         ("T", 2): ("belt", "band"),
@@ -79,12 +69,9 @@ def pattern(faces, outfit):
                 mat = "top"
         if outfit == "tunic" and any(k[0] in ("C", "RC") for k in face):
             mat = "top"
-        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} in ({1, 2}, {2, 3}):
-            mat = "top"
-        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} == {3, 4}:
-            result.extend(panel_hem(face, anchors))
-        else:
-            result.append((face, mat))
+        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} in ({1, 2}, {2, 3}, {3, 4}):
+            mat = "skirt_side"
+        result.append((face, mat))
     # A small open brass clasp makes the leather sash read at play distance.
     # Four quads share corners and leave leather visible through the centre.
     for corner in range(4):
@@ -95,15 +82,14 @@ def pattern(faces, outfit):
         result.append((buckle, "band"))
     if outfit == "tunic":
         for side in ("L", "RL"):
-            for face_side, slots in (("front", (0, 1, 2)), ("back", (8, 7, 6))):
+            for face_side, slots in (("front", (0, 0, 1, 2, 3)), ("back", (8, 8, 7, 6, 5))):
                 def corner(r, j):
                     return ("gore", side, r, j, face_side)
                 for r in range(4):
-                    for j,q in enumerate(slots):
-                        key = corner(r, j)
-                        anchors[key] = (side, (1, 2, 3, 3)[r], q)
+                    for j, q in enumerate(slots):
+                        anchors[corner(r,j)] = (side, (1, 1, 2, 2)[r], q)
                     if r:
-                        for j in range(2):
+                        for j in range(len(slots)-1):
                             face = [corner(r-1,j),corner(r,j),corner(r,j+1),corner(r-1,j+1)]
                             if (face_side == "front") == (side == "L"):
                                 face.reverse()
@@ -115,7 +101,7 @@ def garment_weights(key, anchor, point, outfit, original):
     """Skin the floating edges and the trouser rise at their actual attachments."""
     if key[0] == "gore":
         joint = "R" if key[1]=="RL" else "L"
-        share = (0.38, 0.70, 0.74, 0.74)[key[2]]
+        share = (0.25, 0.50, 0.89, 0.89)[key[2]]
         return {f"J_Bip_{joint}_UpperLeg":share,"J_Bip_C_Hips":1-share}
     if key[0] == "cuff" or anchor[0] in ("A","RA") and anchor[1] in (2,3):
         side = "R" if anchor[0] == "RA" else "L"
@@ -156,9 +142,8 @@ def tailor(v, anchors, outfit):
             center = np.mean(ring, axis=0)
             for p in ring:
                 p[:] += (p - center) * ease
-    for r, ease in enumerate(
-        (0.02, 0.04, 0.045, 0.025, 0.09, 0.065, 0.050, 0.04, 0.034, 0.032, 0.030, 0.085)
-    ):
+    neckline = (0.047, 0.066) if outfit == "tunic" else (0.030, 0.085)
+    for r, ease in enumerate((0.02, 0.04, 0.045, 0.025, 0.09, 0.065, 0.050, 0.04, 0.034, 0.032, *neckline)):
         ring = [v["T", r, i] for i in range(NT)]
         center = np.mean(ring, axis=0)
         for q, p in enumerate(ring):
@@ -184,21 +169,6 @@ def tailor(v, anchors, outfit):
             p[0] += (p[0] - center[0]) * side_ease
             p[1] += (p[1] - center[1]) * ease
 
-    if outfit == "tunic":
-        for tag in ("L", "RL"):
-            ring = [v[tag, 3, q] for q in range(10)]
-            center = np.mean(ring, axis=0)
-            for q, p in enumerate(ring):
-                vent = max(0, 1 - abs(q - 4) / 2)
-                radial = p - center
-                fold = 0.18 + 0.085 * math.cos(q * math.pi)
-                p[0] += radial[0] * (fold + 0.32*vent)
-                p[1] += radial[1] * (fold if q<=4 else 0.02)
-                if q in (0, 8):
-                    p[1] += radial[1] * 0.28
-                if q == 9:
-                    p[0] = math.copysign(max(abs(p[0]), 0.028), center[0])
-                p[2] += (0.53 + 0.35 * vent) * (v[tag, 2, q][2] - p[2])
     if outfit == "shirt":
         for tag in ("L", "RL"):
             for r in range(2, 9):
@@ -211,17 +181,20 @@ def tailor(v, anchors, outfit):
         if name == "gore":
             front = key[4] == "front"
             sign = 1 if side == "L" else -1
-            r = (1, 2, 3, 3)[row]
             radius = abs(v["T", 0, 4][0])
             p = v[anchor].copy()
-            rail = v[side,r,1 if front else 7]
-            # Each free centre edge crosses the bind midline to overlap
-            # its partner when both thighs angle apart in a standing pose.
-            p[0] = sign*radius*((-0.02,-0.18,-0.26,-0.26)[row],0.14,0.43)[i]
-            p[1] = rail[1]*(0.94 if row==0 else (1.055 if i<2 else 1.01))
-            p[2] = rail[2] + radius*(0.47 if row==0 else (0.07 if row==2 else 0))
-            if row>=2:
-                p[2] += radius * (0.28 if i==0 else (0.19 if i==1 else 0.08))
+            rail = v[side, 2, 1 if front else 7]
+            x = (-0.1, 0.07, 0.22, 0.38, 0.4)[i]
+            p[0] = sign * radius * x
+            if row == 0:
+                top = v["T",2,0 if front else 8]
+                p[1] = top[1] * (1.0, 1.01, 1.00, 0.97, 0.91)[i]
+                p[2] = top[2] - 0.02 * radius
+            else:
+                p[1] = rail[1] * ((1.10, 1.17, 1.10, 1.05, 0.87) if front else
+                                  (1.02, 1.13, 1.04, 0.91, 0.74))[i]
+                hem = v[side,2,4][2] - 0.028
+                p[2] = hem + (0.12, 0.065, 0.05)[row - 1]
             v[key] = p
             continue
         if name == "clasp":
@@ -235,38 +208,29 @@ def tailor(v, anchors, outfit):
             p[1] -= width * 0.116
             v[key] = p
             continue
-        if name != "skirt":
-            tag, r, q = anchor
-            count = NT if tag == "T" else 10
-            center = np.mean([v[tag, r, j] for j in range(count)], axis=0)
-            radial = v[anchor] - center
-            if tag == "T" or tag.endswith("L"):
-                radial[2] = 0
-            offset = {
-                "belt": 0.10,
-                "collar": 0.16,
-                "boot": 0.18,
-                "cuff": 0.145,
-                "shirthem": 0.13,
-            }[name]
-            # Tops run upwards; legs and arms run outwards from the trunk.
-            travel = v[tag, r + 1, q] - v[anchor]
-            if name == "shirthem":
-                radial[0] *= 0.8
-                radial[1] *= 1 - math.sin(q * math.tau / NT)**2
-            if name in ("belt", "shirthem"):
-                side_arc = abs(math.sin(q * 2 * math.pi / NT))
-                radial[0] *= 1 - side_arc ** 3
-            distance = 0.40 if name == "belt" else 0.13
-            v[key] = v[anchor] + distance * travel + offset * radial
-            continue
-        p = v[anchor].copy()
-        lower = v[side, 4, i]
-        center = np.mean([v[side, 3, q] for q in range(10)], axis=0)
-        radial = p - center
-        p += 0.09 * (lower - p)
-        p[:2] += radial[:2] * 0.025
-        v[key] = p
+        tag, r, q = anchor
+        count = NT if tag == "T" else 10
+        center = np.mean([v[tag, r, j] for j in range(count)], axis=0)
+        radial = v[anchor] - center
+        if tag == "T" or tag.endswith("L"):
+            radial[2] = 0
+        offset = {
+            "belt": 0.10,
+            "collar": 0.16,
+            "boot": 0.18,
+            "cuff": 0.145,
+            "shirthem": 0.13,
+        }[name]
+        # Tops run upwards; legs and arms run outwards from the trunk.
+        travel = v[tag, r + 1, q] - v[anchor]
+        if name == "shirthem":
+            radial[0] *= 0.8
+            radial[1] *= 1 - math.sin(q * math.tau / NT)**2
+        if name in ("belt", "shirthem"):
+            side_arc = abs(math.sin(q * 2 * math.pi / NT))
+            radial[0] *= 1 - side_arc ** 3
+        distance = 0.40 if name == "belt" else 0.13
+        v[key] = v[anchor] + distance * travel + offset * radial
 
 
 def fit_shirt_vent(points, js, ws, names, reference, poses):
@@ -301,3 +265,86 @@ def fit_shirt_vent(points, js, ws, names, reference, poses):
         delta = strength[i] * (fitted - points[i])
         offsets[i] = delta * min(1.0, 0.008 / max(np.linalg.norm(delta), 1e-10))
     return offsets
+
+
+def bind_skirt(height, base, normals, joints, weights, targets, triangles, materials):
+    """Cut the skirt on the limit surface so its side keeps the fitted thigh silhouette."""
+    top, hose, band = (list(materials).index(name) for name in ("top", "shorts", "band"))
+    side_material = len(materials)
+    vertices = list(base)
+    parents = []
+    cuts = {}
+    seams = set()
+    result = []
+
+    def intersection(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in cuts:
+            t = (height - vertices[a][1]) / (vertices[b][1] - vertices[a][1])
+            cuts[key] = len(vertices)
+            vertices.append(vertices[a] + t * (vertices[b] - vertices[a]))
+            parents.append((a, b, t))
+        return cuts[key]
+
+    for face, material in triangles:
+        if material != side_material:
+            result.append((face, material))
+            continue
+        face = list(face)
+        upper, lower = [], []
+        for a, b in zip(face, face[1:] + face[:1]):
+            ay, by = vertices[a][1], vertices[b][1]
+            if ay >= height:
+                upper.append(a)
+            if ay <= height:
+                lower.append(a)
+            if min(ay, by) < height < max(ay, by):
+                cut = intersection(a, b)
+                upper.append(cut)
+                lower.append(cut)
+        for polygon, fabric in ((upper, top), (lower, hose)):
+            for i in range(1, len(polygon) - 1):
+                result.append(([polygon[0], polygon[i], polygon[i + 1]], fabric))
+        for a, b in zip(upper, upper[1:] + upper[:1]):
+            if a != b and max(abs(vertices[i][1] - height) for i in (a, b)) < 1e-8:
+                seams.add((a, b))
+
+    def interpolate(array):
+        out = list(array)
+        out.extend(array[a] + t * (array[b] - array[a]) for a, b, t in parents)
+        return np.asarray(out)
+
+    # Joint slots can have different meanings at the two ends of a mesh edge.
+    js, ws = list(joints), list(weights)
+    for a, b, t in parents:
+        influence = {}
+        for source, factor in ((a, 1 - t), (b, t)):
+            for joint, weight in zip(joints[source], weights[source]):
+                influence[joint] = influence.get(joint, 0) + weight * factor
+        ranked = sorted(influence, key=influence.get, reverse=True)[:4]
+        padding = [0] * (4 - len(ranked))
+        values = np.array([influence[joint] for joint in ranked] + padding)
+        js.append(ranked + padding)
+        ws.append(values / values.sum())
+
+    base = np.asarray(vertices)
+    normals = interpolate(normals)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    shapes = [(interpolate(delta), interpolate(dn)) for delta, dn in targets]
+    # The turned edge shares the same skin weights across its width. The
+    # centre pieces carry their own binding where they overlap this seam.
+    outer = [(a, b) for a, b in sorted(seams) if abs((base[a, 0] + base[b, 0]) / 2) > 0.050]
+    edge = np.array(sorted({i for pair in outer for i in pair}))
+    new = {i: len(base) + k for k, i in enumerate(edge)}
+    tangent = np.array([0., 1., 0.]) - normals[edge] * normals[edge, 1, None]
+    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
+    rim = base[edge] + 0.013 * tangent + 0.0007 * normals[edge]
+    for a, b in outer:
+        result.extend((([a, b, new[b]], band), ([a, new[b], new[a]], band)))
+
+    def extend(array):
+        array = np.asarray(array)
+        return np.vstack((array, array[edge]))
+
+    return (np.vstack((base, rim)), extend(normals), extend(js), extend(ws),
+            [(extend(delta), extend(dn)) for delta, dn in shapes], result)

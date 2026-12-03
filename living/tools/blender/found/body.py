@@ -147,16 +147,27 @@ def weights(key, point, mix):
     )
 
 
-def subdivide(points, faces, skin, level):
+def subdivide(points, faces, skin, level, panels=None):
     me = bpy.data.meshes.new("Body cage")
     me.from_pydata(points.tolist(), [], [f for f, m in faces])
-    for name in MATERIALS:
+    surface_names = list(MATERIALS)
+    if any(mat == "skirt_side" for _, mat in faces):
+        surface_names.append("skirt_side")
+    for name in surface_names:
         me.materials.append(bpy.data.materials.new(name))
     for poly, (_, mat) in zip(me.polygons, faces):
-        poly.material_index = list(MATERIALS).index(mat)
+        poly.material_index = surface_names.index(mat)
     bm = bmesh.new()
     bm.from_mesh(me)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # An open pleat has no enclosed volume to define its outward face.
+    if panels:
+        bm.faces.ensure_lookup_table()
+        for (_, facing), face_ids in panels.items():
+            outward = -1 if facing == "front" else 1
+            region = [bm.faces[i] for i in face_ids]
+            if outward * sum(face.normal.y * face.calc_area() for face in region) < 0:
+                bmesh.ops.reverse_faces(bm, faces=region)
     bm.to_mesh(me)
     bm.free()
     ob = bpy.data.objects.new("Body cage", me)
@@ -241,6 +252,11 @@ def generate(args):
         MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}
+    panels = {}
+    for i, (face, _) in enumerate(faces):
+        key = face[0]
+        if key[0] == "gore":
+            panels.setdefault((key[1], key[4]), []).append(i)
     faces = [([ids[k] for k in face], "band" if args.outfit == "none" and face[0][:2] == ("T", 2) else m) for face, m in faces]
 
     def coords(params):
@@ -264,7 +280,7 @@ def generate(args):
     if args.outfit != "none":
         skin = [garment_weights(k, anchors.get(k,k), p, args.outfit, original)
                 for k, p, original in zip(keys, points, skin)]
-    ob, evaluate = subdivide(points, faces, skin, args.level)
+    ob, evaluate = subdivide(points, faces, skin, args.level, panels)
 
     def surface(coords):
         me = evaluate(coords)
@@ -368,6 +384,12 @@ def generate(args):
         reference = undressed_reference(joints, names, mix, args.level)
         walking = np.array([pose_palette(doc, buf, indices, mats, "walk", t) for t in (1/6, 1/4)])
         base += fit_shirt_vent(shaped, js, ws, names, reference, walking)
+    if args.outfit == "tunic":
+        from clothing import bind_skirt
+        hem_height = points[ids["L", 2, 4], 2] - 0.032
+        base, normals, js, ws, targets, triangles = bind_skirt(
+            hem_height, base, normals, js, ws, targets, triangles, MATERIALS
+        )
     primitives = []
     for m in range(len(MATERIALS)):
         tri = [t for t, material in triangles if material == m]
