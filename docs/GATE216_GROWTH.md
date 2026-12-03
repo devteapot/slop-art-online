@@ -739,6 +739,91 @@ are in `~/slop-evidence/gate216-remains-fast-20261202.tar.zst` with a SHA-256 si
 This is a scripted authority cadence and growth measurement, not full
 product acceptance.
 
+### Timing of intervals over 25 ms
+
+This follow-up uses the accepted windows and the unchanged marker
+deduplication and consecutive-tick rules. It assigns each interval to
+its earlier server dispatch timestamp. The 500 ms bins use absolute
+server time modulo 500 ms. Minute bins use time since the start of the
+measurement window. Counts reconcile to 1,062 / 106,893 intervals for
+relay and 521 / 107,468 for memory off.
+
+| Interval start modulo 500 ms | Relay | Memory off |
+|---|---:|---:|
+| 0–50 ms | 90 | 39 |
+| 50–100 ms | 124 | 55 |
+| 100–150 ms | 100 | 52 |
+| 150–200 ms | 96 | 51 |
+| 200–250 ms | 119 | 67 |
+| 250–300 ms | 99 | 45 |
+| 300–350 ms | 108 | 54 |
+| 350–400 ms | 114 | 57 |
+| 400–450 ms | 82 | 37 |
+| 450–500 ms | 130 | 64 |
+
+Each phase bin contains about 10,700 measured intervals. Late steps occur
+in every bin. The peaks hold only 12.2% and 12.9% of each arm's late
+steps, and moving the timestamp to the end of the gap shifts the peaks.
+Of successive late-step gaps, 37 of 1,061 (relay) and 10 of 520 (memory
+off) were within 25 ms of 500 ms. This does not show a dominant
+wall-clock 500 ms phase. It does not rule out a wake schedule with its
+own phase or a wake that takes effect across ticks.
+
+| Elapsed minute | Relay | Memory off |
+|---:|---:|---:|
+| 1 | 5 | 2 |
+| 2 | 16 | 4 |
+| 3 | 28 | 9 |
+| 4 | 17 | 7 |
+| 5 | 22 | 14 |
+| 6 | 29 | 11 |
+| 7 | 33 | 19 |
+| 8 | 33 | 31 |
+| 9 | 26 | 12 |
+| 10 | 24 | 9 |
+| 11 | 25 | 13 |
+| 12 | 35 | 10 |
+| 13 | 33 | 15 |
+| 14 | 24 | 13 |
+| 15 | 40 | 21 |
+| 16 | 37 | 13 |
+| 17 | 35 | 22 |
+| 18 | 50 | 19 |
+| 19 | 43 | 21 |
+| 20 | 56 | 21 |
+| 21 | 35 | 24 |
+| 22 | 56 | 29 |
+| 23 | 60 | 17 |
+| 24 | 41 | 18 |
+| 25 | 61 | 34 |
+| 26 | 68 | 37 |
+| 27 | 23 | 16 |
+| 28 | 36 | 20 |
+| 29 | 35 | 22 |
+| 30 | 36 | 18 |
+
+The second half contains 672 of relay's 1,062 late steps and 331 of
+memory off's 521, about 63% in both. Both peaked in minute 26 (68 and 37).
+In relay, 211 late steps were in runs of at least two consecutive late
+intervals, versus 72 in memory off. Grouping by starts no more than
+500 ms apart instead gives 578 and 165 steps in multi-step bursts.
+Most late steps were not on adjacent ticks.
+
+Within ±1 s of elapsed minute boundaries, relay had 31 late intervals
+out of 3,568 (0.87%), and memory off had 10 of 3,588 (0.28%). UTC
+wall-clock minute boundaries had somewhat higher rates, 46 of 3,553
+(1.29%) and 25 of 3,576 (0.70%), but accounted for fewer than 5% of
+late steps in either arm. No recurring elapsed-minute boundary spike
+accounts for the late tail.
+
+The dispatch markers do not label authority systems or split execution
+from queue wait, and these unprofiled arms have no span records. The
+500 ms histogram cannot assign any late step to bystander wakes.
+Attribution would require a separate matched diagnostic with tick IDs
+on named phase spans, wake timestamps and counts, and ideally reducer
+execution and queue timing, correlated to the unchanged marker. It
+should retain an unprofiled control to check the instrumentation cost.
+
 ## Evidence
 
 - **Runs:** `~/slop-growth-diag/out/runs/{long-relay,long-main,long-relayfix,smoke-main}/`. Each holds `prof.jsonl`, `spans.json`, `ticks.json`, `mem.jsonl`, `cores.jsonl`, `ticks-watch.csv` (the marker), `battle-viewers.json` and the replica's module logs. Plus `out/driver.log` and the server logs.
