@@ -127,7 +127,7 @@ A preliminary sheet completed its photographs and failed while hashing a shirt s
 
 ## Iteration 3 — hip coverage and clip controls
 
-Tunic pattern `ff07fbfc9`, final shirt and generator `1a69f4b19`. [Figures, silhouettes and alternate outfit](cloth-3.png) · [Edges, lap and motion](cloth-3-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-3.json) · [Pose measurements, checks and fit trials](evidence/cloth-session-3.json).
+Tunic pattern `ff07fbfc9`, final shirt and generator `1a69f4b19`. [Figures, silhouettes and alternate outfit](cloth-3.png) · [Edges, lap and motion](cloth-3-edges.png) · [Lineup at iteration 3](https://github.com/devteapot/slop-art-online/blob/c795cf0a6/docs/char-found/lineup.png) · [Tile manifest](cloth-3.json) · [Pose measurements, checks and fit trials](evidence/cloth-session-3.json).
 
 Iteration 2 received 69/100. Its narrowed waist and outer thigh cleared the hands but left the standing tunic inside the bare silhouette. This pattern restores the upper hip and lets the hem flare below it. The side panels follow their own thigh. Four overlapping front and rear pieces share the fabric material. Their free edges carry 74% of their own thigh and 26% of the pelvis, and the bound edges share weights with the cloth immediately above. When I attached the free pieces entirely to the thighs, the woman's seated forearms crossed them. The pelvic share and a shorter centre edge cleared that contact in the trial. A trouser-shaped trial without overlapping pieces also left a visible crotch gap from front and back.
 
@@ -201,4 +201,78 @@ The undressed cells give peak hand and forearm vertices and the first zero-based
 | Heavy tunic | 0/0 | 0/0 | 10/4 | 8/0 | 0/0 |
 | Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | Slim tunic | 0/0 | 0/0 | 3/1 | 7/0 | 0/0 |
+| Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+
+## Iteration 4 — skirt binding, centre facing and shirt tails
+
+The generator is `e2ef29ee0`. The photographed tree is `3223d0ac1`, which merges the arm-clearance client from main at `4ff25c4c6`. The renderer used asset set `57513442ed24`. Its own-clips GLB and clip metadata are byte-identical to the iteration 3 set `49f8c5b91ac4`. [Figures and budget](cloth-4.png) · [Edges and motion](cloth-4-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-4.json) · [Checks, fit trials and pose samples](evidence/cloth-session-4.json).
+
+Four short pleats follow their own thigh around a recessed front and back facing. The facing closes the standing centre and carries the centre binding on the pelvis. The side binding is cut on the subdivided thigh surface. Its back curves away from the hanging fingers, and the rear pleats face outward in the renderer. The far mesh ends the binding before its medial tip. The longer curved binding in an earlier far trial reached 1.125× at the elder’s seated hem and added one leggings contact on the heavy. A deeper wrap and broader centre folds introduced contacts in walk and run.
+
+In the merged renderer, the facing is visible between the pleats from both sides. At Near, two red tips still hang below the centre binding, and the rear pleats cast a triangular shadow. The gold trim reads as separate stretches there.
+
+The moss shirt extends 31 mm at the front and back and adds 6 mm of outward ease. Its side vents turn upward. The right vent was fitted to the undressed walking hip, with an 8 mm cap on displacement. The trousers have 5.5–7% radial ease and the leggings follow the thigh silhouette. Neither outfit has a wide, rigid trouser leg weighted entirely to UpperLeg.
+
+**Raw clips.** Across both outfits and both levels, every sampled pose had zero garment-caused skin crossings. The only lower-layer crossings were one vertex on the child and one on the slim, both near, where the right lower leg touches the right upper thigh in the ground sit. The elder’s seated near hem rose from 0.732× to 0.953× at p05. Its p95 of 1.046× was the largest on any tunic. All seven far tunics had a seated p95 of 1.000×, and every shirt hem measured 1.000× at both percentiles across the sampled motions.
+
+**Runtime arm clearance.** On the merged client’s `arm_clear.py --clearance` nearest-key test, the undressed near man and woman had zero crossings throughout. In the dressed control the man’s right forearm crossed the tunic thigh surface at 25 vertices in sit (frame 60). The woman’s left hand and fingers crossed the shirt hip and thigh surfaces at 98 vertices in slash (frame 25). With 60 Hz interpolated playback and smoothing, the sampled peaks were 24 vertices at frame 438 for the man and 80 at frame 49 for the woman. All four dressed peaks had zero vertices inside the closed skin. These are measurements of the clearance solver on the exported figures. The raw-clip tables below use the pose-matched undressed control without the solver.
+
+**Verification.** Each outfit played 87 clips on each of 14 exports. All 1,218 clip comparisons per outfit had 0.00° rotation and 0.0 cm translation difference. Each export had 82 joints, 15 facial expressions, 12 materials, two embedded textures and one face sidecar. Skeleton and hand checks passed. Regenerated GLBs and face sidecars matched byte for byte, and the undressed exports and shoulder strain matched the independent body-stage control on the same clips.
+
+| Figures | Hair/body near / far triangles | Tunic near / far | Moss shirt near / far |
+|---|---:|---:|---:|
+| Base, child, heavy, slim | 42,402 / 11,886 | 47,666 / 13,294 | 45,346 / 12,622 |
+| Woman | 41,302 / 11,762 | 46,566 / 13,170 | 44,246 / 12,498 |
+| Man, elder | 42,114 / 11,806 | 47,378 / 13,214 | 45,058 / 12,542 |
+
+Maximum triangle growth was 12.75% for the tunic and 7.13% for the shirt. All figures stayed below the 25% flag. The exposed inner elbows of the elder and slim, the man’s side nape, and the seated shin–ankle graze remain open body-stage findings.
+
+The undressed cells give peak hand and forearm vertices and the first zero-based clip frame attaining that peak. Every take uses a shared 30 Hz time axis for its joints. The overhead reach is a staged pose.
+
+| Figure | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base | 0 | 0 | 85 @ 0 | 77 @ 25 | 0 |
+| Woman | 99 @ 5 | 0 | 82 @ 0 | 91 @ 25 | 0 |
+| Man | 0 | 0 | 91 @ 0 | 106 @ 25 | 0 |
+| Elder | 0 | 0 | 146 @ 0 | 78 @ 25 | 0 |
+| Child | 33 @ 5 | 0 | 0 | 75 @ 25 | 0 |
+| Heavy | 0 | 0 | 117 @ 0 | 114 @ 25 | 0 |
+| Slim | 0 | 0 | 46 @ 0 | 77 @ 25 | 0 |
+
+**Garment-caused contacts, near.** Each pair gives skin / lower-layer vertices. The two peaks are taken independently over the samples of the named clip.
+
+| Figure and outfit | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Base shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Child tunic | 0/0 | 0/0 | 0/1 | 0/0 | 0/0 |
+| Child shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Slim tunic | 0/0 | 0/0 | 0/1 | 0/0 | 0/0 |
+| Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+
+**Garment-caused contacts, far.** Each pair gives skin / lower-layer vertices. The two peaks are taken independently over the samples of the named clip.
+
+| Figure and outfit | Walk | Run | Ground sit | Sword slash | Two-arm reach |
+|---|---:|---:|---:|---:|---:|
+| Base tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Base shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Woman shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Man shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Elder shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Child tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Child shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Slim tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
