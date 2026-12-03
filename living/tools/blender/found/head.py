@@ -1065,6 +1065,8 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
                 ring = {
                     "pos": pos[ring_ids], "deltas": [d[ring_ids] for d in deltas],
                     "normal": glb.accessor(doc, buf, at["NORMAL"])[ring_ids].copy(),
+                    "normal_deltas": [glb.accessor(doc, buf, t["NORMAL"])[ring_ids].copy() if "NORMAL" in t else 0.0
+                                      for t in prim["targets"]],
                     "joints": ids[ring_ids], "weights": wt[ring_ids],
                 }
             prim["indices"] = acc(kept, "SCALAR", 5123)
@@ -1297,7 +1299,10 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
         zipper = zipper[:, ::-1]
     neck_tris = np.vstack([tri["neck"], zipper])
     nn = normals(probe, neck_tris)
-    nn[n_neck:] = ring["normal"][order]
+    # The ring takes the body's normals as the body shows them at this mix, so the shade runs across
+    # the join; the body's own normals move with its shapes.
+    nn[n_neck:] = (ring["normal"] + sum(mix[n] * d for n, d in zip(names, ring["normal_deltas"])))[order]
+    nn[n_neck:] /= np.linalg.norm(nn[n_neck:], axis=1, keepdims=True)
     nn[:NK] = lerp(nn[:NK], jaw_joint, jaw_back)
     nn[:NK] /= np.linalg.norm(nn[:NK], axis=1, keepdims=True)
     rows = np.repeat(np.arange(R_JAW, NR), NK)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cage import MORPHS, nrm
+from cage import ARM, CHILD_ARM, MORPHS, nrm
 
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(TOOLS), str(TOOLS / "board")]
@@ -396,7 +396,7 @@ def fit(source, output, size):
         [MORPHS[n].get("hand", 1) * (0.82 if n == "Age_Child" else 1) - 1 for n in names]
     )
     person = 1 + mix @ person_sizes
-    bind_ratio = size * person / (1 - 0.18 * mix[names.index("Age_Child")])
+    bind_ratio = size * person / (ARM * (1 - CHILD_ARM * mix[names.index("Age_Child")]))
     for side in "LR":
         prefix = "J_Bip_" + side + "_"
         hand = bones.index(prefix + "Hand")

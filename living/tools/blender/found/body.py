@@ -12,7 +12,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
-from cage import ARMALPHA, BASE, FN, MORPHS, NT, NTOR, full, srgb, topology
+from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, FN, MORPHS, NT, NTOR, full, srgb, topology
 from merge_primitives import append_accessor, read_accessor, read_glb, write_glb
 
 PRESETS = {
@@ -248,20 +248,21 @@ def generate(args):
     # a constant armature offset keeps the soles at ground level.
     child = mix.get("Age_Child", 0)
     root = next(i for i, n in enumerate(doc["nodes"]) if n["name"] == "Armature")
-    doc["nodes"][root]["translation"] = [0, -0.17 * joints["J_Bip_L_UpperLeg"][2] * child, 0]
+    doc["nodes"][root]["translation"] = [0, -CHILD_LEG * joints["J_Bip_L_UpperLeg"][2] * child, 0]
     if child:
         # Scale animated hips translations by the leg-length ratio. The inverse
         # scale on Hips preserves torso size and the authored joint-local rotations.
-        stride = 1 - 0.17 * child
+        stride = 1 - CHILD_LEG * child
         doc["nodes"][root]["scale"] = [stride] * 3
         doc["nodes"][root]["translation"][1] += (1 - stride) * joints["J_Bip_C_Hips"][2]
         doc["nodes"][indices[names.index("J_Bip_C_Hips")]]["scale"] = [1 / stride] * 3
     for i in indices:
         node = doc["nodes"][i]
         n = node["name"].split("_")[-1]
-        if child and n in ("UpperArm", "UpperLeg"):
-            factor = 1 - (0.18 if n == "UpperArm" else 0.17) * child
-            node["scale"] = [factor] * 3
+        if n == "UpperArm":
+            node["scale"] = [ARM * (1 - CHILD_ARM * child)] * 3
+        elif n == "UpperLeg" and child:
+            node["scale"] = [1 - CHILD_LEG * child] * 3
     elder = mix.get("Age_Elder", 0)
     if elder:
         # Shorten the thoracic segment to put the shoulder and head pivots

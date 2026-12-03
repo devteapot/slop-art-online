@@ -22,6 +22,6 @@ for mix in base woman man elder child; do
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$mix.glb"
     # The intermediate's basename is the VRM title the head embeds.
     locked head python3 "$tool/head.py" "$body" "$work/$mix-l$level.glb" $([ "$level" = 1 ] && echo --far)
-    locked hands python3 "$tool/hands.py" "$work/$mix-l$level.glb" "$out" --size 1.135 >/dev/null
+    locked hands python3 "$tool/hands.py" "$work/$mix-l$level.glb" "$out" --size "${HAND_SIZE:-0.94}" >/dev/null
   done
 done

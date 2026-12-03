@@ -57,16 +57,16 @@ MORPHS = {
         "arm": 0.83,
     },
     "Sex_Male": {
-        "sh_w": 0.016,
-        "chest": 1.27,
+        "sh_w": 0.010,
+        "chest": 1.22,
         "chest_d": 1.18,
         "bust": 0.0,
         "waist": 1.19,
         "hip": 0.93,
         "neck": 1.27,
-        "arm": 1.29,
+        "arm": 1.12,
         "leg": 1.09,
-        "hand": 1.13,
+        "hand": 1.03,
         "foot": 1.10,
         "jaw": 1.17,
         "chin": 0.008,
@@ -87,7 +87,7 @@ MORPHS = {
         "belly": 0.008,
         "neck": 0.92,
         "arm": 1.04,
-        "leg": 1.05,
+        "leg": 0.98,
         "jaw": 0.95,
         "chin": -0.006,
         "cheek": 0.004,
@@ -174,6 +174,15 @@ HEAD = [
     (0.194, 0.196, 0.030, 0.032, 0.036, 2.0, "cr"),
 ]
 HS = 1.185
+# How far the ring under the head follows the neck's own column instead of the head's underside.
+# The body's skin ends half-way to that ring, so this is what keeps the top of the neck a neck:
+# at 0 it flares toward the head, in front of a thick neck's throat and behind a thin neck's nape.
+NECK_TOP = 0.85
+# The arm against the clip library skeleton, as a scale on each upper arm joint (body.py) and the
+# same shortening of the cage. At the library length the fingertips hang at mid thigh.
+ARM = 0.93
+# How much shorter the arm and the leg of a child are, by the same means.
+CHILD_ARM, CHILD_LEG = 0.18, 0.13
 YS = 0.010
 LEGPHI = [306, 342, 18, 54, 90, 126, 162, 198, 234, 270]
 ARMALPHA = [-72, -36, 0, 36, 72, 108, 144, 180, 216, 252]
@@ -252,7 +261,8 @@ def positions(P, joints):
         bend = {"chest": 0.35, "sh": 0.75, "nb": 0.95, "neck": 1.10}.get(g, 0.0)
         st = -P["stoop"] * bend
         if 3 <= k <= 12:
-            b += P["stoop"] * (0.04, 0.35, 0.92, 1.43, 1.75, 1.84, 1.70, 1.31, 0.81, 0.29)[k - 3]
+            # A long curve from the waist to the base of the neck: a peak under the neck reads as a hump.
+            b += P["stoop"] * (0.04, 0.27, 0.62, 0.90, 1.06, 1.11, 1.07, 0.93, 0.70, 0.40)[k - 3]
         if g in ("chest", "sh"):
             f -= P["stoop"] * 0.32
         for j in range(NT):
@@ -308,7 +318,13 @@ def positions(P, joints):
             th = j * 2 * math.pi / NT
             x, y = sup(th, w, f, b, 0.0, n)
             z = zf * (1 + math.cos(th)) / 2 + zb * (1 - math.cos(th)) / 2
-            V[("T", NTOR + i, j)] = HJ + hs * np.array([x, y + YS, z]) + head_offset
+            point = HJ + hs * np.array([x, y + YS, z]) + head_offset
+            if g == "under":
+                upper, lower = V[("T", NTOR - 1, j)], V[("T", NTOR - 2, j)]
+                along = np.clip((point[2] - upper[2]) / (upper[2] - lower[2]), 0.0, 2.0)
+                column = upper + (upper - lower) * along
+                point[:2] += NECK_TOP * (column[:2] - point[:2])
+            V[("T", NTOR + i, j)] = point
     V[("HP",)] = HJ + hs * np.array([0, YS + 0.002, 0.202]) + head_offset
     # ---- left arm: rings 1..11 (ring 0 is the armhole in the torso)
     au = nrm(EJ - SJ)
@@ -335,8 +351,8 @@ def positions(P, joints):
     ]
     for r, (c, t, rn, ru, tw, nfix) in enumerate(arm_spec, start=1):
         if r == 8:
-            rn *= 1.11
-            ru *= 1.11
+            rn *= 1.05
+            ru *= 1.05
         n = nfix if nfix is not None else lerp(X, hn, tw)
         n = nrm(n - n.dot(t) * t)
         u = nrm(np.cross(n, t))
@@ -465,8 +481,10 @@ def positions(P, joints):
     # Child silhouette: shorter long bones relative to the ribcage, rounder abdomen.
     if P.get("child"):
         for v in V.values():
-            v[0] -= 0.18 * max(v[0] - SJ[0], 0.0)
-            v[2] -= 0.17 * min(v[2], HIP[2])
+            v[0] -= CHILD_ARM * max(v[0] - SJ[0], 0.0)
+            v[2] -= CHILD_LEG * min(v[2], HIP[2])
+    for v in V.values():
+        v[0] -= (1 - ARM) * max(v[0] - SJ[0], 0.0)
     # Translate the upper limb as a unit with its narrower clavicle, preserving
     # elbow and wrist placement in the character-specific bind.
     for key, point in V.items():
