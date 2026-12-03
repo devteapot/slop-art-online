@@ -209,6 +209,28 @@
     ],
     "set": "eab260ef1df8"
   },
+  "346a67b0dda6b3fa3adc55a3ff80eba2985e1852": {
+    "at": "2026-12-03T02:31:34+01:00",
+    "base": "3940b2775610935b84a55edc58fc50bfe19859db",
+    "cases": {
+      "body-clock": "pass"
+    },
+    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203020842-316a79",
+    "halves": [
+      "ui"
+    ],
+    "head": "3ba4aadda80f868995c14a9fc05775255ef538a3",
+    "host": "dev-box",
+    "load": [
+      {
+        "end": 5.99,
+        "group": "render",
+        "start": 13.03,
+        "tag": "a-render"
+      }
+    ],
+    "set": "3bc912330cf8"
+  },
   "4df32c8d113203d92cfeb905ca9b835aa0dac0f1": {
     "at": "2026-11-21T04:08:58+01:00",
     "base": "533931cfb123efc4589a3db263aba7d30993a917",
