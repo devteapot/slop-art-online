@@ -54,7 +54,7 @@ STYLES = {
     # taper: where along a hanging lock its point begins; part: the parting, degrees from the front
     "short": dict(y_side=None, y_back=None, cover=0.0, lower=True, tail=False, skirt=False, whorl=(20, 152), part=16, taper=0.45),
     "bob": dict(y_side=0.03, y_back=0.06, cover=1.0, lower=True, tail=False, skirt=True, whorl=(18, 165), part=0, taper=0.86,
-                fringe=0.026, curl=0.17, sweep=0.35, vol=1.22, puff=0.026),
+                fringe=0.034, curl=0.17, sweep=0.35, vol=1.22, puff=0.026),
     "tail": dict(y_side=0.2, y_back=None, cover=0.0, lower=False, tail=True, skirt=False, whorl=None, part=-14, taper=0.45,
                  fringe=0.0, bangs=True),
     # drape: the back hangs past the shoulders, behind the body's back, and follows the spine by height
@@ -62,9 +62,9 @@ STYLES = {
                  fringe=0.016, sweep=1.0, drape=True, rear=(102, 46)),
     # stand: the crown's locks rise off the head toward their tips
     "spiky": dict(y_side=None, y_back=None, cover=0.0, lower=True, tail=False, skirt=False, whorl=(24, 150), part=20, taper=0.4,
-                  stand=0.058, fringe=0.012),
+                  stand=0.075, fringe=0.012),
     "mop": dict(y_side=0.27, y_back=0.21, cover=1.0, lower=True, tail=False, skirt=True, whorl=(16, 170), part=0, taper=0.8,
-                fringe=0.012, curl=0.16, sweep=0.5, vol=1.3, puff=0.022),
+                fringe=0.02, curl=0.16, sweep=0.5, vol=1.3, puff=0.022),
     "none": None,
 }
 # The fringe as clumps, from the character's right to the left: (widths, lengths). Broad primary
@@ -236,7 +236,7 @@ def hairline(P, H, skull, ear):
     bare = min(max(H["bald"], 0.0), 1.0)
     y_bot = periodic([
         (0, hl + 0.004), (24, hl + temple * 0.6), (40, hl - 0.012 + temple), (54, lerp(hl - 0.085 + temple * 0.6, top + 0.065, bare)), (62, top + 0.05), (67, top + 0.03),
-        (73, ey + H["sideburn"] + 0.03), (78, top + 0.004), (84, top + 0.02), (95, top + 0.022), (106, top + 0.002), (118, ey + 0.02),
+        (73, ey + H["sideburn"] + 0.03), (78, top + 0.0), (84, top + 0.03), (93, top + 0.042), (102, top + 0.028), (109, top - 0.004), (118, ey + 0.02),
         (132, ey - 0.07), (152, H["nape"] + 0.04), (180, H["nape"]),
     ])
     phi_bot = skull.phi_of(y_bot, PSI_FINE)
@@ -320,7 +320,8 @@ def topology(L):
             outline.append(1.0 if r < rows - 1 else 0.5)
             tail.append(1.0 if r > nv and L.get("drape") else 0.0)
             mass.append(0.0)
-            shade.append(1.0 if r <= nv else LOW_SHADE)  # the curtain lies behind the locks, in their shade
+            # strands on the cap, where a bare top leaves it showing; the curtain lies behind the locks, in their shade
+            shade.append((0.86 if (a * 5) % 7 < 2 else 1.0) if r <= nv else LOW_SHADE * 0.8)
     gid = lambda r, a: r * (na + 1) + a
     for r in range(rows - 1):
         for a in range(na):
@@ -349,9 +350,13 @@ def topology(L):
                 dark = 1.0 if hangs else LOW_SHADE if c in (low, nc - 1) else 0.7 if abs(c - low) == 1 and nc > 4 else 1.0
                 if lock["kind"] == "fan":  # the crown's shade fades toward the tips, which end over other locks
                     dark = lerp(dark, 1.0, 0.25 + 0.6 * sstep((v - 0.35) / 0.55))
-                put(u0 + 0.04 * across, v, 0.0 if hangs else 1.0 - free, 1.0 - 0.55 * sstep((v - 0.6) / 0.4), (1.0 - max(free, loose * v * v) if c == nc - 1 else (1.0 if rim else 0.15) * (1 - 0.3 * free)), dark,  # a hanging lock's under side is lit as itself
+                if c == nc - 1 and (lock["kind"] in ("fringe", "bang") or loose):
+                    dark = 0.85  # under a fringe or a standing lock one looks up at it: no dark bar
+                if lock["kind"] == "lower" and free > 0:  # what hangs at the sides and back is dark inside
+                    dark = lerp(dark, 0.3, free) if c == nc - 1 else lerp(dark, 0.62, free) if c == (0 if low else nc - 2) else dark
+                put(u0 + 0.04 * across, v, 0.0 if hangs else 1.0 - free, 1.0 - 0.55 * sstep((v - 0.6) / 0.4), (1.0 - max(free, loose * v * v) if c == nc - 1 else (1.0 if rim else 0.15) * (1 - (0.75 if lock["kind"] == "lower" else 0.3) * free)), dark,  # a hanging lock's under side is lit as itself
                     bool(lock.get("drape")) and k >= lock["n_att"])
-        put(u0, 1.0, 0.0, 0.4, 0.6, draped=bool(lock.get("drape")))
+        put(u0, 1.0, 0.0, 0.4, 0.95 if loose else 0.6, draped=bool(lock.get("drape")))
         root, first, tip = n, n + 1, n + 1 + nc * m
         for c in range(nc):
             d = (c + 1) % nc
@@ -522,12 +527,15 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             whole = sstep((a1 - a0 - np.radians(20)) / np.radians(15)) if (top_g > np.radians(0.5)).any() else sstep((a1 - a0) / np.radians(8))
             alpha = lerp(a0, a1, s)
             beta = swirl(alpha)
-            sweep, taper, tall = 0.0, 0.93 if gathered else 0.5, 0.012 if gathered else 0.02
+            sweep, taper, tall = 0.0, 0.93 if gathered else 0.62 if S.get("stand") else 0.5, 0.012 if gathered else 0.02
+            # locks that run toward the face lie down; those to the sides and the back stand
+            _, psi_end, _ = skull.angles(skull.c + Skull.direction(alpha[-1], beta[-1]) @ turn.T)
+            stands = 0.4 + 0.6 * sstep((abs(np.degrees(psi_end)) - 40) / 40)
         else:
             turn = np.eye(3)
             side = 1.0 if lock["flip"] else -1.0
             sweep = H["sweep"] * side * (1.0 if kind == "fringe" else 0.3 if kind == "bang" else 0.0)
-            beta = beta0 + sweep * s**1.5
+            beta = beta0 + (0.0 if kind == "fringe" else sweep) * s**1.5
             bot = fine(phi_bot, beta)
             if lock.get("drape"):  # what drapes leaves the head at the back's widest, and falls from there
                 up = sstep((np.abs(np.degrees(Skull.wrap(beta))) - S["rear"][0] + 6) / 34)
@@ -536,15 +544,16 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             top = fine(phi_top, beta)
             a0 = start if kind != "lower" else bot - np.radians(50)
             # under a bare top the band's upper part is the smooth cap, and locks start half way down it
-            a0 = np.minimum(np.maximum(a0, top + 0.45 * (bot - top) * (top > np.radians(0.5))), bot)
+            a0 = np.minimum(np.maximum(a0, top + 0.3 * (bot - top) * (top > np.radians(0.5))), bot)
             alpha = lerp(a0, np.maximum(bot - np.radians(2), a0), s)
             whole = sstep((bot[0] - a0[0]) / np.radians(10))
             taper, tall = max(S["taper"], 0.55) if kind == "fringe" else 0.7 if kind == "bang" else S["taper"], (0.014 if kind == "fringe" else 0.02) * lock["big"] ** 0.7
         near_ear = np.exp(-(((abs(np.degrees(Skull.wrap(beta0))) - 82) / 26) ** 2)) if kind != "fan" else 0.0
         spike = H["spike"] * (0.4 if kind == "fringe" else 1.0) * (1 - 0.6 * near_ear)
         base = 0.0015 + (0.007 if kind == "fan" else 0.0)
-        stand = S.get("stand", 0.0) * H["spike"] * (0.75 + 0.45 * lock["jitter"]) * (1.0 if kind == "fan" else 0.0)
+        stand = S.get("stand", 0.0) * H["spike"] * (0.75 + 0.45 * lock["jitter"]) * (float(stands) if kind == "fan" else 0.0)
         hf = np.array([h for _, h in profile][:: -1 if lock["flip"] else 1])
+        flick_of = lambda p: unit(0.55 * unit(p - skull.c) + np.array([0.0, 0.35, -0.6]))  # out, up and back
         u = np.arange(0, m + 1) / (m + 1)
         sw = swell(u, taper)
         half = lock["half"] * (1.3 if kind == "fringe" else 1.16) * sw * whole**0.5
@@ -561,9 +570,13 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             height = vol * tall * sw[k] * np.r_[hf, 0.0]
             top = fine(phi_top, psi)
             edge = lerp(1.0, sstep((phi - top) / np.radians(11)), np.minimum(top / np.radians(8), 1.0))  # thin at a bare top's edge
-            lift = ((cap_lift(phi, psi) + base + height + stand * s[k] ** 2) * edge + 0.002 * (1 - edge)) * grown - SUNK * (1 - grown)
+            lift = ((cap_lift(phi, psi) + base + height) * edge + 0.002 * (1 - edge)) * grown - SUNK * (1 - grown)
             lift[-1] = (cap_lift(phi[-1], psi[-1]) * edge[-1] - 0.006) * grown[-1] - SUNK * (1 - grown[-1])
-            return on_cap(phi, psi, lift), grown[len(profile) // 2]
+            q = on_cap(phi, psi, lift)
+            if stand:  # a standing lock: its ridge rises up and back, its edges stay on the head
+                ridge_w = np.r_[1 - np.abs(xs[:-1]), 0.0]
+                q = q + flick_of(q[len(profile) // 2]) * (stand * s[k] ** 2 * grown * ridge_w)[:, None]
+            return q, grown[len(profile) // 2]
 
         pts = [section(k) for k in range(m_att + 1)]
         grown = np.array([g for _, g in pts])
@@ -581,8 +594,12 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                 y_end = lerp(y_end, float(fine(y_bot, psi1)) - 0.03, sstep((adeg - 34) / 10))
             y_end = lerp(p1[1], np.minimum(y_end, p1[1]), (lock["length"] if kind != "fringe" else min(lock["length"], 1.08)) * g1)
             flush = (kind == "lower" and S["y_side"] is None) or temple
+            slope = float(np.clip((fine(y_bot, psi1 + 0.05) - fine(y_bot, psi1 - 0.05)) / 0.1, -0.5, 0.5)) if kind == "lower" else 0.0
             tufted = H["tuft"] * 0.065 * np.exp(-(((adeg - 100) / 32) ** 2)) if kind == "lower" else 0.0
-            comma = side * lock["half"] * 0.5 if kind in ("fringe", "bang") else 0.0  # a clump's point sits to one side
+            # a clump's point sits to one side: beside a parting, under the lock's outer edge
+            at_part = kind == "fringe" and abs(Skull.wrap(beta0 - part)) < np.radians(32) and S["part"] != 0
+            comma = side * lock["half"] * (0.95 if at_part else 0.5) if kind in ("fringe", "bang") else 0.0
+            fall = 1.2 if kind == "fringe" else 0.6
             if lock.get("drape"):
                 drape_w = 0.3 * H["width"]
                 x_end = lerp(float(p1[0]), drape_w * float(Skull.wrap(np.pi - psi1)) / (np.pi - np.radians(S["rear"][0] - 6)), 0.35)
@@ -591,13 +608,14 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                 t = j / (m_free + 1)
                 k = m_att + j
                 y = lerp(p1[1], y_end, t)
-                psi = psi1 + sweep * 0.6 * t + comma * t * t + xs * half[k] * g1
+                psi = psi1 + sweep * fall * t + comma * t * t + xs * half[k] * g1
                 rho = rho1 * (1 - S.get("curl", 0.0) * sstep((t - 0.4) / 0.6))
                 room = 0.006 + base + (0.003 + 0.014 * spike) * t**1.5 + S.get("puff", 0.0) * np.sin(np.pi * min(t * 1.25, 1.0)) * (kind == "lower")
                 height = vol * tall * sw[k] * g1 * np.r_[hf, -0.45]
                 if flush:  # a short lock's end lies down on the head and thins out
                     room, height = lerp(0.006 + base, 0.0012, sstep(t / 0.9)), height * (1 - 0.8 * t)
                     room = room + tufted * (1 - 0.6 * t)  # a tuft's ends stand out instead
+                    y = y + slope * (psi - psi1) * sstep(t / 0.5)  # and its end runs with the hairline, not level
                 if lock.get("drape"):
                     # It falls straight from where it left the head, spreads across the back and
                     # lies on whatever of the back stands further out: the under point is placed,
@@ -612,10 +630,10 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                     q = np.stack([xc + flat[:, 0], np.full(len(xs), y), z_run + flat[:, 1]], -1)
                 else:
                     q = hung(y, psi, rho, room * g1, height)
-                    q[-1] = hung(y, psi[-1], rho, 0.002, height[-1])
+                    q[-1] = hung(np.ravel(y)[-1], psi[-1], rho, 0.002, height[-1])
                 out.append(q)
             flick = tufted * 0.5 if flush else (0.004 + 0.016 * spike) * g1 - rho1 * S.get("curl", 0.0)
-            tip = hung(y_end, psi1 + sweep * 0.6 + comma, rho1 + flick, 0.001 if flush else (0.004 + base) * g1)
+            tip = hung(y_end, psi1 + sweep * fall + comma, rho1 + flick, 0.001 if flush else (0.004 + base) * g1)
             if lock.get("drape"):
                 z_run = min(z_run, float(back(y_end, x_end)) - 0.02) if back is not None else z_run
                 tip = np.array([x_end, y_end, z_run - 0.004])
@@ -624,8 +642,9 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             d = Skull.direction(alpha[-1] + step * 0.75, beta[-1]) @ turn.T
             phi, psi, _ = skull.angles(skull.c + d)
             g = grown[-1]
-            lift = (cap_lift(phi, psi) + base + (0.0 if gathered else 0.016 * spike) + stand * 1.35) * g - SUNK * (1 - g) - (0.006 if gathered else 0.0)
+            lift = (cap_lift(phi, psi) + base + (0.0 if gathered else 0.016 * spike)) * g - SUNK * (1 - g) - (0.006 if gathered else 0.0)
             tip = on_cap(phi, psi, lift)
+            tip = tip + flick_of(tip) * stand * (1.15 if stands > 0.7 else 0.55) * g  # toward the face a tip lies low
         verts.append(np.vstack(out + [tip[None]]))
 
     # ---- the knot and the tail
