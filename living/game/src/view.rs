@@ -53,7 +53,9 @@
 //!   (`assets/characters/recipes.json`; folks `adult`, `giant`, `small`) at its own height; a
 //!   recipe with a person line is composed from shared files unless `LIVING_GAME_COMPOSE=0`
 //!   (`characters/compose.rs`), as in the game. `look:<lk_…>` shows a line from the look book
-//!   (`characters/book.rs`), as the game draws someone with that key.
+//!   (`characters/book.rs`), as the game draws someone with that key. `found:<mix>` shows a
+//!   packed char-found mix (`lookdev/found/<mix>.glb`; `base`, `woman`, `man`, `elder`, `child`)
+//!   as `LIVING_GAME_FOUND` draws it (`characters/found.rs`), posed by the shared clips.
 //! - `LIVING_GAME_VIEW_PLATE=1`: after each photograph, a second of the same view and pose with
 //!   the model hidden (`NN-<shot>.plate.png`): the background alone, to tell the model's pixels
 //!   from it (`colour_check.py`).
@@ -352,7 +354,7 @@ fn requested() -> Vec<String> {
     for part in std::env::var("LIVING_GAME_VIEW").unwrap_or_default().split(',').map(str::trim).filter(|p| !p.is_empty()) {
         // A character recipe (characters.rs): `recipe:<name>` or `recipe:<folk>:<seed>`; a look
         // book line: `look:<lk_…>`.
-        if part.starts_with("recipe:") || part.starts_with("look:") {
+        if part.starts_with("recipe:") || part.starts_with("look:") || part.starts_with("found:") {
             files.push(part.to_string());
             continue;
         }
@@ -475,6 +477,16 @@ pub fn setup(
                 Ok(r) => r,
                 Err(m) => {
                     warn!("view: {}", m.warning());
+                    crate::characters::Recipe::random(0, "adult")
+                }
+            })
+        });
+        // `found:<mix>`: a packed char-found mix, as `LIVING_GAME_FOUND` draws one (found.rs).
+        let recipe = recipe.or_else(|| {
+            token.strip_prefix("found:").map(|m| match crate::characters::found::valid_mix(m) {
+                Some(mix) => crate::characters::found::found_recipe(mix, crate::characters::found::mix_height(mix)),
+                None => {
+                    warn!("view: no char-found mix {m}");
                     crate::characters::Recipe::random(0, "adult")
                 }
             })
