@@ -188,6 +188,8 @@ See [verification and reproduction](BEVY_BROWSER_CLIENT.md). This is a local dev
 
 - **Sight-edge hysteresis (design, low priority; after perception-parity phase 1).** In the 200-fighter battle, fighters at the edge of sight leave a viewer's sent set and come back on almost every 200 ms sweep; the game client absorbs the churn (battle-spikes 268bdb239 keeps hidden bodies 6 s), but the authority still re-sends them. A short design note (Neon) on leaving sight at a slightly larger radius than entering, or only after one or two sweeps out: the delivery volume it saves in the Cullet battle (measured), whether it changes what minds perceive (players and minds see the same), whether the gap leaks anything an observer should not see, and a recommendation. It changes a sight rule, so it goes to the owner before anything is built (2026-11-27).
 
+- **Known operational cost: SpacetimeDB 2.14.1 holds deleted databases' resources until a restart.** A long-lived server keeps a commit-log file descriptor (and memory) for every database it ever hosted, deleted ones included, until it restarts; deleted worlds' replica data stays on disk until reclaimed (`trials.py reclaim`). On 2026-12-03 `slop-trials-stdb` hosted 6 worlds but held about 215 GiB of volume, about 20 GiB RSS and 1,186 open fds. Mitigation: periodic maintenance windows (logs read, SIGINT stop, restart, `prlimit` nofile reapplied, reclaim), recorded as maintenance, not as performance results. No upstream issue checked beyond a quick look (2026-12-03).
+
 ## Later stages
 
 These are staged growth areas after the foundation; richer presentation can develop alongside broader mechanics rather than waiting for all society or scaling work to finish.
