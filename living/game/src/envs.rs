@@ -292,7 +292,8 @@ pub fn apply_mood(md: &Mood, style: &mut Style, look: &mut Lookdev, lights: &mut
 fn spawn_player(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, style: &Style, look: &Lookdev, assets: &AssetServer) {
     if let Some(kind) = std::env::var("LIVING_GAME_PLAYER").ok().and_then(|r| r.strip_prefix("beast:").map(str::to_string)) {
         if let Some(e) = crate::bodies::spawn_beast(commands, assets, &kind, Vec3::ZERO, 0.0, 1.0) {
-            commands.entity(e).insert((EnvPart, Player::Model { vrm: false }, Visibility::Inherited));
+            // Stay hidden until `lookdev::convert` and `lookdev::fit` finish (no raw-material flash).
+            commands.entity(e).insert((EnvPart, Player::Model { vrm: false }));
             return;
         }
         warn!("look-dev: no rigged {kind} on disk; you are the usual character");

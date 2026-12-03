@@ -463,6 +463,98 @@ impl Island {
         es
     }
 
+    /// Enumerate every distinct mesh+material variant used by world objects in this world's
+    /// environment assets and planned settlement kits, for prewarming under the loading cover
+    /// (`loading::scenery`). Reads only each GLB's small JSON header (cached per session).
+    pub fn world_variants(&self) -> Vec<WorldVariant> {
+        let mut files: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // Wild region environments.
+        let mut region_envs: Vec<&str> = RegionKind::ALL.iter().filter_map(|k| self.climate.env(*k)).collect();
+        region_envs.sort_unstable();
+        region_envs.dedup();
+        for env in region_envs {
+            if let Some(def) = self.envs.get(env) {
+                for slot in &def.slots {
+                    if slot.kind != "person" {
+                        files.extend(crate::envs::assets_for(env, &slot.kind));
+                    }
+                }
+            }
+        }
+        // Settlement environments and planned kits (lots, fixtures, resources, walls, structure models).
+        let mut planned_envs: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let mut gen_envs: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        for st in &self.land.settlements {
+            let env = living_rules::settle::env_of(&st.style);
+            if st.planned {
+                planned_envs.insert(env);
+            } else {
+                gen_envs.insert(env);
+                if st.wall.is_some() {
+                    files.extend(crate::envs::assets_for(env, "wall"));
+                }
+            }
+        }
+        for env in planned_envs {
+            files.extend(list_env_kit_files(env));
+            for fx in crate::envs::fixtures(env) {
+                files.insert(fx.file);
+            }
+        }
+        for env in gen_envs {
+            if let Some(def) = self.envs.get(env) {
+                for slot in &def.slots {
+                    if slot.kind != "person" {
+                        files.extend(crate::envs::assets_for(env, &slot.kind));
+                    }
+                }
+            }
+        }
+        for l in &self.land.lots {
+            if let Some(f) = &l.model_file {
+                files.insert(format!("envs/{f}"));
+            } else if let (Some(st), Some(k)) = (self.land.settlements.get(l.settlement as usize), l.kind.model()) {
+                files.extend(crate::envs::assets_for(living_rules::settle::env_of(&st.style), k));
+            }
+        }
+        for pr in &self.land.props {
+            if let Some(f) = &pr.model_file {
+                files.insert(format!("envs/{f}"));
+            }
+            if let Some(st) = self.land.settlements.get(pr.settlement as usize) {
+                files.extend(crate::envs::assets_for(living_rules::settle::env_of(&st.style), pr.kind.id()));
+            }
+        }
+        let mut variants: std::collections::BTreeSet<WorldVariant> = std::collections::BTreeSet::new();
+        for file in files {
+            variants.extend(file_world_variants(&file));
+        }
+        // Unmodelled lots or props drawn as `GreyBox` (`Cuboid`: position, normal, uv0, no vertex colour).
+        if self.has_grey_boxes() {
+            variants.insert(WorldVariant {
+                normal: true,
+                color: false,
+                uv0: true,
+                uv1: false,
+                tangent: false,
+                double_sided: false,
+                alpha: AlphaKind::Opaque,
+                unlit: false,
+                normal_map: false,
+                textured: false,
+                outline: false,
+            });
+        }
+        variants.into_iter().collect()
+    }
+
+    fn has_grey_boxes(&self) -> bool {
+        if self.site_items.values().any(|items| items.iter().any(|it| it.size.is_some())) {
+            return true;
+        }
+        (0..self.land.lots.len()).any(|li| LotRow::of_land(&self.land, li as u32).and_then(|row| lot_item(&self.envs, &self.land, &row)).is_some_and(|it| it.size.is_some()))
+    }
+
     /// Whether everything in reach is in: ground and things, nothing queued (`loading.rs`).
     pub fn settled(&self) -> bool {
         self.settled
@@ -547,6 +639,118 @@ impl Island {
         }
         out
     }
+}
+
+/// Alpha mode of a world-object primitive's material, for prewarming its render pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AlphaKind {
+    Opaque,
+    Mask,
+    Blend,
+}
+
+/// One distinct pipeline-affecting mesh+material combination found in the current world's
+/// environment assets ([`Island::world_variants`]). `loading::scenery` synthesizes a tiny
+/// throwaway mesh in each variant (plain and dither-faded) under the cover so no world object
+/// compiles a pipeline in front of the player after a walk or teleport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WorldVariant {
+    pub normal: bool,
+    pub color: bool,
+    pub uv0: bool,
+    pub uv1: bool,
+    pub tangent: bool,
+    pub double_sided: bool,
+    pub alpha: AlphaKind,
+    pub unlit: bool,
+    pub normal_map: bool,
+    pub textured: bool,
+    pub outline: bool,
+}
+
+/// Extract every distinct [`WorldVariant`] from a glTF/GLB file's JSON chunk.
+pub(crate) fn world_variants_in_gltf(j: &serde_json::Value) -> Vec<WorldVariant> {
+    let mats = j["materials"].as_array();
+    let mut out = std::collections::BTreeSet::new();
+    for mesh in j["meshes"].as_array().into_iter().flatten() {
+        for prim in mesh["primitives"].as_array().into_iter().flatten() {
+            let Some(attrs) = prim["attributes"].as_object() else { continue };
+            if !attrs.contains_key("POSITION") {
+                continue;
+            }
+            let mat = prim["material"].as_u64().and_then(|i| mats.and_then(|ms| ms.get(i as usize)));
+            let double_sided = mat.and_then(|m| m["doubleSided"].as_bool()).unwrap_or(false);
+            let alpha = match mat.and_then(|m| m["alphaMode"].as_str()) {
+                Some("MASK") => AlphaKind::Mask,
+                Some("BLEND") => AlphaKind::Blend,
+                _ => AlphaKind::Opaque,
+            };
+            let pbr = mat.map(|m| &m["pbrMetallicRoughness"]);
+            let textured = pbr.is_some_and(|p| p.get("baseColorTexture").is_some());
+            let normal_map = mat.is_some_and(|m| m.get("normalTexture").is_some());
+            let unlit = mat.is_some_and(|m| m["extensions"].get("KHR_materials_unlit").is_some());
+            out.insert(WorldVariant {
+                normal: attrs.contains_key("NORMAL"),
+                color: attrs.contains_key("COLOR_0"),
+                uv0: attrs.contains_key("TEXCOORD_0"),
+                uv1: attrs.contains_key("TEXCOORD_1"),
+                tangent: attrs.contains_key("TANGENT"),
+                double_sided,
+                alpha,
+                unlit,
+                normal_map,
+                textured,
+                outline: false,
+            });
+        }
+    }
+    out.into_iter().collect()
+}
+
+fn gltf_json(file: &str) -> Option<serde_json::Value> {
+    if file.ends_with(".gltf") {
+        let text = std::fs::read_to_string(std::path::Path::new(&crate::lookdev::asset_root()).join(file)).ok()?;
+        serde_json::from_str(&text).ok()
+    } else {
+        crate::lookdev::glb_json(file)
+    }
+}
+
+/// Every `.glb`/`.gltf` directly under `assets/envs/<env>/<kind>/` (planned settlement kits: lots,
+/// fixtures, authored resources and `world::things` structure models).
+fn list_env_kit_files(env: &str) -> Vec<String> {
+    let base = std::path::Path::new(&crate::lookdev::asset_root()).join("envs").join(env);
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&base) else { return out };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let sub = entry.file_name().to_string_lossy().to_string();
+            if let Ok(files) = std::fs::read_dir(&path) {
+                for f in files.flatten() {
+                    let name = f.file_name().to_string_lossy().to_string();
+                    if name.ends_with(".glb") || name.ends_with(".gltf") {
+                        out.push(format!("envs/{env}/{sub}/{name}"));
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Cached per-file [`WorldVariant`] list (reads only each GLB's small JSON header, once a session).
+fn file_world_variants(file: &str) -> Vec<WorldVariant> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<WorldVariant>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().unwrap().get(file) {
+        return v.clone();
+    }
+    let v = gltf_json(file).map(|j| world_variants_in_gltf(&j)).unwrap_or_default();
+    cache.lock().unwrap().insert(file.to_string(), v.clone());
+    v
 }
 
 /// A street prop's model (`Island::build`): the file its plan names when the kit has it, else one
@@ -1713,5 +1917,32 @@ mod tests {
         for l in &gen.lots {
             assert_eq!(indoors_of(&gen, &gmap, Vec2::new(l.centre.0, l.centre.1)), None);
         }
+    }
+
+    #[test]
+    fn world_variants_are_extracted_and_deduplicated_from_gltf_json() {
+        let j = serde_json::json!({
+            "materials": [
+                {"name": "Body", "doubleSided": true},
+                {"name": "Grass", "doubleSided": false},
+                {"name": "Foliage", "doubleSided": true, "alphaMode": "MASK", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                {"name": "Glass", "alphaMode": "BLEND", "normalTexture": {"index": 1}, "extensions": {"KHR_materials_unlit": {}}}
+            ],
+            "meshes": [{
+                "primitives": [
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "material": 0},
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "material": 0},
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "material": 1},
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 3, "COLOR_0": 2}, "material": 2},
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 3, "TEXCOORD_1": 4, "TANGENT": 5}, "material": 3}
+                ]
+            }]
+        });
+        let vs = world_variants_in_gltf(&j);
+        assert_eq!(vs.len(), 4);
+        assert!(vs.iter().any(|v| v.normal && v.color && !v.uv0 && v.double_sided && v.alpha == AlphaKind::Opaque && !v.textured));
+        assert!(vs.iter().any(|v| v.normal && v.color && !v.uv0 && !v.double_sided && v.alpha == AlphaKind::Opaque));
+        assert!(vs.iter().any(|v| v.normal && v.color && v.uv0 && v.double_sided && v.alpha == AlphaKind::Mask && v.textured));
+        assert!(vs.iter().any(|v| v.normal && !v.color && v.uv0 && v.uv1 && v.tangent && !v.double_sided && v.alpha == AlphaKind::Blend && v.normal_map && v.unlit));
     }
 }

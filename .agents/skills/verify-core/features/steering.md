@@ -86,10 +86,10 @@ Before, such a goto reported arrival as its final approach began, up to `slow_ra
 - **Edges.** It finds 20 forest tiles at the edge of a forest (the tile behind is forest, and 10 grass tiles and those either side lie straight out), and 20 such grass tiles at the edge of grass with forest out.
 - **Starts.** Each actor is placed (`place_at`: a tile's centre) on the other ground 1 m out (the edge: the final approach begins at once), 1.4 m (diagonal), 2, 2.2, 3, 4.1, 5 and 6 m.
 - **Graphs and plans.** Each gets `{"seq": [goto {nearest: forest}, clear, wait]}` or `[goto {nearest: grass}, plant, wait]`. Half get it through `set_behavior`, half as a mind's plan through `mind_install`, all at once.
-- **The player.** It gets four of each through `human_act`, sending the work once the goto's `act_outcome` says done.
+- **The player.** It gets four of each through `human_act`, sending work once the player's `my_act_outcomes` says the goto is done. Both clear and plant wait for the corresponding work outcome, bounded by the running activity's own duration plus a margin, before giving another command. The indexed activity lookup supplies timing to the test harness, not information sent to the player. [SpacetimeDB index guidance](https://spacetimedb.com/docs/tables/indexes/)
 - **Checks.** Per controller and task: every first attempt succeeds (no refusal in the rules' words since the install, and the effect: 2 wood, a `plant` chronicle row); each attempt seen under way stands on the kind; and, for the player, the goto is done only standing on the kind.
 - **Starts beyond 6 m** can be out of sight at dusk, and the goto then sits "stuck: goto: no nearest forest in sight" (status only, no line).
-- **Evidence.** `ground_goto-trials.json` (per trial: start, distance, the ground under the body when the work was seen, refusals, effect).
+- **Evidence.** `ground_goto-trials.json` (per trial: start, distance, the ground under the body when the work was seen, refusals, effect, activity timestamps, and the player-visible outcome or missing-outcome diagnostic).
 
 ## Gotchas
 

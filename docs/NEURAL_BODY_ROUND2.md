@@ -1,6 +1,6 @@
 # Neural-body round 2: native stepping feasibility and experiment plan
 
-**Status:** design note (2026-12-03, Spark; nothing built for `main`, read by GC before any implementation). **Baseline:** `origin/main` `849769191` (perception-parity phase 1 merged; all 8 parity laws off by default).
+**Status:** round 2 and confirmation complete (2026-12-03, Spark; `native-stepping-proto`). **Decision:** the learned body stays off, and there is no round 3 for now. **Design baseline:** `origin/main` `849769191` (perception-parity phase 1 merged; all 8 parity laws off by default).
 
 ## Summary
 
@@ -86,3 +86,68 @@ Host primitives outside `ctx.db` are tiny: **10 `ctx.timestamp`**, **9 `ctx.rng(
 - **Estimated compute (Spark CPU-only, pinned `0-4,10-14`, no GPU, $0 paid calls):**
   - Native-stepping prototype + `det` check: **~0.5–1 CPU-h** (≤€0.07 at 240 W, €0.30/kWh).
   - Round 2 BC + `ep11`–`ep20` eval: **~2–4 wall h** on live SpacetimeDB (≤€0.29), or **~15–30 wall min** (≤€0.05) if native `TestContext` clears ≥ 5–10k dec/s.
+
+## 4. Results (2026-12-03, Spark, CPU-only)
+
+**Status:** the learned body stays off. There is no round 3 for now.
+
+Both evaluations ran on Spark CPUs `0-4,10-14` (`no GPU`, `$0` paid calls) via native `TestContext` (`native-stepping-proto`, literal `island.json` at `start_hour = 10.0`, all 8 phase-1 perception-parity laws ON, `body_delegate_on = true`, `fov_on = false`, unpruned `skill_use_event`, zero mid-episode heals, teleports, or respawns). Selected weights: `r2_a13b` (`RoleNet` v2, `25,309` params, version `rolenet2-c534d1b1dc5e`, replay `2230a28436438550`, file SHA-256 `185d21bb7578247be1b5fa6c86ed7cf00cd05813c0fdc03dea35d1128211a7bc`). Step 4 brief-swap on non-eval rank 20 passed (`withdraw` med `62.95 m`, `0` st; `hold` med `4.41 m`, `0` st; `engage` med min `0.96 m`, `25/31` answered, `35.3–42.2/c-min`, `3/3` wins, `0` out-of-breath refusals).
+
+### Round 2 held-out evaluation (`ep11`–`ep20`, 2026-12-03, single-shot)
+
+Disjoint ranks `10..19` and sites `10..19`. Frozen plan SHA-256 `607be6d4ce777b540b9d651654144cb2846544072d68fbfeedbfdbbafadf5093`. All 6 Round 2 pass-screen gates against Arm G passed on `ep11`–`ep20`.
+
+| Metric | Round 1 Rerun (Arm L, `ep01`–`ep10`, 2026-11-27) | Round 2 Arm G (`ep11`–`ep20`) | Round 2 Arm L (`ep11`–`ep20`) |
+| --- | ---: | ---: | ---: |
+| Answered / exposures (rate) | 127/185 (68.6%) | 0/83 (0.00%) | 85/93 (91.40%) |
+| First answer by exposure 3 | 10/10 | 0/10 | 10/10 |
+| Median first fitting exposure | 1.0 | ∞ | 1.0 |
+| `K` (3-in-a-row) achieved | 10/10 | 0/10 | 10/10 |
+| Median damage taken | 82.5 | 75.0 | 0.0 |
+| Survivals / wins | 3/10 / 3/10 | 10/10 / 8/10 | 10/10 / 10/10 |
+| Median contact share | 1.000 | 1.000 | 1.000 |
+| Median aimed atk / contact-min | 19.7 unpruned (3.02 pruned) | 37.67 | 38.64 |
+| Out-of-breath refusals | 470 | 0 | 0 |
+
+### Pre-registered confirmation (`ep21`–`ep30`, 2026-12-03, three arms)
+
+Disjoint ranks `70..79`, sites `70..79`, and seeded disjoint offsets (`episode_seed = 2026120306`). Freeze file `step6-confirm/confirm_frozen.json` (SHA-256 `ebab1a3975b15fd2499624c3166499c2277752e60616f4cb73fb897f4de06ddb`, committed `2026-12-03 11:20:21 +0100`); lock written `11:20:37 +0100`; first episode output `11:21:03 +0100`. Zero code, weights, features, arms, or criteria changed after the freeze. All `39/39` stop-rule dry-runs tripped, and all 10/10 per-episode hash, leak, refund, exploit, and refusal checks passed with zero violations.
+
+| Metric (`ep21`–`ep30`) | Arm G (no-defense baseline) | Arm T (`teacher_graph_r2`) | Arm L (`r2_a13b`) |
+| --- | ---: | ---: | ---: |
+| Answered / exposures (rate) | 0/81 (0.00%) | 95/106 (89.62%) | 76/103 (73.79%) |
+| First answer by exposure 3 | 0/10 | 10/10 | 8/10 |
+| Median first fitting exposure | ∞ | 1.0 | 1.0 |
+| `K` (3-in-a-row) achieved | 0/10 | 10/10 | 9/10 |
+| Median damage taken | 65.5 | 0.0 | 0.0 |
+| Survivals | 10/10 | 10/10 | 9/10 |
+| Wins | 9/10 | 10/10 | 9/10 |
+| Median fight duration | 34.8 s | 26.4 s | 26.2 s |
+| Median contact share | 1.000 | 1.000 | 1.000 |
+| Median aimed atk / contact-min | 37.77 | 37.68 | 36.77 |
+| OOB / not-ready / early-evasion / clock-anticipation | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+**Pre-registered criteria (Arm L vs Arm T on `ep21`–`ep30`):**
+
+- **(a)** L answered-exposure rate ≥ T − 10 pp: `73.79%` vs `89.62%` (threshold `79.62%`, delta `-15.83 pp`) — **FAIL**.
+- **(b)** L wins ≥ T wins: `9` vs `10` — **FAIL**.
+- **(c)** L survivals ≥ T survivals: `9` vs `10` — **FAIL**.
+- **(d)** L median damage taken ≤ T median damage taken: `0.0` vs `0.0` — **PASS**.
+- **(e)** L median aimed attacks / contact-min ≥ 90% of T: `36.77` vs `37.68` (`97.58%`) — **PASS**.
+- **(f)** L median contact share ≥ 90% of T: `1.000` vs `1.000` (`100.0%`) — **PASS**.
+
+**Supported claim:** **L does not match its teacher** (failed criteria `(a)`, `(b)`, `(c)`). Against the Arm G sanity arm, L passed 5/6 Round 2 screen gates (`first_by_exp3`, `med_first`, `med_dmg`, `contact`, `aimed_atk`) and failed `survival_not_worse` (`9/10` vs `10/10`).
+
+### Failure mode and caveats
+
+- **`ep29` mixed-cadence failure:** on `ep29` (`heldout-mixed-350-750ms`, alternating 350 ms `strike` and 750 ms `attack`), Arm L answered `0/12` exposures, took `103` damage, and died (`26.67` aimed atk/c-min). On the same episode, Arm T answered `5/8`, took `16` damage, and won (`41.90` aimed atk/c-min). Arm L also dropped exposures on `ep21` (`3/9`, `45` dmg, win) and `ep26` (`5/10`, `44` dmg, win), while taking `0` damage and winning on 6 of 10 episodes (`ep23`, `ep24`, `ep25`, `ep27`, `ep28`, `ep30`).
+- **Arm G was a no-defense baseline:** Arm G ran Round 1's unchanged `graph_only_baseline` (`if health < 15 -> flee; else strike`). It has no defensive branch and answered `0/97` in Round 1 and `0/83` / `0/81` in Round 2. Comparing L to G alone did not test whether L matched a defensive graph; adding Arm T in confirmation did.
+- **Post-freeze round-2 changes:** the 15-candidate selection tie-break (`r2_a13b` picked among 5 Step 4 passers by Step 4 `engage` answer rate), the SO(2) target-relative movement/facing frame (`net.rs`/`policy.rs`), and the zero-lag `Steer` training-label extraction (`r2.rs`) were added after `r2_frozen_plan.json` was stamped on 2026-12-03 `09:24 +0100`. None of those changed during the `ep21`–`ep30` confirmation run.
+- **`ep11`–`ep20` was optimistic:** `ep11`–`ep20` showed `91.4%` answered, `10/10` wins, and `10/10` survival, which did not hold on fresh `ep21`–`ep30` (`73.8%` answered, `9/10` wins, `9/10` survival). The pre-registered confirmation caught the tail brittleness.
+
+### Evidence archives (Spark, 2026-12-03)
+
+- **Step A neutrality check (`native-stepping-proto` vs `origin/main`):** `~/slop-evidence/stepA-20261203-0715.tar.zst` (SHA-256 `d8d2a15fd3e8fd8cd113dad696f70b6f7ea097807422a33bd3bd4cb11f86fdde`).
+- **Round 2 (`r2_frozen_plan.json`, `stop-dry-run.json`, `step2-collect`–`step5-eval` `ep11`–`ep20`):** `~/slop-evidence/neural-body-round2-20261203.tar.zst` (SHA-256 `af5213ad7461b26b0c390953b4bc9636df4a4ce15ffc6643ae8eedc5e730e35f`).
+- **Pre-registered confirmation (`confirm_frozen.json`, `stop-dry-run.json`, `ep21_ep30_confirm_locked.json`, `confirm-report.json`, all 30 episode-arms):** `~/slop-evidence/neural-body-confirm-20261203.tar.zst` (SHA-256 `dd28dc84b8254e774d29bf2419ccfce4c7d2a29bc1f6f2a4592e1458ec24b90e`).
+- See [Neural body](NEURAL_BODY.md) for Round 1 baselines and delegation plumbing.

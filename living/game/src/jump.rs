@@ -70,7 +70,7 @@ fn rig(mut commands: Commands, new: Query<Entity, (With<crate::anim::Anim>, With
     }
 }
 
-fn apply(mut q: Query<(&Motion, &mut Transform, Option<&JumpLegs>)>, mut bones: Query<&mut Transform, Without<Motion>>) {
+pub(crate) fn apply(mut q: Query<(&Motion, &mut Transform, Option<&JumpLegs>)>, mut bones: Query<&mut Transform, Without<Motion>>) {
     for (m, mut tf, legs) in &mut q {
         let Some(t) = into(m) else { continue };
         let scale = tf.scale.y;

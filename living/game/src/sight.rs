@@ -100,8 +100,8 @@ pub fn update(
     target: Res<Target>,
     draw: Res<Draw>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut creatures: Query<(&Creature, &mut Visibility), Without<Thing>>,
-    mut things: Query<(&Thing, &mut Visibility), Without<Creature>>,
+    mut creatures: Query<(&Creature, &mut Visibility), (Without<Thing>, Or<(Without<crate::lookdev::Model>, With<crate::lookdev::Fitted>)>)>,
+    mut things: Query<(&Thing, &mut Visibility), (Without<Creature>, Or<(Without<crate::lookdev::Model>, With<crate::lookdev::Fitted>)>)>,
     time: Res<Time>,
 ) {
     let me_id = net.my_id;
@@ -227,4 +227,48 @@ fn shroud_mesh(sight: &Sight, scene: &Scene, me: Vec2, id: u32, w: u32, h: u32) 
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
         .with_inserted_indices(Indices::U32(idx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sight::update` must never unhide an unfitted `Model` (e.g. a planned-settlement kit
+    /// structure spawned by `world::things` as `Visibility::Hidden`): doing so lets its raw glTF
+    /// `StandardMaterial` render for one frame before `lookdev::convert` and `lookdev::fit`.
+    #[test]
+    fn unfitted_model_things_stay_hidden_across_sight_update() {
+        let mut app = App::new();
+        app.init_resource::<Sight>()
+            .init_non_send::<Net>()
+            .init_non_send::<Scene>()
+            .init_resource::<Input>()
+            .insert_resource(Target(Some(Vec3::new(10.0, 0.0, 10.0))))
+            .init_resource::<Draw>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Time>()
+            .add_systems(Update, update);
+
+        let model = crate::lookdev::Model { vrm: false, file: "envs/cullet/lamp/lamp.glb".into(), height: 0.0, ground_y: 0.0, glow: None };
+        let unfitted = app.world_mut().spawn((Thing(Vec2::new(11.0, 10.0)), model, Visibility::Hidden)).id();
+        let fitted_model = crate::lookdev::Model { vrm: false, file: "envs/cullet/sign/sign.glb".into(), height: 0.0, ground_y: 0.0, glow: None };
+        let fitted = app
+            .world_mut()
+            .spawn((Thing(Vec2::new(11.0, 10.0)), fitted_model, crate::lookdev::Fitted { y_off: 0.0, size: Vec3::ONE, center: Vec3::ZERO }, Visibility::Hidden))
+            .id();
+        let plain = app.world_mut().spawn((Thing(Vec2::new(11.0, 10.0)), Visibility::Hidden)).id();
+
+        app.update();
+        let vis = |app: &App, e: Entity| *app.world().get::<Visibility>(e).unwrap();
+        assert_eq!(vis(&app, unfitted), Visibility::Hidden, "unfitted kit model stays hidden (sight off)");
+        assert_eq!(vis(&app, fitted), Visibility::Inherited, "fitted kit model is shown");
+        assert_eq!(vis(&app, plain), Visibility::Inherited, "procedural thing without Model is shown");
+
+        // Same when the sight mock is enabled and the tile is in view.
+        app.world_mut().resource_mut::<Sight>().enabled = true;
+        app.world_mut().entity_mut(fitted).insert(Visibility::Hidden);
+        app.update();
+        assert_eq!(vis(&app, unfitted), Visibility::Hidden, "unfitted kit model stays hidden (sight on)");
+        assert_eq!(vis(&app, fitted), Visibility::Inherited, "fitted kit model is shown when in sight");
+    }
 }
