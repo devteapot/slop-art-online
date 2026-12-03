@@ -5,6 +5,7 @@ clearance").
 
     blender -b --python-exit-code 1 -P living/tools/characters/arm_clear.py -- FIGURE.glb [CLIPS.glb]
         [--clips-list walk,run,...] [--samples 13] [--clearance] [--json OUT]
+        [--fps 60 [--solver OTHER_arm_clear.py] [--no-smooth]]
     python3 living/tools/characters/arm_clear.py --self-test
 
 **Crossings** (`crossings`, the headline number) are the char-found arm probe's (dev-box, Astra,
@@ -31,6 +32,13 @@ the band only on a short figure such as the child).
 measured from the figure's own skinned vertices (all meshes, as the client sees them), and the
 same swing of each upper arm about its shoulder (`clear_arm`, a line-for-line port of the
 client's `ik::clear_arm`); the client's unit tests use the same numbers as `--self-test`.
+
+`--fps 60` plays each clip frame by frame at that rate, interpolated as Bevy plays it, through the
+clearance and the client's smoothing in time (`approach`, `ik::approach`), and reports for each
+clip the largest change of the shown correction between two frames (`step_max_deg`) beside the
+solved one's (`solved_step_max_deg`), and a per-frame trace; crossings and inside counts are taken
+at the sample frames of the played arms. `--solver FILE` takes the clearance from another
+`arm_clear.py` (an earlier version), `--no-smooth` shows the solve as it is.
 
 Needs numpy (Blender's Python has it).
 """
@@ -76,6 +84,24 @@ ELBOW_MAX = math.radians(35.0)
 W_SHOULDER = 1.0
 W_ELBOW = 1.0
 DAMP = 1e-4
+# The elbow's share of a step fades out over the last ELBOW_SOFT before ELBOW_MAX, so reaching the
+# limit hands the push to the shoulder gradually, not in one pass.
+ELBOW_SOFT = math.radians(10.0)
+# A part's vertex is left out of its section when a leg joint's blend can carry it this far (m,
+# bind) from where the part's own bone puts it: the sum, over its other leg influences, of weight
+# times its distance from the nearer of the two joints, a radian's turn of the joint between.
+# Loose cloth (a tunic over the thighs, weighted partly to the hips) does not move with the thigh.
+SLACK = 0.05
+# A pose may take no sample deeper into a part than the clip has it (or than its surface, for a
+# sample the clip has clear), by more than this (m).
+DEEPER = 0.002
+# The correction as put on the screen follows the solved one smoothly in time: exponentially, with
+# this time constant (s), and never faster than ARM_RATE_UP (radians a second, per bone) while it
+# grows (the arm getting out of the way: 4 degrees a frame at 60 fps) or ARM_RATE while it eases
+# back or turns (2 degrees a frame).
+ARM_TAU = 0.02
+ARM_RATE = math.radians(120.0)
+ARM_RATE_UP = math.radians(240.0)
 
 NP_DTYPE = {5120: "<i1", 5121: "<u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -443,13 +469,31 @@ def radius_at(radii, ang):
     return radii[j] + (radii[(j + 1) % SECTORS] - radii[j]) * u
 
 
+def leg_slack(fig):
+    """Each vertex's SLACK measure: over its influences other than its own bone where either is a
+    leg bone (UpperLeg, LowerLeg, Foot, ToeBase), weight times the distance from the nearer of the
+    two joints."""
+    origin = np.array([np.linalg.inv(m)[:3, 3] for m in fig.ibm])
+    legs = np.array([any(k in n for k in ("UpperLeg", "LowerLeg", "Foot", "ToeBase")) for n in fig.joint_names])
+    own = fig.owner_j
+    out = np.zeros(len(fig.points))
+    for k in range(4):
+        j, w = fig.jidx[:, k], fig.w[:, k]
+        other = (j != own) & (w > 0) & (legs[j] | legs[own])
+        d = np.minimum(np.linalg.norm(fig.points - origin[own], axis=1), np.linalg.norm(fig.points - origin[j], axis=1))
+        out += np.where(other, w * d, 0.0)
+    return out
+
+
 def body_shapes(fig):
-    """Each part's lofted ellipses in its joint's bind-local space, from every skinned vertex."""
+    """Each part's stacked sections in its joint's bind-local space, from its skinned vertices
+    (those whose `leg_slack` is within SLACK)."""
     out = {}
     homog = np.c_[fig.points, np.ones(len(fig.points))]
+    firm = leg_slack(fig) <= SLACK
     for name in PARTS:
         j = fig.joint_names.index(name)
-        sel = fig.owner_j == j
+        sel = (fig.owner_j == j) & firm
         local = (homog[sel] @ fig.ibm[j].T)[:, :3]
         out[name] = part_shape(local)
     return out
@@ -476,7 +520,8 @@ def contact(shape, m, minv, p, margin):
     `margin` beyond its surface, eased in over the first 2 x margin (C1). `trust` (0 to 1) falls
     from 1 to 0 as p goes deeper than TRUST (55 % to 75 % of the radius in): deeper, the nearest way out may be
     through the far side, so the solve leaves it be. `full` is the radius there (world), what a
-    point that deep counts for in the depth left."""
+    point that deep counts for in the depth left. `depth` is how far (world) p is inside the
+    surface itself (negative within the margin)."""
     q = minv[:3, :3] @ p + minv[:3, 3]
     sec = section_at(shape, q[1])
     if sec is None:
@@ -497,7 +542,7 @@ def contact(shape, m, minv, p, margin):
     push = depth * depth / (4 * margin) if depth < 2 * margin else depth - margin
     v = m[:3, 0] * ux + m[:3, 2] * uz
     t = min(1.0, max(0.0, (d / max(r0, 1e-6) - TRUST[0]) / (TRUST[1] - TRUST[0])))
-    return v / s * push, t * t * (3 - 2 * t), r0 * s
+    return v / s * push, t * t * (3 - 2 * t), r0 * s, (r0 - d) * s
 
 
 def push_from(shape, m, minv, p, margin):
@@ -511,14 +556,15 @@ def axis_angle(axis, ang):
     return np.array([axis[0] * math.sin(h), axis[1] * math.sin(h), axis[2] * math.sin(h), math.cos(h)])
 
 
-def solve_step(r_s, r_e, axis_e, n, d, elbow_ok):
+def solve_step(r_s, r_e, axis_e, n, d, elbow):
     """The least weighted shoulder turn and elbow bend that move one point out by d along n: the
     damped least-norm solution of g . x = d, where g holds how far a unit turn about each shoulder
     axis (r_s x n) and a unit bend (n . (axis_e x r_e)) move the point along n. r_s and r_e are the
     point from the shoulder and the elbow; axis_e the elbow's bending axis (+ bends more). Returns
-    (rotation vector, bend); the elbow only bends further, never opens."""
+    (rotation vector, bend); the elbow only bends further, never opens, and `elbow` (0 to 1) scales
+    its gain (ELBOW_SOFT)."""
     gs = np.cross(r_s, n)
-    ge = max(0.0, float(n @ np.cross(axis_e, r_e))) if elbow_ok else 0.0
+    ge = max(0.0, float(n @ np.cross(axis_e, r_e))) * elbow
     k = d / (gs @ gs / W_SHOULDER + ge * ge / W_ELBOW + DAMP)
     return gs / W_SHOULDER * k, ge / W_ELBOW * k
 
@@ -528,49 +574,56 @@ def clear_arm(shoulder, elbow, upper, lower, samples, parts, margin=MARGIN):
     [(shape, world affine)] by turning the upper arm about the shoulder and bending the elbow.
 
     `upper` and `lower` are the upper arm's and forearm's world rotations. Each of up to PASSES
-    passes finds every sample a part pushes (`push_from`: out along n by d), solves each alone
+    passes finds every sample a part pushes (`contact`: out along n by d), solves each alone
     (`solve_step`), and moves by their average weighted by d^4, which follows the deepest
     contact yet changes smoothly as contacts come and go; a sample deeper than about two thirds
-    of a part's radius is left be (`contact`'s trust). Of the poses passed through (the clip's first), the one
-    with the fewest samples inside a part is kept, then the least depth left in all, a deep sample
-    counting its whole radius. The elbow bends about the normal of the
-    arm's plane (a straight arm: the upper arm's own Z). Turn and bend stay within SHOULDER_MAX and
-    ELBOW_MAX in all. Returns the new world rotations of the upper arm and the forearm, and the
-    total turn and bend (radians)."""
+    of a part's radius is left be (`contact`'s trust). A pose that takes any sample more than
+    DEEPER further into a part than the clip has it is not kept; of the others (the clip's first),
+    the one with the fewest samples inside a part is kept, then the least push left in all. The
+    elbow bends about the normal of the arm's plane (a straight arm: the upper arm's own Z), its
+    gain fading over the last ELBOW_SOFT. Turn and bend stay within SHOULDER_MAX and ELBOW_MAX in
+    all. Returns the new world rotations of the upper arm and the forearm, and the total turn and
+    bend (radians)."""
     pts = samples.copy()
     el = elbow.copy()
     mats = [(s, m, np.linalg.inv(m)) for s, m in parts]
     turn, bend = 0.0, 0.0
     best = None
+    first = None
     for k in range(PASSES + 1):
         hand = pts.mean(0)
         ax = np.cross(el - shoulder, hand - el)
         if np.linalg.norm(ax) < 1e-4 * np.linalg.norm(el - shoulder) * np.linalg.norm(hand - el):
             ax = quat_mat(upper) @ np.array([0.0, 0.0, 1.0])
         ax = ax / np.linalg.norm(ax)
-        sw, sx, sth, depth, inside, deepest = 0.0, np.zeros(3), 0.0, 0.0, 0, 0.0
-        for p in pts:
+        sw, sx, sth, left, inside, deepest = 0.0, np.zeros(3), 0.0, 0.0, 0, 0.0
+        gain = min(1.0, max(0.0, (ELBOW_MAX - bend) / ELBOW_SOFT))
+        depth = np.full(len(pts), -np.inf)
+        for i, p in enumerate(pts):
             for s, m, minv in mats:
                 c = contact(s, m, minv, p, margin)
                 if c is None:
                     continue
-                v, trust, full = c
+                v, trust, full, dep = c
+                depth[i] = max(depth[i], dep)
                 d = float(np.linalg.norm(v))
                 deepest = max(deepest, d)
-                depth += trust * d + (1 - trust) * full
+                left += d
                 inside += 1
                 if trust <= 0.0:
                     continue
-                x, th = solve_step(p - shoulder, p - el, ax, v / d, d, bend < ELBOW_MAX)
+                x, th = solve_step(p - shoulder, p - el, ax, v / d, d, gain)
                 w = trust * d**4
                 sw += w
                 sx += w * x
                 sth += w * th
-        # The arm keeps the pose with the fewest samples inside a part, then the least depth left
-        # in all, the clip's own included, so a hand already deep in a leg is never pushed further
-        # in or out through the wrong side.
-        if best is None or (inside, depth) < (best[0], best[1] - 1e-9):
-            best = (inside, depth, upper, lower, turn, bend)
+        # No sample deeper than the clip has it (beyond DEEPER): a hand already deep in a leg is
+        # never pushed further in or out through the wrong side. Of the rest, the fewest samples
+        # inside a part, then the least push left in all.
+        if first is None:
+            first = np.maximum(depth, 0.0) + DEEPER
+        if np.all(depth <= first) and (best is None or (inside, left) < (best[0], best[1] - 1e-9)):
+            best = (inside, left, upper, lower, turn, bend)
         # Pushed less than STOP everywhere: as good as clear (and nothing more to gain).
         if sw <= 0.0 or k == PASSES or deepest < STOP:
             break
@@ -712,6 +765,145 @@ def probe(fig, clips, names, samples_n, clearance):
     return out
 
 
+# --- Playing at a frame rate: the client's smoothing in time ------------------------------------
+
+
+def qinv(q):
+    return np.array([-q[0], -q[1], -q[2], q[3]])
+
+
+def qangle(a, b):
+    """The angle (radians) between two rotations, exact for small ones (the client's `ik::gap`)."""
+    d = qmul(qinv(a), b)
+    return 2.0 * math.atan2(float(np.linalg.norm(d[:3])), abs(float(d[3])))
+
+
+def qslerp(a, b, t):
+    """glam's Quat::slerp: the shorter way, linear when nearly equal."""
+    d = float(np.dot(a, b))
+    if d < 0.0:
+        b, d = -b, -d
+    if d > 1.0 - 1e-6:
+        r = a + (b - a) * t
+        return r / np.linalg.norm(r)
+    th = math.acos(d)
+    st = math.sin(th)
+    return (math.sin((1.0 - t) * th) / st) * a + (math.sin(t * th) / st) * b
+
+
+def approach(a, t, dt):
+    """The client's `ik::approach`: the shown correction `a` moved toward the solved `t` over dt
+    seconds, exponentially (ARM_TAU) and at most ARM_RATE_UP * dt while it grows, ARM_RATE * dt
+    otherwise."""
+    ang = qangle(a, t)
+    if ang < 1e-6:
+        return t.copy()
+    rate = ARM_RATE_UP if qangle(t, np.array([0.0, 0.0, 0.0, 1.0])) > qangle(a, np.array([0.0, 0.0, 0.0, 1.0])) else ARM_RATE
+    step = min(ang * (1.0 - math.exp(-dt / ARM_TAU)), rate * dt)
+    return t.copy() if step >= ang else qslerp(a, t, step / ang)
+
+
+def interp(tracks, t):
+    """The channels at time t, as Bevy plays a LINEAR glTF clip: translations lerped, rotations
+    slerped between the keys either side."""
+    out = {}
+    for key, (ts, v) in tracks.items():
+        i = int(np.searchsorted(ts, t, side="right")) - 1
+        if i < 0:
+            out[key] = v[0]
+            continue
+        if i >= len(ts) - 1:
+            out[key] = v[-1]
+            continue
+        u = float((t - ts[i]) / (ts[i + 1] - ts[i]))
+        out[key] = qslerp(v[i], v[i + 1], u) if key[1] == "rotation" else v[i] + (v[i + 1] - v[i]) * u
+    return out
+
+
+def play(fig, cross, chans, fps, solver, smooth, sample_frames):
+    """Play `chans` (one channel set per frame at `fps`) through `solver` (a module with
+    `clear_arms`, `body_shapes`, `arm_samples`; None: no clearance), as the client does each
+    frame: the solved correction (each arm bone's local rotation over the clip's), shown through
+    `approach` when `smooth`. Returns per-sample-frame rows and the largest frame-to-frame change
+    (degrees) of the shown and the solved corrections, per arm bone."""
+    ident = np.array([0.0, 0.0, 0.0, 1.0])
+    bones = {side: (fig.index[f"J_Bip_{side}_UpperArm"], fig.index[f"J_Bip_{side}_LowerArm"]) for side in "LR"}
+    shown = {n: ident for b in bones.values() for n in b}
+    prev_solved = dict(shown)
+    shapes = solver.body_shapes(fig) if solver else None
+    samples = {sd: solver.arm_samples(fig, sd) for sd in "LR"} if solver else None
+    step = {f"{sd}_{k}": 0.0 for sd in "LR" for k in ("upper", "lower")}
+    raw = dict(step)
+    peak = {f"{sd}_{k}": 0.0 for sd in "LR" for k in ("turn", "bend")}
+    rows = []
+    trace = []
+    dt = 1.0 / fps
+    for f, chan in enumerate(chans):
+        base = lambda n: np.asarray(chan.get((n, "rotation"), fig.nodes[n].get("rotation", [0, 0, 0, 1])), dtype=float)
+        posed = dict(chan)
+        if solver:
+            new, _ = solver.clear_arms(fig, chan, shapes, samples)
+            for sd, (ua, la) in bones.items():
+                for n, k in ((ua, "upper"), (la, "lower")):
+                    solved = qmul(np.asarray(new.get((n, "rotation"), base(n)), dtype=float), qinv(base(n)))
+                    solved /= np.linalg.norm(solved)
+                    # The first frame starts settled, as a body already in this clip would be.
+                    nxt = approach(shown[n], solved, dt) if smooth and f else solved
+                    if f:
+                        step[f"{sd}_{k}"] = max(step[f"{sd}_{k}"], math.degrees(qangle(nxt, shown[n])))
+                        raw[f"{sd}_{k}"] = max(raw[f"{sd}_{k}"], math.degrees(qangle(solved, prev_solved[n])))
+                    shown[n], prev_solved[n] = nxt, solved
+                    peak[f"{sd}_{'turn' if k == 'upper' else 'bend'}"] = max(peak[f"{sd}_{'turn' if k == 'upper' else 'bend'}"], math.degrees(qangle(nxt, ident)))
+                    posed[(n, "rotation")] = qmul(nxt, base(n))
+            trace.append([round(math.degrees(qangle(x, ident)), 1) for sd in "LR" for n in bones[sd] for x in (prev_solved[n], shown[n])])
+        if f in sample_frames:
+            pts = fig.skinned(fig.world(posed))
+            n_, where = cross.count(pts)
+            body = sum(c for k, c in where.items() if not k.endswith(("UpperArm", "Shoulder")))
+            inside = inside_counts(fig, pts)
+            swing = {sd: round(math.degrees(qangle(shown[bones[sd][0]], ident)), 2) for sd in "LR"}
+            swing.update({sd + "_bend": round(math.degrees(qangle(shown[bones[sd][1]], ident)), 2) for sd in "LR"})
+            rows.append({"t": round(f / fps, 4), "frame": f, "crossings": n_, "body": body, "where": where, "inside": inside, "swing_deg": swing})
+    return rows, {k: round(v, 3) for k, v in step.items()}, {k: round(v, 3) for k, v in raw.items()}, {k: round(v, 2) for k, v in peak.items()}, trace
+
+
+def probe_play(fig, clips, names, samples_n, fps, solver, smooth):
+    cross = Crossings(fig)
+    out = {}
+    for name in list(names) + ["two_arm_reach"]:
+        if name == "two_arm_reach":
+            chans, sample_frames = [reach_pose(fig)], {0}
+        else:
+            if name not in clips:
+                continue
+            tracks, end = clips[name]
+            n = int(round(end * fps))
+            chans = [interp(tracks, min(f / fps, end)) for f in range(n + 1)]
+            sample_frames = {int(round(t * fps)) for t in np.linspace(0, end, samples_n)}
+        rows, step, raw, peak, trace = play(fig, cross, chans, fps, solver, smooth, sample_frames)
+        top = max(rows, key=lambda r: r["crossings"])
+        out[name] = {
+            "fps": fps,
+            "frames": len(chans),
+            "peak": top["crossings"],
+            "peak_frame": top["frame"],
+            "body_peak": max(r["body"] for r in rows),
+            "inside_peak": max(r["inside"]["hips"] + r["inside"]["thigh"] for r in rows),
+            "inside_peak_all": max(sum(r["inside"].values()) for r in rows),
+            "turn_max_deg": max(peak.get("L_turn", 0.0), peak.get("R_turn", 0.0)),
+            "bend_max_deg": max(peak.get("L_bend", 0.0), peak.get("R_bend", 0.0)),
+            "step_max_deg": max(step.values()) if step else 0.0,
+            "solved_step_max_deg": max(raw.values()) if raw else 0.0,
+            "step": step,
+            "solved_step": raw,
+            "peak_deg": peak,
+            "samples": rows,
+            # Per frame: L upper solved, shown; L lower solved, shown; then R (degrees).
+            "trace": trace,
+        }
+    return out
+
+
 def circle(r=0.1):
     """A test part: a straight cylinder of radius r from local y 0 to 1."""
     ys = (np.arange(STATIONS) + 0.5) / STATIONS
@@ -785,6 +977,9 @@ def main():
     ap.add_argument("--samples", type=int, default=13)
     ap.add_argument("--clearance", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--fps", type=int, default=0, help="play every frame at this rate (the client's smoothing in time) instead of posing samples alone")
+    ap.add_argument("--solver", help="with --fps: another arm_clear.py to take the clearance from (an earlier version, to compare)")
+    ap.add_argument("--no-smooth", action="store_true", help="with --fps: show the solved correction as it is")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
@@ -792,9 +987,23 @@ def main():
         return
     fig = Figure(a.figure)
     clips = clip_tracks(a.clip_file or a.clips or a.figure, fig)
-    res = probe(fig, clips, [c for c in a.clips_list.split(",") if c], a.samples, a.clearance)
+    names = [c for c in a.clips_list.split(",") if c]
+    if a.fps:
+        solver = None
+        if a.clearance:
+            solver = sys.modules[__name__]
+            if a.solver:
+                import importlib.util
+
+                spec = importlib.util.spec_from_file_location("arm_clear_other", a.solver)
+                solver = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(solver)
+        res = probe_play(fig, clips, names, a.samples, a.fps, solver, not a.no_smooth)
+    else:
+        res = probe(fig, clips, names, a.samples, a.clearance)
     for name, r in res.items():
-        print(f"{name:14s} crossings {r['peak']:4d} (frame {r['peak_frame']:3d}), body {r['body_peak']:4d}  inside hips+thigh {r['inside_peak']:4d}, all {r['inside_peak_all']:4d}  turn {r['turn_max_deg']:.1f}° bend {r['bend_max_deg']:.1f}°")
+        step = f"  step {r['step_max_deg']:.2f}°/f (solved {r['solved_step_max_deg']:.2f}°/f)" if "step_max_deg" in r else ""
+        print(f"{name:16s} crossings {r['peak']:4d} (frame {r['peak_frame']:3d}), body {r['body_peak']:4d}  inside hips+thigh {r['inside_peak']:4d}, all {r['inside_peak_all']:4d}  turn {r['turn_max_deg']:.1f}° bend {r['bend_max_deg']:.1f}°{step}")
     if a.json:
         json.dump(res, open(a.json, "w"), indent=1)
 
