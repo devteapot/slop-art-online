@@ -527,6 +527,7 @@ fn housekeeping_body(ctx: &ReducerContext) -> Result<(), String> {
     let _timer = common::span("housekeeping");
     common::report_scenes();
     crate::perception::report_answers(ctx);
+    common::report_tick_caches(ctx);
     crate::perception::report_kept(ctx);
     common::report_diag();
     crate::town::refresh_weather(ctx, now);

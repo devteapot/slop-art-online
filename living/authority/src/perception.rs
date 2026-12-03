@@ -721,6 +721,10 @@ pub fn reveal_changed(ctx: &ReducerContext, observer: Option<u32>) {
     REVEALS_CACHE.with(|c| c.borrow_mut().invalidate(t, observer));
 }
 
+pub(crate) fn invalidate_regards() {
+    REGARDS.with(|r| *r.borrow_mut() = None);
+}
+
 pub(crate) fn forget_cached(id: u32) {
     MEMBER_COMM.with(|c| c.borrow_mut().drop_entry(&id));
     ACQUAINTANCES.with(|c| c.borrow_mut().drop_entry(&id));
@@ -770,30 +774,41 @@ fn regard_of(sc: &Rc<Scripts>, input: RegardIn) -> Regard {
         night: input.night,
         dist: input.dist,
     };
-    regard_of_key(sc, key)
+    regard_of_key(sc, key, sc.laws().regard_cache_check)
 }
 
-fn regard_of_key(sc: &Rc<Scripts>, key: RegardKey) -> Regard {
+fn regard_of_key(sc: &Rc<Scripts>, key: RegardKey, check: bool) -> Regard {
+    let build_input = |k: &RegardKey| RegardIn {
+        observer_kind: k.observer_kind.as_str().to_string(),
+        knows: (*k.knows).clone(),
+        target_kind: k.target_kind.as_str().to_string(),
+        known: k.known,
+        revealed: (*k.revealed).clone(),
+        own: k.own,
+        night: k.night,
+        dist: k.dist,
+    };
     REGARDS.with(|r| {
         let mut r = r.borrow_mut();
         if r.as_ref().map_or(true, |(s, _)| !Rc::ptr_eq(s, sc)) {
             *r = Some((sc.clone(), std::collections::BTreeMap::new()));
         }
         let (_, map) = r.as_mut().unwrap();
-        if let Some(v) = map.get(&key) {
-            return *v;
+        if let Some(v) = map.get(&key).copied() {
+            if check {
+                let fresh = sc.perceived_of(&build_input(&key));
+                let ok = v == fresh;
+                common::note_cache_check(common::CacheKind::Regards, ok);
+                if !ok {
+                    log::error!("tick cache check: REGARDS({key:?}) cached {v:?} != fresh {fresh:?}");
+                }
+            }
+            return v;
         }
-        let input = RegardIn {
-            observer_kind: key.observer_kind.as_str().to_string(),
-            knows: (*key.knows).clone(),
-            target_kind: key.target_kind.as_str().to_string(),
-            known: key.known,
-            revealed: (*key.revealed).clone(),
-            own: key.own,
-            night: key.night,
-            dist: key.dist,
-        };
-        let v = sc.perceived_of(&input);
+        let v = sc.perceived_of(&build_input(&key));
+        if check {
+            common::note_cache_check(common::CacheKind::Regards, true);
+        }
         map.insert(key, v);
         v
     })
@@ -915,7 +930,7 @@ pub fn knows_name(ctx: &ReducerContext, observer: &Character, target: &Character
         }
         None => {
             a.computed += 1;
-            let v = knows_name_cached(ctx, observer, target);
+            let v = knows_name_cached(ctx, observer, target, check);
             if check {
                 a.compared += 1;
                 if v != knows_name_fresh(ctx, observer, target) {
@@ -930,39 +945,69 @@ pub fn knows_name(ctx: &ReducerContext, observer: &Character, target: &Character
     cached.unwrap_or_else(|| knows_name_fresh(ctx, observer, target))
 }
 
-fn knows_name_cached(ctx: &ReducerContext, observer: &Character, target: &Character) -> bool {
+fn knows_name_cached(ctx: &ReducerContext, observer: &Character, target: &Character, check: bool) -> bool {
     let (o, t) = (observer.id, target.id);
     if o == t || observer.parent_a == t || observer.parent_b == t || target.parent_a == o || target.parent_b == o {
         return true;
     }
     let stamp = common::stamp(ctx);
-    let acq = ACQUAINTANCES.with(|c| {
-        c.borrow_mut().get(stamp, o, || {
-            let mut v: Vec<u32> = ctx.db.acquaintance().observer().filter(o).map(|a| a.known).collect();
-            v.sort_unstable();
-            v.dedup();
-            Rc::new(v)
-        })
-    });
+    let acq_fresh = || {
+        let mut v: Vec<u32> = ctx.db.acquaintance().observer().filter(o).map(|a| a.known).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let acq = ACQUAINTANCES.with(|c| c.borrow_mut().get(stamp, o, || Rc::new(acq_fresh())));
+    if check {
+        let fresh = acq_fresh();
+        let ok = *acq == fresh;
+        common::note_cache_check(common::CacheKind::Acquaintances, ok);
+        if !ok {
+            log::error!("tick cache check: ACQUAINTANCES(observer={o}) cached {acq:?} != fresh {fresh:?}");
+        }
+    }
     if acq.binary_search(&t).is_ok() {
         return true;
     }
     let comm_o = MEMBER_COMM.with(|c| c.borrow_mut().get(stamp, o, || ctx.db.membership().member().find(o).map(|m| m.community)));
+    if check {
+        let fresh = ctx.db.membership().member().find(o).map(|m| m.community);
+        let ok = comm_o == fresh;
+        common::note_cache_check(common::CacheKind::MemberComm, ok);
+        if !ok {
+            log::error!("tick cache check: MEMBER_COMM(member={o}) cached {comm_o:?} != fresh {fresh:?}");
+        }
+    }
     if let Some(a) = comm_o {
         let comm_t = MEMBER_COMM.with(|c| c.borrow_mut().get(stamp, t, || ctx.db.membership().member().find(t).map(|m| m.community)));
+        if check {
+            let fresh = ctx.db.membership().member().find(t).map(|m| m.community);
+            let ok = comm_t == fresh;
+            common::note_cache_check(common::CacheKind::MemberComm, ok);
+            if !ok {
+                log::error!("tick cache check: MEMBER_COMM(member={t}) cached {comm_t:?} != fresh {fresh:?}");
+            }
+        }
         if comm_t == Some(a) {
             return true;
         }
     }
-    let coparents = COPARENTS.with(|c| {
-        c.borrow_mut().get(stamp, o, || {
-            let mut v: Vec<u32> = ctx.db.character().parent_a().filter(o).map(|ch| ch.parent_b).filter(|&p| p != 0).collect();
-            v.extend(ctx.db.character().parent_b().filter(o).map(|ch| ch.parent_a).filter(|&p| p != 0));
-            v.sort_unstable();
-            v.dedup();
-            Rc::new(v)
-        })
-    });
+    let coparents_fresh = || {
+        let mut v: Vec<u32> = ctx.db.character().parent_a().filter(o).map(|ch| ch.parent_b).filter(|&p| p != 0).collect();
+        v.extend(ctx.db.character().parent_b().filter(o).map(|ch| ch.parent_a).filter(|&p| p != 0));
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let coparents = COPARENTS.with(|c| c.borrow_mut().get(stamp, o, || Rc::new(coparents_fresh())));
+    if check {
+        let fresh = coparents_fresh();
+        let ok = *coparents == fresh;
+        common::note_cache_check(common::CacheKind::Coparents, ok);
+        if !ok {
+            log::error!("tick cache check: COPARENTS(parent={o}) cached {coparents:?} != fresh {fresh:?}");
+        }
+    }
     coparents.binary_search(&t).is_ok()
 }
 
@@ -1000,8 +1045,15 @@ pub fn revealed(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> V
     v
 }
 
-fn revealed_rc(ctx: &ReducerContext, observer: u32, target: u32, now: u64, cached: bool) -> Rc<Vec<String>> {
+fn revealed_rc(ctx: &ReducerContext, observer: u32, target: u32, now: u64, cached: bool, check: bool) -> Rc<Vec<String>> {
     if ctx.db.reveal().count() == 0 {
+        if check {
+            let ok = ctx.db.reveal().observer().filter(observer).next().is_none();
+            common::note_cache_check(common::CacheKind::Reveals, ok);
+            if !ok {
+                log::error!("tick cache check: REVEALS_CACHE(observer={observer}, target={target}) count()==0 but rows exist");
+            }
+        }
         return EMPTY_STRS.with(Rc::clone);
     }
     if !cached {
@@ -1014,16 +1066,27 @@ fn revealed_rc(ctx: &ReducerContext, observer: u32, target: u32, now: u64, cache
             Rc::new(ctx.db.reveal().observer().filter(observer).map(|r| (r.target, r.until_ms, r.what)).collect())
         })
     });
-    if rows.is_empty() {
-        return EMPTY_STRS.with(Rc::clone);
+    let out = if rows.is_empty() {
+        EMPTY_STRS.with(Rc::clone)
+    } else {
+        let mut v: Vec<String> = rows.iter().filter(|(t, u, _)| *t == target && *u > now).map(|(_, _, w)| w.clone()).collect();
+        if v.is_empty() {
+            EMPTY_STRS.with(Rc::clone)
+        } else {
+            v.sort();
+            v.dedup();
+            Rc::new(v)
+        }
+    };
+    if check {
+        let fresh = revealed(ctx, observer, target, now);
+        let ok = *out == fresh;
+        common::note_cache_check(common::CacheKind::Reveals, ok);
+        if !ok {
+            log::error!("tick cache check: REVEALS_CACHE(observer={observer}, target={target}) cached {out:?} != fresh {fresh:?}");
+        }
     }
-    let mut v: Vec<String> = rows.iter().filter(|(t, u, _)| *t == target && *u > now).map(|(_, _, w)| w.clone()).collect();
-    if v.is_empty() {
-        return EMPTY_STRS.with(Rc::clone);
-    }
-    v.sort();
-    v.dedup();
-    Rc::new(v)
+    out
 }
 
 /// The law's answer for `observer` looking at `target` now: once per transaction for each
@@ -1061,9 +1124,10 @@ pub(crate) fn regard_with_dist_hoisted(ctx: &ReducerContext, sc: &Rc<Scripts>, i
         return v;
     }
     let use_cache = cached.is_some();
-    let knows = known_techniques_inner(ctx, observer.id, use_cache);
+    let check = use_cache && sc.laws().regard_cache_check;
+    let knows = known_techniques_inner(ctx, observer.id, use_cache, check);
     let known = knows_name(ctx, observer, target);
-    let v = regard_with_night(ctx, sc, is_night, observer, knows, target, now, dist, known, use_cache);
+    let v = regard_with_night(ctx, sc, is_night, observer, knows, target, now, dist, known, use_cache, check);
     with_answers(ctx, |a, check| {
         if check {
             a.compared += 1;
@@ -1095,10 +1159,11 @@ fn regard_with_dist_sc(ctx: &ReducerContext, sc: &Rc<Scripts>, observer: &Charac
         return v;
     }
     let use_cache = cached.is_some();
-    let knows = known_techniques_inner(ctx, observer.id, use_cache);
+    let check = use_cache && sc.laws().regard_cache_check;
+    let knows = known_techniques_inner(ctx, observer.id, use_cache, check);
     let w = common::world(ctx);
     let is_night = common::night(ctx, &w, now);
-    let v = regard_with_night(ctx, sc, is_night, observer, knows, target, now, dist, knows_name(ctx, observer, target), use_cache);
+    let v = regard_with_night(ctx, sc, is_night, observer, knows, target, now, dist, knows_name(ctx, observer, target), use_cache, check);
     with_answers(ctx, |a, check| {
         if check {
             a.compared += 1;
@@ -1121,16 +1186,17 @@ pub fn regard_fresh(ctx: &ReducerContext, observer: &Character, target: &Charact
     let dist = regard_dist(ctx, &sc, observer.id, target.id, now);
     let w = common::world(ctx);
     let is_night = common::night(ctx, &w, now);
-    regard_with_night(ctx, &sc, is_night, observer, Rc::new(knows), target, now, dist, knows_name_fresh(ctx, observer, target), false)
+    regard_with_night(ctx, &sc, is_night, observer, Rc::new(knows), target, now, dist, knows_name_fresh(ctx, observer, target), false, false)
 }
 
 fn known_techniques(ctx: &ReducerContext, id: u32) -> Rc<Vec<String>> {
-    known_techniques_inner(ctx, id, common::laws(ctx).regard_cache)
+    let laws = common::laws(ctx);
+    known_techniques_inner(ctx, id, laws.regard_cache, laws.regard_cache && laws.regard_cache_check)
 }
 
 /// What `observer` knows how to do, as the law receives it (sorted), cached rollback-safely across
 /// transactions while `laws.regard_cache` is on.
-fn known_techniques_inner(ctx: &ReducerContext, id: u32, use_cache: bool) -> Rc<Vec<String>> {
+fn known_techniques_inner(ctx: &ReducerContext, id: u32, use_cache: bool, check: bool) -> Rc<Vec<String>> {
     let fresh = || {
         let mut knows = common::knows(ctx, id);
         if knows.is_empty() {
@@ -1144,12 +1210,21 @@ fn known_techniques_inner(ctx: &ReducerContext, id: u32, use_cache: bool) -> Rc<
         return fresh();
     }
     let stamp = common::stamp(ctx);
-    TECHNIQUES_CACHE.with(|c| c.borrow_mut().get(stamp, id, fresh))
+    let v = TECHNIQUES_CACHE.with(|c| c.borrow_mut().get(stamp, id, fresh));
+    if check {
+        let f = fresh();
+        let ok = *v == *f;
+        common::note_cache_check(common::CacheKind::Techniques, ok);
+        if !ok {
+            log::error!("tick cache check: TECHNIQUES_CACHE(actor={id}) cached {v:?} != fresh {f:?}");
+        }
+    }
+    v
 }
 
 #[allow(clippy::too_many_arguments)]
-fn regard_with_night(ctx: &ReducerContext, sc: &Rc<Scripts>, is_night: bool, observer: &Character, knows: Rc<Vec<String>>, target: &Character, now: u64, dist: u16, known: bool, use_cache: bool) -> Regard {
-    let rev = revealed_rc(ctx, observer.id, target.id, now, use_cache);
+fn regard_with_night(ctx: &ReducerContext, sc: &Rc<Scripts>, is_night: bool, observer: &Character, knows: Rc<Vec<String>>, target: &Character, now: u64, dist: u16, known: bool, use_cache: bool, check: bool) -> Regard {
+    let rev = revealed_rc(ctx, observer.id, target.id, now, use_cache, check);
     let key = RegardKey {
         observer_kind: KindKey::from_str(&observer.kind),
         knows,
@@ -1160,7 +1235,7 @@ fn regard_with_night(ctx: &ReducerContext, sc: &Rc<Scripts>, is_night: bool, obs
         night: is_night,
         dist,
     };
-    regard_of_key(sc, key)
+    regard_of_key(sc, key, check)
 }
 
 /// How far `target` is from `observer` for the `perceived_of` law, in whole metres rounded up;

@@ -3272,6 +3272,7 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
     crate::presence::died(ctx, &mut c);
     let name = c.name.clone();
     let kind = c.kind.clone();
+    crate::combat::begin_death(ctx, id);
     common::invalidate_char_brief(ctx, id);
     ctx.db.character().id().update(c);
     if kind == "person" {

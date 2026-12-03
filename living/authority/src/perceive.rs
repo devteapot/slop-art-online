@@ -30,13 +30,12 @@ impl ExpIdCache {
         Self { tx: 0, dirty: BTreeSet::new(), probe: None, ids: BTreeMap::new() }
     }
 
-    fn sync(&mut self, ctx: &ReducerContext) {
-        let now_tx = common::stamp(ctx);
+    fn sync_with(&mut self, now_tx: i64, probe_exists: impl FnOnce(u64) -> bool) {
         if self.tx == now_tx {
             return;
         }
         if !self.dirty.is_empty() {
-            let committed = self.probe.is_some_and(|(_, pid)| ctx.db.experience().id().find(pid).is_some());
+            let committed = self.probe.is_some_and(|(_, pid)| probe_exists(pid));
             if !committed {
                 for obs in &self.dirty {
                     self.ids.remove(obs);
@@ -47,6 +46,10 @@ impl ExpIdCache {
         }
         self.tx = now_tx;
     }
+
+    fn sync(&mut self, ctx: &ReducerContext) {
+        self.sync_with(common::stamp(ctx), |pid| ctx.db.experience().id().find(pid).is_some());
+    }
 }
 
 thread_local! {
@@ -54,7 +57,7 @@ thread_local! {
 }
 
 /// Drop `observer`'s cached experience IDs when rows are deleted outside `told_inner`
-/// (`act::forget_dead`, `mind::ack_experiences`).
+/// (`act::forget_dead`, `mind::mind_consolidated`).
 pub fn forget_exp_cache(ctx: &ReducerContext, observer: u32) {
     EXP_IDS.with(|c| {
         let mut c = c.borrow_mut();
@@ -66,34 +69,62 @@ pub fn forget_exp_cache(ctx: &ReducerContext, observer: u32) {
     });
 }
 
+fn exp_ids_fresh(ctx: &ReducerContext, observer: u32) -> Vec<u64> {
+    let mut ids: Vec<u64> = ctx.db.experience().observer().filter(observer).map(|p| p.id).collect();
+    ids.sort_unstable();
+    ids
+}
+
 fn exp_record_insert(ctx: &ReducerContext, observer: u32, row_id: u64) {
-    EXP_IDS.with(|c| {
+    let check = common::laws(ctx).regard_cache_check;
+    let checked_vec: Option<Vec<u64>> = EXP_IDS.with(|c| {
         let mut c = c.borrow_mut();
         c.sync(ctx);
-        if let Some(v) = c.ids.get_mut(&observer) {
+        let snap = if let Some(v) = c.ids.get_mut(&observer) {
             v.push(row_id);
+            Some(if check { Some(v.clone()) } else { None })
+        } else {
+            None
+        };
+        if let Some(s) = snap {
             c.dirty.insert(observer);
             c.probe = Some((observer, row_id));
+            return s;
         }
+        None
     });
+    if let Some(cached) = checked_vec {
+        let fresh = exp_ids_fresh(ctx, observer);
+        let ok = cached == fresh;
+        common::note_cache_check(common::CacheKind::ExpIds, ok);
+        if !ok {
+            log::error!(
+                "tick cache check: ExpIdCache(observer={observer}, insert={row_id}) len cached={} fresh={}",
+                cached.len(),
+                fresh.len()
+            );
+        }
+    }
 }
 
 fn exp_prune_window(ctx: &ReducerContext, observer: u32, just_inserted_id: u64) {
-    let to_delete: Vec<u64> = EXP_IDS.with(|c| {
+    let check = common::laws(ctx).regard_cache_check;
+    let (to_delete, pre_cached): (Vec<u64>, Option<Vec<u64>>) = EXP_IDS.with(|c| {
         let mut c = c.borrow_mut();
         c.sync(ctx);
-        if !c.ids.contains_key(&observer) {
+        let was_hit = c.ids.contains_key(&observer);
+        if !was_hit {
             if c.ids.len() >= 1024 {
                 c.ids.clear();
             }
-            let mut ids: Vec<u64> = ctx.db.experience().observer().filter(observer).map(|p| p.id).collect();
-            ids.sort_unstable();
+            let ids = exp_ids_fresh(ctx, observer);
             c.ids.insert(observer, ids);
             c.dirty.insert(observer);
             c.probe = Some((observer, just_inserted_id));
         }
         let v = c.ids.get_mut(&observer).unwrap();
-        if v.len() > WINDOW {
+        let snap = if check && was_hit { Some(v.clone()) } else { None };
+        let drop_ids = if v.len() > WINDOW {
             let cut = v.len() - WINDOW;
             let drop_ids: Vec<u64> = v.drain(..cut).collect();
             c.dirty.insert(observer);
@@ -101,8 +132,21 @@ fn exp_prune_window(ctx: &ReducerContext, observer: u32, just_inserted_id: u64) 
             drop_ids
         } else {
             Vec::new()
-        }
+        };
+        (drop_ids, snap)
     });
+    if let Some(cached) = pre_cached {
+        let fresh = exp_ids_fresh(ctx, observer);
+        let ok = cached == fresh;
+        common::note_cache_check(common::CacheKind::ExpIds, ok);
+        if !ok {
+            log::error!(
+                "tick cache check: ExpIdCache(observer={observer}, prune) len cached={} fresh={}",
+                cached.len(),
+                fresh.len()
+            );
+        }
+    }
     for id in to_delete {
         ctx.db.experience().id().delete(id);
         crate::speech::forget_line(ctx, id);
@@ -1893,5 +1937,37 @@ mod tests {
         assert_eq!(rendered(took, "a stranger", "Bortha", false), "A stranger took 4 berries from Bortha's storage");
         assert_eq!(rendered(took, "a stranger", "Bortha", true), "A stranger took 4 berries from your storage");
         assert_eq!(rendered("{a} gives in, guard down and hands raised", "a child", "", false), "A child gives in, guard down and hands raised");
+    }
+
+    #[test]
+    fn exp_id_cache_drops_dirty_observers_on_rollback_and_keeps_on_commit() {
+        let mut c = ExpIdCache::new();
+        c.sync_with(10, |_| true);
+        c.ids.insert(1, vec![1, 2, 3]);
+        c.ids.insert(2, vec![10]);
+        // Tx 20 mutates observer 1 with probe (1, 4), then commits.
+        c.sync_with(20, |_| true);
+        c.ids.get_mut(&1).unwrap().push(4);
+        c.dirty.insert(1);
+        c.probe = Some((1, 4));
+        // Tx 30 sees probe 4 exists -> observer 1 kept.
+        c.sync_with(30, |pid| pid == 4);
+        assert_eq!(c.ids.get(&1).map(|v| v.as_slice()), Some(&[1, 2, 3, 4][..]));
+        // Tx 30 mutates observer 1 with probe (1, 5) and rolls back.
+        c.ids.get_mut(&1).unwrap().push(5);
+        c.dirty.insert(1);
+        c.probe = Some((1, 5));
+        // Tx 40 sees probe 5 missing -> dirty observer 1 dropped, clean observer 2 kept.
+        c.sync_with(40, |_| false);
+        assert!(!c.ids.contains_key(&1));
+        assert_eq!(c.ids.get(&2).map(|v| v.as_slice()), Some(&[10][..]));
+        // Tx 40 mutates observer 2, then forgets observer 2 (clearing probe) -> tx 50 drops any remaining dirty observer safely.
+        c.ids.insert(3, vec![30]);
+        c.dirty.insert(3);
+        c.probe = Some((2, 99));
+        c.ids.remove(&2);
+        c.probe = None;
+        c.sync_with(50, |_| true);
+        assert!(!c.ids.contains_key(&3));
     }
 }
