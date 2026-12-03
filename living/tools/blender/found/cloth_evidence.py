@@ -45,6 +45,8 @@ def main():
     parser.add_argument("--trials", type=Path, help="sampled fit experiments and the first iteration's contacts")
     parser.add_argument("--shirt", type=Path, help="checked alternate garments, near and far")
     parser.add_argument("--shirt-repeat", type=Path, help="independent repeat of the alternate garment")
+    parser.add_argument("--rebaked-body-control", type=Path,
+                        help="body-stage exports and strain/ measurements independently rebuilt against the same clip library")
     a = parser.parse_args()
     baseline = read(a.baseline)["inputs_sha256"]
     body_stage = read(a.baseline.parent / "evidence/body-session-2.json")["checks"]
@@ -67,7 +69,14 @@ def main():
         for label, path in (("tunic", checks / f"{name}-{level}-strain.json"),
                             ("none", a.work / "undressed-strain" / f"{level}-{name}.json")):
             shoulders[label] = {k:v["shoulders"] for k,v in read(path).items() if "shoulders" in v}
-        for clip, expected in body_stage[f"{name}-{level}"]["shoulders_p05_p95"].items():
+        reference_hash = baseline_hash
+        reference_shoulders = body_stage[f"{name}-{level}"]["shoulders_p05_p95"]
+        if a.rebaked_body_control:
+            reference_hash = sha(a.rebaked_body_control / key)
+            reference_shoulders = {clip: v["shoulders"]["min_p05_p95_max"][1:3]
+                                   for clip,v in read(a.rebaked_body_control / "strain" / f"{level}-{name}.json").items()
+                                   if "shoulders" in v}
+        for clip, expected in reference_shoulders.items():
             assert shoulders["none"][clip]["min_p05_p95_max"][1:3] == expected
         flags = [k for k in ("triangles","materials","embedded_textures","sidecar_textures")
                  if actual[k] > 1.25 * original[k]]
@@ -78,13 +87,14 @@ def main():
         checks_ok = all(f"{step} {name} {level} exit 0" in status for step in ("clips","compare","hand","strain"))
         curves = len(read(checks / f"{name}-{level}-clips.json"))
         figures[key] = {"tunic":actual,"body":original,"budget_flags":flags,"repeat_bytes_equal":repeats,
-                        "body_stage_glb_identical":sha(bare) == baseline_hash,"checks_exit_zero":checks_ok,
+                        "body_stage_glb_identical":sha(bare) == reference_hash, "body_stage_reference_sha256":reference_hash,
+                        "original_library_glb_identical":sha(bare) == baseline_hash,"checks_exit_zero":checks_ok,
                         "clips_played":curves,"peak_skin_leggings":peaks,"shoulders":shoulders,"probe":probe}
         peaks_control = control_peaks(probe)
         if peaks_control:
             figures[key]["tunic_control_peaks"] = peaks_control
             control_rows.append(f"{name:<8} {level:<5} tunic  " + " ".join(f"{n:>7}" for n in peaks_control.values()))
-        assert checks_ok and curves == 87 and all(repeats.values()) and sha(bare) == baseline_hash
+        assert checks_ok and curves == 87 and all(repeats.values()) and sha(bare) == reference_hash
         assert actual["joints"] == 82 and actual["expressions"] == 15
         if a.shirt:
             shirt = digest(a.shirt / key)
