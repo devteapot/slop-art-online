@@ -37,7 +37,13 @@
 //! world's arrival point, but a returning player's character, and so the camera, can be anywhere:
 //! their meshes ([`PrewarmMesh`]) are drawn without frustum culling, in every view wherever they
 //! stand (pipeline-prewarm-3: on Cullet, 3 of 4 loads had drawn none of them in the camera's
-//! view). Find what is still missing with `LIVING_GAME_PERF=hitch,pipedefs`: every `pipelines:`
+//! view). Every distinct world-object mesh+material variant in the current world's envs and kits
+//! (`Island::world_variants`: double-sided, vertex colour, alpha modes, normal maps) is also
+//! synthesized plain and dither-faded under the cover, plus water, and newly spawned `Model`s stay
+//! hidden until `lookdev::convert` has replaced their glTF `StandardMaterial` (pipeline-prewarm-4:
+//! a 380 m teleport into Cullet plaza otherwise flashed `envs/cullet/lamp/lamp.glb` raw for one
+//! frame and compiled 5 pipelines after the cover). Find what is still missing with
+//! `LIVING_GAME_PERF=hitch,pipedefs`: every `pipelines:`
 //! line after "the first view is in" is one, and its `pipedefs:` lines say which mesh and
 //! material; `prewarmseen` says which prewarm meshes the camera never drew under the cover.
 //!
@@ -391,10 +397,82 @@ fn prewarm(mut commands: Commands, assets: Res<AssetServer>, island: Option<Res<
     loading.prewarm = Some(spawned);
 }
 
+/// Synthesize a tiny one-triangle mesh carrying the exact vertex attributes of a world-object
+/// variant (`island::WorldVariant`), so Bevy specializes the same vertex layout without loading
+/// the kit's full GLB files.
+pub(crate) fn world_variant_mesh(v: crate::island::WorldVariant) -> Mesh {
+    let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0]])
+        .with_inserted_indices(bevy::mesh::Indices::U32(vec![0, 1, 2]));
+    if v.normal {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 3]);
+    }
+    if v.color {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0, 1.0, 1.0, 1.0]; 3]);
+    }
+    if v.uv0 {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+    }
+    if v.uv1 {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+    }
+    if v.tangent {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; 3]);
+    }
+    if v.outline {
+        crate::style::outline_normals(&mut mesh);
+    }
+    mesh
+}
+
+fn flat_normal_image() -> Image {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    Image::new(
+        Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        vec![128, 128, 255, 255],
+        TextureFormat::Rgba8Unorm,
+        bevy::asset::RenderAssetUsages::default(),
+    )
+}
+
+fn world_variant_toon(
+    v: crate::island::WorldVariant,
+    style: &crate::style::Style,
+    detail: Option<&crate::style::DetailLayers>,
+    images: &mut Assets<Image>,
+    flat_normal: &mut Option<Handle<Image>>,
+) -> crate::style::Toon {
+    let base = StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.85,
+        double_sided: v.double_sided,
+        cull_mode: (!v.double_sided).then_some(bevy::render::render_resource::Face::Back),
+        alpha_mode: match v.alpha {
+            crate::island::AlphaKind::Opaque => AlphaMode::Opaque,
+            crate::island::AlphaKind::Mask => AlphaMode::Mask(0.5),
+            crate::island::AlphaKind::Blend => AlphaMode::Blend,
+        },
+        unlit: v.unlit,
+        normal_map_texture: v.normal_map.then(|| flat_normal.get_or_insert_with(|| images.add(flat_normal_image())).clone()),
+        ..default()
+    };
+    let mut toon = style.toon(base);
+    if !v.textured {
+        if let Some(layers) = detail {
+            crate::style::with_detail(&mut toon, layers);
+        }
+    }
+    toon
+}
+
 /// Spawn the prewarm scenery and effects once the island is there, beside its arrival point:
 /// what play draws later in a material, mesh layout or blend the first view lacks (see the
-/// module's doc). `LIVING_GAME_PERF=noscenewarm` leaves them out, to measure the first-sight
-/// hitch.
+/// module's doc). Every distinct mesh+material variant in the current world's envs and kits
+/// (`Island::world_variants`: double-sided, vertex colour, alpha modes, normal maps) is spawned
+/// both plain (for `world::things` kit models) and dither-faded (for `island::stream` and
+/// `live::lots`), plus a tiny water triangle for inland loads. `LIVING_GAME_PERF=noscenewarm`
+/// leaves them out, to measure the first-sight hitch.
 #[allow(clippy::too_many_arguments)]
 fn scenery(
     mut commands: Commands,
@@ -404,6 +482,8 @@ fn scenery(
     mut toons: ResMut<Assets<crate::style::Toon>>,
     mut palette: ResMut<crate::world::Palette>,
     style: Res<crate::style::Style>,
+    detail: Option<Res<crate::style::DetailLayers>>,
+    mut images: ResMut<Assets<Image>>,
     fx: Option<Res<crate::vfx::Assets3>>,
     marks: Option<Res<crate::heardmark::HeardMarks>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
@@ -415,6 +495,57 @@ fn scenery(
     let p = island.start + Vec2::new(-1.6, 1.4);
     let at = Vec3::new(p.x, island.height(p.x, p.y), p.y);
     let mut spawned = crate::world::prewarm(&mut commands, &mut meshes, &mut toons, &mut palette, &style, at);
+    // Enumerate every world-object mesh+material variant in the current world's envs and kits
+    // (double-sided, vertex colour, alpha modes, etc.), both plain and dither-faded, so moving or
+    // teleporting into a different biome or settlement compiles no world-object pipeline after the
+    // cover (pipeline-prewarm-4).
+    let variants = island.world_variants();
+    let mut flat_normal = None;
+    let stencil = !crate::perf::has("nostencil");
+    for (i, v) in variants.iter().copied().enumerate() {
+        let mesh = meshes.add(world_variant_mesh(v));
+        let mat = toons.add(world_variant_toon(v, &style, detail.as_deref(), &mut images, &mut flat_normal));
+        let tag = format!("world-variant-{i}-{}-{:?}", if v.double_sided { "ds" } else { "cs" }, v.alpha);
+        for faded in [false, true] {
+            let name = if faded { format!("{tag}-faded") } else { tag.clone() };
+            let mut ec = commands.spawn((
+                Name::new(name),
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_translation(at + Vec3::new(0.2 * i as f32, 0.1, if faded { 0.2 } else { 0.0 })),
+                PrewarmMesh,
+                bevy::camera::visibility::NoFrustumCulling,
+            ));
+            if v.outline {
+                ec.insert(crate::style::outline(crate::style::Outlined::Thing, &style));
+            } else if stencil {
+                ec.insert(crate::style::stencil());
+            }
+            if faded {
+                ec.insert(crate::fade::Fade::shown());
+            }
+            spawned.push(ec.id());
+        }
+    }
+    // Water (for inland loads where no river, lake or sea chunk is in reach under the cover).
+    let water = meshes.add(
+        Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.0, 0.1]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 3])
+            .with_inserted_indices(bevy::mesh::Indices::U32(vec![0, 2, 1])),
+    );
+    spawned.push(
+        commands
+            .spawn((
+                Name::new("world-water"),
+                Mesh3d(water),
+                MeshMaterial3d(palette.water.clone()),
+                Transform::from_translation(at + Vec3::new(0.0, 0.05, -0.2)),
+                PrewarmMesh,
+                bevy::camera::visibility::NoFrustumCulling,
+            ))
+            .id(),
+    );
     // Combat effects and heard marks only where play has them (not look-dev's island).
     if let Some(fx) = fx {
         spawned.extend(crate::vfx::prewarm(&mut commands, &fx, at));
@@ -422,7 +553,7 @@ fn scenery(
     if let Some(marks) = marks {
         spawned.push(marks.prewarm(&mut commands, &mut mats, at + Vec3::X));
     }
-    info!("loading: {} prewarm things and effects", spawned.len());
+    info!("loading: {} prewarm things and effects ({} world variants from the world's envs)", spawned.len(), variants.len());
     loading.scenery = Some(spawned);
 }
 
@@ -559,5 +690,37 @@ mod tests {
         assert_eq!(Fallback::of(false, true, &all, book), Fallback::NoBook);
         // Nobody in sight on a looks world: nothing to fall back for.
         assert_eq!(Fallback::of(true, true, &[], book), Fallback::None);
+    }
+
+    #[test]
+    fn world_variant_meshes_carry_the_exact_vertex_layout_and_stride() {
+        use crate::island::{AlphaKind, WorldVariant};
+        let ds_vc = WorldVariant {
+            normal: true,
+            color: true,
+            uv0: false,
+            uv1: false,
+            tangent: false,
+            double_sided: true,
+            alpha: AlphaKind::Opaque,
+            unlit: false,
+            normal_map: false,
+            textured: false,
+            outline: false,
+        };
+        let m = super::world_variant_mesh(ds_vc);
+        assert_eq!(m.get_vertex_size(), 40, "POSITION (12) + NORMAL (12) + COLOR_0 (16) = 40 B");
+        assert!(m.contains_attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION));
+        assert!(m.contains_attribute(bevy::prelude::Mesh::ATTRIBUTE_NORMAL));
+        assert!(m.contains_attribute(bevy::prelude::Mesh::ATTRIBUTE_COLOR));
+        assert!(!m.contains_attribute(bevy::prelude::Mesh::ATTRIBUTE_UV_0));
+
+        let with_outline = WorldVariant { outline: true, ..ds_vc };
+        let mo = super::world_variant_mesh(with_outline);
+        assert_eq!(mo.get_vertex_size(), 52, "adds 12 B _OUTLINE_NORMAL");
+
+        let textured_uv = WorldVariant { uv0: true, tangent: true, alpha: AlphaKind::Mask, ..ds_vc };
+        let mt = super::world_variant_mesh(textured_uv);
+        assert_eq!(mt.get_vertex_size(), 40 + 8 + 16, "adds UV_0 (8) + TANGENT (16)");
     }
 }

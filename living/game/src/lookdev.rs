@@ -809,17 +809,24 @@ fn face_map_of(extras: &str) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(extras).ok()?["face_map"].as_str().map(String::from)
 }
 
-/// Scale each model to a 1.75 m character once its meshes have bounds, then show it.
+/// Scale each model to its height once its meshes have bounds and have been converted out of raw
+/// glTF `StandardMaterial`, then show it.
 #[allow(clippy::type_complexity)]
 pub fn fit(
     mut roots: Query<(Entity, &Model, &mut Transform, &mut Visibility), Without<Fitted>>,
     children: Query<&Children>,
     meshes: Query<(&bevy::camera::primitives::Aabb, &GlobalTransform), With<Mesh3d>>,
+    unconverted: Query<(), (With<Mesh3d>, With<MeshMaterial3d<StandardMaterial>>)>,
     root_gtf: Query<&GlobalTransform>,
     mut commands: Commands,
 ) {
     for (e, model, mut tf, mut vis) in &mut roots {
         let Ok(rg) = root_gtf.get(e) else { continue };
+        // Keep the model hidden until `convert` has replaced every raw glTF `StandardMaterial`
+        // with the shared toon, so no mesh ever flashes raw PBR or compiles wasted pipelines.
+        if children.iter_descendants(e).any(|d| unconverted.contains(d)) {
+            continue;
+        }
         let inv = rg.affine().inverse();
         let (mut lo, mut hi, mut any) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), false);
         for d in children.iter_descendants(e) {
@@ -1378,5 +1385,42 @@ mod tests {
         assert_eq!(face_map_of("{}"), None);
         assert_eq!(face_map_files("lookdev/types/adult-f-a.face.png"), ["lookdev/types/adult-f-a.face.ktx2".to_string(), "lookdev/types/adult-f-a.face.png".to_string()]);
         assert_eq!(face_map_of("not json"), None);
+    }
+
+    /// `fit` keeps a model hidden until every child mesh has left its raw glTF `StandardMaterial`
+    /// for the shared toon (`convert`), preventing a one-frame raw-material flash on any scene glTF.
+    #[test]
+    fn fit_waits_until_every_child_mesh_is_converted_from_standard_material() {
+        let mut app = App::new();
+        app.add_systems(Update, fit);
+
+        let root = app
+            .world_mut()
+            .spawn((
+                Model { vrm: false, file: "envs/cullet/lamp/lamp.glb".into(), height: 0.0, ground_y: 0.0, glow: None },
+                Transform::default(),
+                GlobalTransform::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        let child = app
+            .world_mut()
+            .spawn((
+                Mesh3d(Handle::default()),
+                MeshMaterial3d::<StandardMaterial>(Handle::default()),
+                bevy::camera::primitives::Aabb::from_min_max(Vec3::ZERO, Vec3::ONE),
+                GlobalTransform::default(),
+                ChildOf(root),
+            ))
+            .id();
+
+        app.update();
+        assert_eq!(*app.world().get::<Visibility>(root).unwrap(), Visibility::Hidden, "stays hidden while a child still has StandardMaterial");
+        assert!(app.world().get::<Fitted>(root).is_none(), "not fitted yet");
+
+        app.world_mut().entity_mut(child).remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d::<Toon>(Handle::default()), Converted));
+        app.update();
+        assert_eq!(*app.world().get::<Visibility>(root).unwrap(), Visibility::Inherited, "shown once converted");
+        assert!(app.world().get::<Fitted>(root).is_some(), "fitted once converted");
     }
 }
