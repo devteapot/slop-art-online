@@ -824,6 +824,70 @@ on named phase spans, wake timestamps and counts, and ideally reducer
 execution and queue timing, correlated to the unchanged marker. It
 should retain an unprofiled control to check the instrumentation cost.
 
+### Per-minute cadence and growth
+
+Intervals are assigned to the minute containing their earlier server
+dispatch marker, including intervals that end in the following minute.
+The structure and RSS gauges use the nearest available in-window
+sample to each minute's midpoint, independently. These are point
+samples, not minute averages.
+
+| Elapsed min | Relay late | p99 ms | Structures | RSS MiB | Memory-off late | p99 ms | Structures | RSS MiB |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0–1 | 5 | 18.027 | 156 | 859.9 | 2 | 17.989 | 151 | 882.5 |
+| 1–2 | 16 | 18.084 | 285 | 884.5 | 4 | 18.063 | 283 | 894.0 |
+| 2–3 | 28 | 18.945 | 410 | 888.9 | 9 | 18.043 | 405 | 898.8 |
+| 3–4 | 17 | 18.265 | 528 | 896.5 | 7 | 17.995 | 526 | 891.7 |
+| 4–5 | 22 | 19.023 | 648 | 897.6 | 14 | 18.053 | 643 | 896.3 |
+| 5–6 | 29 | 20.217 | 773 | 903.3 | 11 | 18.192 | 762 | 901.7 |
+| 6–7 | 33 | 20.604 | 894 | 933.5 | 19 | 18.150 | 881 | 901.9 |
+| 7–8 | 33 | 20.522 | 1,006 | 941.8 | 31 | 19.344 | 996 | 905.2 |
+| 8–9 | 26 | 18.612 | 1,127 | 949.1 | 12 | 18.017 | 1,122 | 908.6 |
+| 9–10 | 24 | 19.131 | 1,245 | 952.5 | 9 | 18.025 | 1,245 | 909.4 |
+| 10–11 | 25 | 18.730 | 1,370 | 956.1 | 13 | 18.071 | 1,364 | 914.5 |
+| 11–12 | 35 | 21.263 | 1,492 | 956.0 | 10 | 18.024 | 1,480 | 930.6 |
+| 12–13 | 33 | 20.976 | 1,611 | 956.0 | 15 | 18.099 | 1,593 | 937.0 |
+| 13–14 | 24 | 19.489 | 1,728 | 956.0 | 13 | 18.286 | 1,706 | 939.5 |
+| 14–15 | 40 | 32.428 | 1,846 | 954.1 | 21 | 18.699 | 1,838 | 942.7 |
+| 15–16 | 37 | 32.161 | 1,969 | 954.8 | 13 | 18.259 | 1,946 | 944.5 |
+| 16–17 | 35 | 22.279 | 2,092 | 956.1 | 22 | 19.086 | 2,071 | 942.8 |
+| 17–18 | 50 | 32.514 | 2,207 | 973.2 | 19 | 18.995 | 2,197 | 944.4 |
+| 18–19 | 43 | 32.573 | 2,331 | 985.9 | 21 | 18.926 | 2,313 | 942.2 |
+| 19–20 | 56 | 32.913 | 2,458 | 994.0 | 21 | 18.617 | 2,439 | 941.7 |
+| 20–21 | 35 | 21.739 | 2,579 | 998.1 | 24 | 19.339 | 2,559 | 943.1 |
+| 21–22 | 56 | 32.658 | 2,694 | 1000.6 | 29 | 20.413 | 2,685 | 961.3 |
+| 22–23 | 60 | 32.902 | 2,815 | 1001.5 | 17 | 18.594 | 2,808 | 963.2 |
+| 23–24 | 41 | 32.430 | 2,936 | 1002.0 | 18 | 18.392 | 2,921 | 967.4 |
+| 24–25 | 61 | 33.133 | 3,056 | 1004.0 | 34 | 21.129 | 3,045 | 969.1 |
+| 25–26 | 68 | 33.058 | 3,173 | 1001.5 | 37 | 32.033 | 3,156 | 968.4 |
+| 26–27 | 23 | 19.515 | 3,294 | 996.9 | 16 | 19.334 | 3,279 | 966.8 |
+| 27–28 | 36 | 28.547 | 3,415 | 994.3 | 20 | 19.489 | 3,399 | 964.2 |
+| 28–29 | 35 | 22.653 | 3,542 | 997.6 | 22 | 19.755 | 3,515 | 962.8 |
+| 29–30 | 36 | 29.426 | 3,659 | 997.7 | 18 | 18.650 | 3,633 | 962.1 |
+
+The pattern is consistent with a growing workload amplifying the tail,
+but neither structure count nor RSS explains a fixed threshold. Relay
+first reached 32 ms minute p99 at 14–15 min, when structures went from
+1,728 to 1,846 across the aligned samples and RSS actually dipped from
+956.0 to 954.1 MiB. At comparable structure counts, memory off stayed at
+18–19 ms. Both arms peaked in late-step count at 25–26 min, then improved
+in the following minute while structure counts continued to grow. Relay
+p99 went from 33.058 to 19.515 ms and memory off from 32.033 to 19.334 ms.
+RSS was slightly lower in both, but it had already peaked a minute
+before the late-step count peak. Neither a shared row-count threshold
+nor a shared RSS threshold explains the onset and recovery.
+
+Pooling minutes 14–26 did not reveal a dominant absolute 500 ms phase.
+The busiest 50 ms bin held 71 of 582 relay late steps (12.2%) and 39 of
+276 memory-off late steps (14.1%), and the busiest bins differed.
+Memory off did have a local concentration in its peak minute (13 of
+37 in the 200–250 ms bin), but relay did not share that peak phase.
+This is evidence against a sustained wall-clock phase lock, not a
+direct test of bystander wakes. Growth, elapsed world conditions and
+the changing workload co-vary here. Establishing causation or an
+interaction requires tick-linked wake measurements and a comparison
+that varies starting structure load independently of elapsed time.
+
 ## Evidence
 
 - **Runs:** `~/slop-growth-diag/out/runs/{long-relay,long-main,long-relayfix,smoke-main}/`. Each holds `prof.jsonl`, `spans.json`, `ticks.json`, `mem.jsonl`, `cores.jsonl`, `ticks-watch.csv` (the marker), `battle-viewers.json` and the replica's module logs. Plus `out/driver.log` and the server logs.
