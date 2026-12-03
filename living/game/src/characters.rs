@@ -1726,8 +1726,8 @@ pub struct Springs {
     seat_low: f32,
     seat_steps: u32,
     seat_ground: Option<(Vec3, Vec3)>,
-    /// `springwake`: the largest joint turn (degrees) in each frame since waking.
-    wake: Option<Vec<f32>>,
+    /// `springwake`: the largest joint turn (degrees) and elapsed time (s) in each stepped frame since waking.
+    wake: Option<Vec<(f32, f32)>>,
 }
 
 /// Find each shaped character's spring chains and colliders.
@@ -2056,15 +2056,18 @@ pub fn springs(
         }
         sp.ease = ease.filter(|e| e.2 < 1.0).map(|(from, t0, _)| (from, t0));
         // `springwake`: frame 0 is the change from the pose the joints kept while resting (what was
-        // drawn: the far model shares them), later frames the chains'
-        // own motion, which a swing in would show as large early turns.
+        // drawn: the far model shares them), later frames the chains' own motion, which a swing in
+        // would show as large early turns. Also report the peak angular rate (°/s, using each
+        // stepped frame's elapsed time floored at `STEP`) so frame-time spikes do not look like
+        // single-step swings.
         let joints = sp.joints.len();
         if let Some(w) = sp.wake.as_mut() {
-            w.push(turn);
+            w.push((turn, now_s));
             if w.len() > WAKE_FRAMES {
-                let later = w[1..].iter().copied().fold(0.0f32, f32::max);
-                let list: Vec<String> = w.iter().map(|t| format!("{t:.1}")).collect();
-                info!("springwake: {} {e} ({} joints, settle {}): largest turn {:.1}° at waking, {later:.1}° a frame after; [{}]", ch.recipe.name, joints, settings.settle, w[0], list.join(" "));
+                let later = w[1..].iter().map(|&(t, _)| t).fold(0.0f32, f32::max);
+                let rate = w.windows(2).map(|p| p[1].0 / (p[1].1 - p[0].1).max(STEP)).fold(0.0f32, f32::max);
+                let list: Vec<String> = w.iter().map(|&(t, _)| format!("{t:.1}")).collect();
+                info!("springwake: {} {e} ({} joints, settle {}): largest turn {:.1}° at waking, {later:.1}° a frame after ({rate:.0}°/s); [{}]", ch.recipe.name, joints, settings.settle, w[0].0, list.join(" "));
                 sp.wake = None;
             }
         }
