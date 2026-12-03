@@ -1,0 +1,377 @@
+{
+ "generator_commit": "aeba25630",
+ "counts": {
+  "base-near": {
+   "triangles": 42402,
+   "body": 21760,
+   "hands": 11088,
+   "head": 4886,
+   "hair": 4668,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 16135376
+  },
+  "woman-near": {
+   "triangles": 41302,
+   "body": 21760,
+   "hands": 11088,
+   "head": 4886,
+   "hair": 3568,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 15919244
+  },
+  "man-near": {
+   "triangles": 42114,
+   "body": 21760,
+   "hands": 11088,
+   "head": 4886,
+   "hair": 4380,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 16077820
+  },
+  "elder-near": {
+   "triangles": 42114,
+   "body": 21760,
+   "hands": 11088,
+   "head": 4886,
+   "hair": 4380,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 16127196
+  },
+  "child-near": {
+   "triangles": 42402,
+   "body": 21760,
+   "hands": 11088,
+   "head": 4886,
+   "hair": 4668,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 16138548
+  },
+  "base-far": {
+   "triangles": 11886,
+   "body": 5440,
+   "hands": 2816,
+   "head": 2318,
+   "hair": 1312,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 8685732
+  },
+  "woman-far": {
+   "triangles": 11762,
+   "body": 5440,
+   "hands": 2816,
+   "head": 2318,
+   "hair": 1188,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 8662072
+  },
+  "man-far": {
+   "triangles": 11806,
+   "body": 5440,
+   "hands": 2816,
+   "head": 2318,
+   "hair": 1232,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 8669572
+  },
+  "elder-far": {
+   "triangles": 11806,
+   "body": 5440,
+   "hands": 2816,
+   "head": 2318,
+   "hair": 1232,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 8718700
+  },
+  "child-far": {
+   "triangles": 11886,
+   "body": 5440,
+   "hands": 2816,
+   "head": 2318,
+   "hair": 1312,
+   "materials": 12,
+   "embedded_textures": 2,
+   "sidecars": 1,
+   "joints": 82,
+   "fcl": 15,
+   "groups": 15,
+   "clips": 87,
+   "bytes": 8688512
+  }
+ },
+ "checks": {
+  "base-near": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.023499999999999993
+  },
+  "woman-near": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.36329999999999996
+  },
+  "man-near": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.12219999999999998
+  },
+  "elder-near": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.10660000000000003
+  },
+  "child-near": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.1272000000000002
+  },
+  "base-far": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.03320000000000001
+  },
+  "woman-far": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.1057999999999999
+  },
+  "man-far": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.12290000000000001
+  },
+  "elder-far": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.10610000000000008
+  },
+  "child-far": {
+   "takes_played_bind_scales": 87,
+   "strain_regions_compared": 20,
+   "strain_max_difference_from_hand_checkpoint": 0.1376999999999997
+  }
+ },
+ "shoulder_p05_p95_envelope": {
+  "walk": [
+   0.7164,
+   1.2403
+  ],
+  "run": [
+   0.7087,
+   1.2204
+  ]
+ },
+ "skeleton_check": "skeleton_check: 10 files against ../../../../../../../../slop-assets/current/assets/lookdev/anim/own-clips.glb: 0 with a bone at another place; no shared clip file here (anim/own-clips.glb)",
+ "clips_compare": {
+  "comparisons": 870,
+  "worst_rotation_deg": 0.0,
+  "worst_translation_cm": 0.0,
+  "note": "87 clips on each of the ten exports against own-clips.glb"
+ },
+ "hand_check": "passed on all ten exports",
+ "stage": "body, iteration 1",
+ "shoulder_band": {
+  "stage_1_band_p05_p95": [
+   0.7,
+   1.25
+  ],
+  "inside": true
+ },
+ "strain_note": "differences are against the hand checkpoint (evidence/hand-strain.json); every percentile is within 0.14 of it. The largest single-edge maximum, in the hands region of woman-near (run 1.66, sit_ground 1.63), is not a mesh fault: the edges are the first ring below the elbow on its outer side (weights LowerArm 0.96/0.85), which stretch the same on the baseline woman (1.63, 1.61) and more on the base (1.74). The region is a fixed 0.19 m around the wrist joint; the woman's forearm went from 0.232 m to 0.215 m, so these edges, 0.204 m from the wrist before, are 0.190 m from it now and count as hands.",
+ "against_hair_stage": {
+  "base-near": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "woman-near": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "man-near": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "elder-near": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "child-near": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "base-far": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "woman-far": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "man-far": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "elder-far": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  },
+  "child-far": {
+   "triangles_pct": 0.0,
+   "materials_pct": 0.0
+  }
+ },
+ "builds": {
+  "note": "heavy.glb and slim.glb (base preset, Build_Heavy 1 and Build_Slim 1), checked with found/checks.sh after the report; the exports are the same bytes",
+  "checks": {
+   "heavy-near": {
+    "takes_played_bind_scales": 87,
+    "triangles": 42402,
+    "body": 21760,
+    "hands": 11088,
+    "head": 4886,
+    "hair": 4668,
+    "shoulders_p05_p95": {
+     "walk": [
+      0.7151,
+      1.1354
+     ],
+     "run": [
+      0.7103,
+      1.1201
+     ]
+    },
+    "hand_check": "passed"
+   },
+   "heavy-far": {
+    "takes_played_bind_scales": 87,
+    "triangles": 11886,
+    "body": 5440,
+    "hands": 2816,
+    "head": 2318,
+    "hair": 1312,
+    "shoulders_p05_p95": {
+     "walk": [
+      0.726,
+      1.1433
+     ],
+     "run": [
+      0.7178,
+      1.1259
+     ]
+    },
+    "hand_check": "passed"
+   },
+   "slim-near": {
+    "takes_played_bind_scales": 87,
+    "triangles": 42402,
+    "body": 21760,
+    "hands": 11088,
+    "head": 4886,
+    "hair": 4668,
+    "shoulders_p05_p95": {
+     "walk": [
+      0.7262,
+      1.1069
+     ],
+     "run": [
+      0.7193,
+      1.0958
+     ]
+    },
+    "hand_check": "passed"
+   },
+   "slim-far": {
+    "takes_played_bind_scales": 87,
+    "triangles": 11886,
+    "body": 5440,
+    "hands": 2816,
+    "head": 2318,
+    "hair": 1312,
+    "shoulders_p05_p95": {
+     "walk": [
+      0.7235,
+      1.1049
+     ],
+     "run": [
+      0.7192,
+      1.0938
+     ]
+    },
+    "hand_check": "passed"
+   }
+  },
+  "clips_compare": {
+   "comparisons": 348,
+   "worst_rotation_deg": 0.0,
+   "worst_translation_cm": 0.0
+  },
+  "skeleton_check": "skeleton_check: 4 files against ../../../../../../../../slop-assets/current/assets/lookdev/anim/own-clips.glb: 0 with a bone at another place; no shared clip file here (anim/own-clips.glb)"
+ },
+ "repeat_generation": "the fourteen exports byte-identical before and after the sheet renders (.local/found/exports-1.sha)",
+ "join_normal_angle_deg": {
+  "before": {
+   "man": 55.9,
+   "child": 42.3,
+   "elder": 15.9
+  },
+  "after_all_five": 0.0
+ },
+ "render_lock": {
+  "waits_this_iteration": [],
+  "session_total": "7 waits, 46.9 min (held 46.6, pending 0.3)"
+ },
+ "hand_size_default": "hands.py takes 0.94 by default from the commit after this record; the fourteen exports regenerate byte-identical with it"
+}

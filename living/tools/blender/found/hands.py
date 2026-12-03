@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cage import MORPHS, nrm
+from cage import ARM, CHILD_ARM, ELDER_ARM, MORPHS, nrm
 
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(TOOLS), str(TOOLS / "board")]
@@ -18,6 +18,8 @@ from merge_primitives import append_accessor, read_glb, write_glb
 
 FINGERS = ("Index", "Middle", "Ring", "Little")
 DIGITS = (*FINGERS, "Thumb")
+# The hand over the fitted natural hand (the body stage; the hair stage had 1.135).
+SIZE = 0.94
 
 
 def aligned(a, b, points):
@@ -396,7 +398,9 @@ def fit(source, output, size):
         [MORPHS[n].get("hand", 1) * (0.82 if n == "Age_Child" else 1) - 1 for n in names]
     )
     person = 1 + mix @ person_sizes
-    bind_ratio = size * person / (1 - 0.18 * mix[names.index("Age_Child")])
+    bind_ratio = size * person / (
+        ARM * (1 - CHILD_ARM * mix[names.index("Age_Child")]) * (1 - ELDER_ARM * mix[names.index("Age_Elder")])
+    )
     for side in "LR":
         prefix = "J_Bip_" + side + "_"
         hand = bones.index(prefix + "Hand")
@@ -518,7 +522,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--size", type=float, default=1.135, help="linear scale over the fitted natural hand"
+        "--size", type=float, default=SIZE, help="linear scale over the fitted natural hand"
     )
     args = parser.parse_args()
     if not 0.5 <= args.size <= 1.5 or args.source.resolve() == args.output.resolve():
