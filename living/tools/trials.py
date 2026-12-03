@@ -2322,37 +2322,43 @@ class Instance:
             self.stopped_by = self.stopped_by or f"error: {e}"
             self.status = "failed"
             self.log(f"FAILED: {e!r}")
-            self.stop_mind()
         finally:
-            if self.outage_since is not None and not any(o.get("since_t") == round(self.outage_since - (self.t0 or 0), 1) for o in self.outages):
-                self.outages.append({"since_t": round(self.outage_since - (self.t0 or 0), 1), "until_t": None, "failed": self.outage_failed,
-                                     "kinds": dict(self.outage_kinds)})
-            self.save()
-            summary = summarize(self.dir, self.trial, extra={"db": self.db, "database_identity": getattr(self, "database_identity", None), "replica": getattr(self, "replica", None), "variant": self.variant, "replicate": self.rep,
-                                "stopped_by": self.stopped_by, "fake": bool(self.opts.fake), "minutes_planned": self.opts.minutes or self.trial.get("minutes", 15),
-                                "runaways": self.runaway_seen, "mind_starts": len(self.starts), "outages": self.outages,
-                                "day_ms": (getattr(self, "world", None) or {}).get("day_ms"),
-                                "concurrency": getattr(self, "concurrency", None) or mind_concurrency(self.trial), "world_laws": self.shared["variants"][self.variant].get("world_laws") or {}})
-            (self.dir / "summary.json").write_text(json.dumps(summary, indent=1))
-            keep = self.opts.keep_db or self.trial.get("keep_db")
-            if self.published:
-                try:
-                    delete = not keep and self.status != "failed-keep"
-                    archive = not getattr(self.opts, "no_commitlog_archive", False)
-                    record = trial_archive.finish(
-                        self.dir, URL, CONTAINER, self.db, self.database_identity, self.shared["token"],
-                        delete=delete, archive_commitlog=archive,
-                        expected_epoch=getattr(self, "world_epoch", None),
-                    )
-                    self.log(f"commitlog archive: {record}" if archive else "world paused without a commitlog archive")
-                    self.published = not delete and (bool(record) or not archive)
-                    self.save()
-                except Exception as error:
-                    self.status = "failed-keep"
-                    self.cleanup_error = str(error)
-                    self.save()
-                    self.log(f"CLEANUP FAILED for {self.db}: {error}")
-                    print(f"CLEANUP FAILED for {self.db}: {error}", file=sys.stderr, flush=True)
+            # Evidence is attempted first, but disk/log/report errors must not skip cleanup.
+            try:
+                self.stop_mind()
+                if self.outage_since is not None and not any(o.get("since_t") == round(self.outage_since - (self.t0 or 0), 1) for o in self.outages):
+                    self.outages.append({"since_t": round(self.outage_since - (self.t0 or 0), 1), "until_t": None, "failed": self.outage_failed,
+                                         "kinds": dict(self.outage_kinds)})
+                self.save()
+                summary = summarize(self.dir, self.trial, extra={"db": self.db, "database_identity": getattr(self, "database_identity", None), "replica": getattr(self, "replica", None), "variant": self.variant, "replicate": self.rep,
+                                    "stopped_by": self.stopped_by, "fake": bool(self.opts.fake), "minutes_planned": self.opts.minutes or self.trial.get("minutes", 15),
+                                    "runaways": self.runaway_seen, "mind_starts": len(self.starts), "outages": self.outages,
+                                    "day_ms": (getattr(self, "world", None) or {}).get("day_ms"),
+                                    "concurrency": getattr(self, "concurrency", None) or mind_concurrency(self.trial), "world_laws": self.shared["variants"][self.variant].get("world_laws") or {}})
+                (self.dir / "summary.json").write_text(json.dumps(summary, indent=1))
+            finally:
+                self.finish_world()
+
+    def finish_world(self):
+        if self.published:
+            try:
+                keep = self.opts.keep_db or self.trial.get("keep_db")
+                delete = not keep and self.status != "failed-keep"
+                archive = not getattr(self.opts, "no_commitlog_archive", False)
+                record = trial_archive.finish(
+                    self.dir, URL, CONTAINER, self.db, self.database_identity, self.shared["token"],
+                    delete=delete, archive_commitlog=archive,
+                    expected_epoch=getattr(self, "world_epoch", None),
+                )
+                self.log(f"commitlog archive: {record}" if archive else "world paused without a commitlog archive")
+                self.published = not delete and (bool(record) or not archive)
+                self.save()
+            except Exception as error:
+                self.status = "failed-keep"
+                self.cleanup_error = str(error)
+                self.save()
+                self.log(f"CLEANUP FAILED for {self.db}: {error}")
+                print(f"CLEANUP FAILED for {self.db}: {error}", file=sys.stderr, flush=True)
 
 
 def delete_db(db):
@@ -2779,17 +2785,26 @@ def shared_for(trials, a, bdir):
 def execute(a, instances, shared, resume=False):
     sem = threading.Semaphore(a.parallel)
 
+    errors = []
+    started = []
+
     def go(inst):
         with sem:
-            inst.run(resume=resume)
+            if not shared.get("abort"):
+                try:
+                    inst.run(resume=resume)
+                except BaseException as error:
+                    errors.append(error)
+                    shared["abort"] = True
 
-    threads = [threading.Thread(target=go, args=(i,), daemon=True) for i in instances]
+    threads = [threading.Thread(target=go, args=(i,)) for i in instances]
     old = signal.signal(signal.SIGINT, lambda *_: shared.__setitem__("abort", True))
     try:
         for th in threads:
             if shared.get("abort"):
                 break
             th.start()
+            started.append(th)
             # Starts are staggered so world creation does not land at once.
             time.sleep(getattr(a, "stagger", 2) or 2)
         while any(th.is_alive() for th in threads):
@@ -2797,10 +2812,17 @@ def execute(a, instances, shared, resume=False):
             line = " ".join(f"{i.name}:{i.status}{'@' + str(round((i.t() or 0) / 60, 1)) + 'm' if i.status == 'running' else ''}" for i in instances)
             print(f"[{time.strftime('%H:%M:%S')}] tokens {shared['spent']:,} | {line}", flush=True)
     finally:
-        signal.signal(signal.SIGINT, old)
-        if fake := shared.get("fake"):
-            fake.send_signal(signal.SIGINT)
-            fake.wait(timeout=15)
+        shared["abort"] = True
+        try:
+            for th in started:
+                th.join()
+            if fake := shared.get("fake"):
+                fake.send_signal(signal.SIGINT)
+                fake.wait(timeout=15)
+        finally:
+            signal.signal(signal.SIGINT, old)
+    if errors:
+        raise errors[0]
     if not a.fake:
         led = ledger()
         sums = [json.loads(p.read_text()) for p in (OUT / a.batch).glob("*/summary.json")]

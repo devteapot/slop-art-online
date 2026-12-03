@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -45,15 +46,36 @@ CONTAINER = os.environ.get("LIVING_STDB_CONTAINER", "look1-stdb")
 URL = os.environ.get("LIVING_STDB_URL", "http://127.0.0.1:3337").rstrip("/")
 
 
-def sh(*args, timeout=600, check=True):
-    r = subprocess.run([*map(str, args)], capture_output=True, text=True, timeout=timeout)
+def sh(*args, timeout=600, check=True, start_new_session=False):
+    r = subprocess.run([*map(str, args)], capture_output=True, text=True, timeout=timeout,
+                       start_new_session=start_new_session)
     if check and r.returncode:
         raise RuntimeError(f"{' '.join(map(str, args))[:160]}: {r.stderr[-800:]}")
     return r.stdout
 
 
-def stdb(*args, timeout=600):
-    return sh("docker", "exec", "-i", CONTAINER, "spacetime", *args, timeout=timeout)
+def stdb(*args, timeout=600, start_new_session=False):
+    return sh("docker", "exec", "-i", CONTAINER, "spacetime", *args, timeout=timeout,
+              start_new_session=start_new_session)
+
+
+def publish_world(db, wasm):
+    # Don't race deletion against a publish that still runs inside Docker after Ctrl-C.
+    interrupted = False
+
+    def defer_interrupt(*_):
+        nonlocal interrupted
+        interrupted = True
+
+    previous = signal.signal(signal.SIGINT, defer_interrupt)
+    try:
+        stdb("publish", "-s", "local", "-b", str(Path("/wasm") / wasm), db, "--delete-data", "-y",
+             start_new_session=True)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    if interrupted:
+        raise KeyboardInterrupt
+
 
 
 def delete_world(db):
@@ -240,7 +262,7 @@ def main():
     res = {"label": a.label, "db": db, "wasm": a.wasm, "players": a.players, "groups": a.groups, "radius_m": a.radius, "warmup_s": a.warmup, "window_s": a.seconds}
     load = None
     try:
-        stdb("publish", "-s", "local", "-b", str(Path("/wasm") / a.wasm), db, "--delete-data", "-y")
+        publish_world(db, a.wasm)
         # Staged genesis: the world is made by scheduled steps after the publish (genesis_wait.py).
         import genesis_wait
         genesis_wait.wait_ready(URL, db, admin_token())
@@ -360,10 +382,17 @@ def main():
                                          "look_column_bytes_mean": round(sum(s["look_bytes"] for s in sample) / len(sample), 1),
                                          "people_with_key_mean": round(sum(s["people_with_key"] for s in sample) / len(sample), 1)}
     finally:
-        if load and load.p.poll() is None:
-            load.p.terminate()
-        (out / "result.json").write_text(json.dumps(res, indent=1) + "\n")
-        delete_world(db)
+        try:
+            if load and load.p.poll() is None:
+                load.p.terminate()
+                try:
+                    load.p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    load.p.kill()
+                    load.p.wait()
+            (out / "result.json").write_text(json.dumps(res, indent=1) + "\n")
+        finally:
+            delete_world(db)
     print(json.dumps(res, indent=1))
 
 

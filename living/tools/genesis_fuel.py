@@ -115,11 +115,11 @@ def main():
         copied = wasm_mount() / wasm
         copied.write_bytes(built.read_bytes())
     try:
-        lc.stdb("publish", "-s", "local", "-b", str(Path("/wasm") / wasm), db, "--delete-data", "-y")
-    finally:
-        if copied:
-            copied.unlink(missing_ok=True)   # the module is stored in the database once published
-    try:
+        try:
+            lc.publish_world(db, wasm)
+        finally:
+            if copied:
+                copied.unlink(missing_ok=True)   # the module is stored in the database once published
         token = lc.admin_token()
         ident = json.loads(lc.http(f"/v1/database/{db}")[1])["database_identity"]["__identity__"].removeprefix("0x")
         fuel, calls = counters(ident)
