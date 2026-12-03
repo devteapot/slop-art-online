@@ -100,6 +100,11 @@ fn any_humans(ctx: &ReducerContext) -> bool {
     HUMANS.with(|h| h.borrow().as_ref().is_some_and(|(_, m)| !m.is_empty())) || !crate::delegation::viewers(ctx).is_empty()
 }
 
+/// Whether any human player or live body-controller session is active.
+pub fn any_viewers(ctx: &ReducerContext) -> bool {
+    any_humans(ctx)
+}
+
 // ---- what players perceive ------------------------------------------------------------
 
 /// One perceived event (see `living_rules::combat::seen`).
@@ -159,11 +164,14 @@ fn insert(ctx: &ReducerContext, id: u32, viewer: Identity, now: u64, ev: &Seen, 
 /// onlookers see that it happened, not the numbers, at their next frame (`frame.rs`), except
 /// a death, which leaves with the body in the same update so the client keeps the corpse.
 pub fn show(ctx: &ReducerContext, now: u64, ev: Seen) {
+    show_with_onlookers(ctx, now, ev, None);
+}
+
+fn show_with_onlookers(ctx: &ReducerContext, now: u64, ev: Seen, precomputed: Option<&[(u32, Identity)]>) {
     let _detail = common::detail_span("combat.show");
     if !any_humans(ctx) {
         return;
     }
-    let w = common::world(ctx);
     // A far actor (a missile's shooter) only to those who see them.
     let masked = |id: u32| -> std::borrow::Cow<'_, Seen> {
         let hide_actor = ev.far_actor && ev.actor != 0 && id != ev.actor && !crate::perception::sees_creature(ctx, id, ev.actor, now);
@@ -187,27 +195,20 @@ pub fn show(ctx: &ReducerContext, now: u64, ev: Seen) {
             told.push(id);
         }
     }
-    let reach = crate::perception::widest_sight(ctx, &w, now);
-    let map = common::map(ctx);
-    for c in common::creatures_near(ctx, ev.at, reach, now) {
-        if told.contains(&c.id) {
-            continue;
-        }
-        let Some(viewer) = viewer(ctx, c.id) else { continue };
-        // The onlooker's own sight, and a clear sight line to where it happened.
-        if !crate::perception::in_sight(ctx, &map, c.id, c.pos, c.facing, ev.actor, ev.at, c.dist, &w, now, false) {
-            continue;
+    let emit_onlooker = |told: &mut Vec<u32>, cid: u32, viewer: Identity| {
+        if told.contains(&cid) {
+            return;
         }
         // The feed's rule on every path (docs/ATTENTION_BUDGET.md "Built"): an onlooker's row goes
         // only to a viewer whose individual set holds the actor or the target; throng blows reach it
         // as `seen_throng` counts (the player side). Always true while heed does not apply to it.
-        let (ind_actor, ind_target) = (crate::heed::individual(ctx, c.id, ev.actor, now), ev.target != 0 && crate::heed::individual(ctx, c.id, ev.target, now));
+        let (ind_actor, ind_target) = (crate::heed::individual(ctx, cid, ev.actor, now), ev.target != 0 && crate::heed::individual(ctx, cid, ev.target, now));
         if !ind_actor && !ind_target {
-            continue;
+            return;
         }
-        told.push(c.id);
+        told.push(cid);
         let amount = if ev.kind == seen::LAUNCH { ev.amount } else { 0.0 };
-        let mut ev = masked(c.id);
+        let mut ev = masked(cid);
         // The party in its throng stays unnamed (players under heed; never while it does not apply).
         if !ind_actor || (ev.target != 0 && !ind_target) {
             let e = ev.to_mut();
@@ -219,10 +220,34 @@ pub fn show(ctx: &ReducerContext, now: u64, ev: Seen) {
             }
         }
         if ev.kind == seen::DEATH {
-            insert(ctx, c.id, viewer, now, &ev, amount, SEEN_MS);
+            insert(ctx, cid, viewer, now, &ev, amount, SEEN_MS);
         } else {
-            crate::frame::witness(c.id, viewer, &ev, amount);
+            crate::frame::witness(cid, viewer, &ev, amount);
         }
+    };
+    if let Some(onlookers) = precomputed {
+        for &(cid, viewer) in onlookers {
+            emit_onlooker(&mut told, cid, viewer);
+        }
+        return;
+    }
+    if ev.kind == seen::DEATH {
+        common::diag(|| "sight:death_scan", 1);
+    }
+    let w = common::world(ctx);
+    let reach = crate::perception::widest_sight(ctx, &w, now);
+    let map = common::map(ctx);
+    let mut target_glow: Option<f32> = None;
+    for c in common::creatures_near(ctx, ev.at, reach, now) {
+        if told.contains(&c.id) {
+            continue;
+        }
+        let Some(viewer) = viewer(ctx, c.id) else { continue };
+        // The onlooker's own sight, and a clear sight line to where it happened.
+        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, c.pos, c.facing, ev.actor, ev.at, c.dist, &w, now, &mut target_glow) {
+            continue;
+        }
+        emit_onlooker(&mut told, c.id, viewer);
     }
 }
 
@@ -724,17 +749,27 @@ fn strike(ctx: &ReducerContext, m: &Missile, victim: u32, at: (f32, f32), now: u
 /// A death: everyone who could see it is told, and the one who died learns who saw it.
 /// `unseen`: the dead did not see its killer (a shooter out of its sight): its own death row
 /// carries no killer (0), and an onlooker's carries the killer only if it sees them.
-pub fn died(ctx: &ReducerContext, id: u32, killer: u32, at: (f32, f32), now: u64, unseen: bool) {
-    show(ctx, now, Seen { kind: seen::DEATH, actor: id, target: killer, at, far_target: unseen, ..Default::default() });
+/// Reuses `sight` resolved during `perceive::witnessed_death` when available.
+pub fn died(ctx: &ReducerContext, id: u32, killer: u32, at: (f32, f32), now: u64, unseen: bool, sight: Option<&crate::perceive::DeathWitnesses>) {
+    let _detail = common::detail_span("combat.died");
+    show_with_onlookers(ctx, now, Seen { kind: seen::DEATH, actor: id, target: killer, at, far_target: unseen, ..Default::default() }, sight.and_then(|s| s.human_onlookers.as_deref()));
     if human(ctx, id).is_some() {
-        let w = common::world(ctx);
-        let r = crate::perception::widest_sight(ctx, &w, now);
-        let map = common::map(ctx);
-        for c in common::creatures_near(ctx, at, r, now) {
-            if c.id == id || !crate::perception::in_sight(ctx, &map, c.id, c.pos, c.facing, id, at, c.dist, &w, now, false) {
-                continue;
+        if let Some(all) = sight.and_then(|s| s.all_witnesses.as_deref()) {
+            for &(cid, cpos) in all {
+                show_to(ctx, id, now, Seen { kind: seen::WITNESS, actor: cid, target: id, at: cpos, ..Default::default() });
             }
-            show_to(ctx, id, now, Seen { kind: seen::WITNESS, actor: c.id, target: id, at: c.pos, ..Default::default() });
+        } else {
+            common::diag(|| "sight:death_scan", 1);
+            let w = common::world(ctx);
+            let r = crate::perception::widest_sight(ctx, &w, now);
+            let map = common::map(ctx);
+            let mut target_glow: Option<f32> = None;
+            for c in common::creatures_near(ctx, at, r, now) {
+                if c.id == id || !crate::perception::in_sight_with_glow(ctx, &map, c.id, c.pos, c.facing, id, at, c.dist, &w, now, &mut target_glow) {
+                    continue;
+                }
+                show_to(ctx, id, now, Seen { kind: seen::WITNESS, actor: c.id, target: id, at: c.pos, ..Default::default() });
+            }
         }
     }
     ctx.db.fighter().id().delete(id);

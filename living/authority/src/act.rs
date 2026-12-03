@@ -2944,7 +2944,7 @@ pub fn damage(ctx: &ReducerContext, attacker: u32, victim: u32, amount: f32, ski
     // What its onlookers saw (`fold`): every blow. A fight's first blow wakes them, as its own
     // line did before; a blow at one who yielded keeps its own line below.
     let woke = first_blow && !(yielded && !struck_since_yield);
-    crate::fold::blow(ctx, now, attacker, victim, if defense == Aim::Facing { living_rules::combat::seen::BLOCKED } else { living_rules::combat::seen::HIT }, first_blow, dead, woke, missile, at_v);
+    let death_sight = crate::fold::blow(ctx, now, attacker, victim, if defense == Aim::Facing { living_rules::combat::seen::BLOCKED } else { living_rules::combat::seen::HIT }, first_blow, dead, woke, missile, at_v);
     crate::combat::refresh_band(ctx, victim, now);
     let at = ctx.db.body().id().find(victim).map(|b| pos(&b, now)).unwrap_or((0.0, 0.0));
     let an = common::display(ctx, attacker);
@@ -3020,7 +3020,7 @@ pub fn damage(ctx: &ReducerContext, attacker: u32, victim: u32, amount: f32, ski
         // or the far label), read while the body is still there: the same rule as every told line.
         let seen = ctx.db.character().id().find(attacker).map(|ac| common::label_for(ctx, &ac, victim)).unwrap_or_else(|| "them".into());
         let code = if yielded { living_rules::outcome::death::KILLED_YIELDING } else { living_rules::outcome::death::KILLED };
-        die_unseen(ctx, victim, &if yielded { format!("killed by {by}, after yielding") } else { format!("killed by {by}") }, now, attacker, code, unseen.as_deref());
+        die_unseen_with_sight(ctx, victim, &if yielded { format!("killed by {by}, after yielding") } else { format!("killed by {by}") }, now, attacker, code, unseen.as_deref(), death_sight);
         return format!("killed {seen} ({amount:.0})");
     }
     if defense == Aim::Facing {
@@ -3149,6 +3149,11 @@ pub fn die(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: u32, co
 /// line, its outcome row's `other`, its combat feed's death) carry no killer, 0. Records (the
 /// chronicle) keep the real killer.
 pub fn die_unseen(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: u32, code: &'static str, unseen: Option<&str>) {
+    die_unseen_with_sight(ctx, id, cause, now, killer, code, unseen, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: u32, code: &'static str, unseen: Option<&str>, death_sight: Option<perceive::DeathSight>) {
     let _detail = common::detail_span("act.die");
     let Some(mut c) = ctx.db.character().id().find(id) else { return };
     if !c.alive {
@@ -3200,13 +3205,17 @@ pub fn die_unseen(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: 
         // Who shared the community knew the name at the moment of death and keeps it.
         crate::perception::remember_member(ctx, id, m.community, now);
         ctx.db.membership().id().delete(m.id);
-        crate::perception::answers_changed();
-        crate::perception::knowledge_changed(ctx, None);
+        crate::perception::answers_changed_for(id);
+        crate::perception::bump_knowledge_epoch(ctx, None);
     }
     // What only this person knew how to do is gone unless they taught or wrote it down.
+    let mut forgot_know_how = false;
     for k in ctx.db.know_how().actor().filter(id).map(|k| k.id).collect::<Vec<_>>() {
         ctx.db.know_how().id().delete(k);
-        crate::perception::answers_changed();
+        forgot_know_how = true;
+    }
+    if forgot_know_how {
+        crate::perception::answers_changed_for(id);
     }
     // Every body is left as remains: what it carried, what its body gives (the `carcass` law by
     // kind) and its artifacts, until the `remains_s` law's time is up (`expire_remains`).
@@ -3250,7 +3259,7 @@ pub fn die_unseen(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: 
     } else {
         format!("{{a}} died ({cause})")
     };
-    witnessed(ctx, now, at, "death", id, killer, &text, if kind == "person" { 1.0 } else { 0.5 }, &[id]);
+    let witnesses = perceive::witnessed_death(ctx, now, at, id, killer, &text, if kind == "person" { 1.0 } else { 0.5 }, death_sight);
     ctx.db.body().id().delete(id);
     motion::remove(ctx, id);
     common::invalidate_bodies();
@@ -3267,7 +3276,7 @@ pub fn die_unseen(ctx: &ReducerContext, id: u32, cause: &str, now: u64, killer: 
     }
     forget_dead(ctx, id);
     retire(ctx, id);
-    crate::combat::died(ctx, id, killer, at, now, unseen.is_some());
+    crate::combat::died(ctx, id, killer, at, now, unseen.is_some(), Some(&witnesses));
     crate::combat::uses_died(ctx, id, now);
 }
 
