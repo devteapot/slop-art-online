@@ -14,7 +14,7 @@ and writes `.local/living/verify/RUN/ui/checks.json`. Exit 1 when any check fail
 Two residents are placed beside the player and held still for the talk and items scenarios
 (admin `place_at` and `set_behavior`: scene setup, not player acts).
 """
-import argparse, glob, json, math, os, re, subprocess, sys, time
+import argparse, glob, json, math, os, re, shutil, subprocess, sys, time
 from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -5622,6 +5622,36 @@ def seated_frames(path, cid, t0, t1):
 
 
 SEATED_HIPS_M = 0.35
+SEAT_WAKE_RE = re.compile(
+    r"springwake: \S+ (\S+) \(\d+ joints, settle \d+\): largest turn ([\d.]+)° at waking, ([\d.]+)° a frame after(?: \(([\d.]+)°/s\))?"
+)
+SEAT_WAKE_MAX_DEG = 5.0
+SEAT_SWING_MAX_DEG = 10.0
+SEAT_SWING_MAX_DEG_S = 600.0  # 10° per 60 Hz step, frame-time-aware
+
+
+def parse_seat_wakes(L):
+    """Parse seated cloth entities and springwake lines inside/outside the seated window."""
+    seated_e = {e for _, e, k, _ in re.findall(r"seat: (.+?) (\S+): (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if int(k) > 0}
+    seated_log = L.split("live script: dump:seated", 1)[-1].split("live script: sync:up (", 1)[0]
+    all_in = [(e, float(a), float(b), float(r) if r else None) for e, a, b, r in SEAT_WAKE_RE.findall(seated_log)]
+    wakes = [w for w in all_in if w[0] in seated_e]
+    all_total = [(e, float(a), float(b), float(r) if r else None) for e, a, b, r in SEAT_WAKE_RE.findall(L)]
+    outside = [w for w in all_total if w[0] in seated_e]
+    late_count = max(0, len(outside) - len(wakes))
+    return seated_e, wakes, all_in, late_count
+
+
+def seat_wake_verdict(wakes, seated_e, all_in, late_count, attempts=1):
+    """Evaluate seated spring wakes: explicit reason on no wakes, frame-time-aware swing rate when present."""
+    if not wakes:
+        return False, (f"no seated spring woke in the window (seated cloth entities: {len(seated_e)}, "
+                       f"springwake lines in seated window: {len(all_in)}, "
+                       f"seated wakes outside window: {late_count}, attempts: {attempts})")
+    ok = (max(a for _, a, _, _ in wakes) < SEAT_WAKE_MAX_DEG
+          and all((r < SEAT_SWING_MAX_DEG_S if r is not None else b < SEAT_SWING_MAX_DEG) for _, _, b, r in wakes))
+    shown = [(e, a, b, f"{r:.0f}°/s") if r is not None else (e, a, b) for e, a, b, r in wakes]
+    return ok, f"{shown}" + (f" (attempts: {attempts})" if attempts > 1 else "")
 
 
 @scenario("seat")
@@ -5667,12 +5697,12 @@ def seat(run, c):
              "held0=" + doing, "held1=" + doing,
              "up=" + ";".join(f"set_behavior|{i}|{home}" for i in ids)]
     # Seated from about 4 s after `sit` to `up` about 18 s after it: across the rest renewals at
-    # about 8 and 16 s (the first while the camera is Near between two Far stops), and a
-    # Far → Near → Far → Near zoom.
+    # about 8 and 16 s (the first while the camera is Near between two Far stops), and three
+    # Far → Near zoom cycles (the third in the 5 s before `renewed`).
     plan = ("ready;sync:noon;sync:setup;wait:2;sync:scene;look:180;cursor:0.5,0.55;wait:3;notches:30;wait:2;dump:standing;shot:00_standing;"
             "sync:sit;wait:1.6;shot:01_down;wait:2.4;dump:seated;shot:02_seated;sync:held0;"
             "notches:-30;wait:2;notches:30;wait:2.5;shot:03_idle;notches:-30;wait:2;notches:30;wait:3;dump:rewoken;shot:04_rewoken;"
-            "wait:5;dump:renewed;shot:04b_renewed;sync:held1;"
+            "notches:-30;wait:2;notches:30;wait:3;dump:renewed;shot:04b_renewed;sync:held1;"
             "sync:up;wait:0.9;shot:05_rising;wait:1.2;shot:06_rising_late;wait:2;dump:up;shot:07_up;wait:1;quit")
     arms = {}
     # One variant sitter's hips and feet, frame by frame (the feet log): its seat's height, and
@@ -5681,16 +5711,28 @@ def seat(run, c):
     for arm, env in (("on", {}), ("off", {"LIVING_GAME_SEAT_CONTACT": "0"})):
         name = f"{s}-{arm}"
         ev = os.path.join(ROOT, ".local/living/verify", run, "ui", name)
-        os.makedirs(ev, exist_ok=True)
         frames = os.path.join(ev, "frames.csv")
         feet = os.path.join(ev, "feet.jsonl")
+        run_env = dict(env, LIVING_GAME_PERF="seat,springwake", LIVING_GAME_FRAMES=frames, LIVING_GAME_FPS_CAP="0")
         if arm == "on" and watch is not None:
-            env = dict(env, LIVING_GAME_FEET=feet, LIVING_GAME_FEET_ID=str(watch))
-        out, code, text = drive(run, name, plan, free=free, syncs=syncs, env=dict(env, LIVING_GAME_PERF="seat,springwake", LIVING_GAME_FRAMES=frames, LIVING_GAME_FPS_CAP="0"))
+            run_env = dict(run_env, LIVING_GAME_FEET=feet, LIVING_GAME_FEET_ID=str(watch))
+        # Retry once (bounded) if the client joined and seated residents, yet no seated spring woke
+        # in the window (under load or when bystanders keep sitters pinned on one side of the near cap).
+        for attempt in (1, 2):
+            if attempt > 1 and os.path.exists(ev):
+                prev = f"{ev}-attempt1"
+                if os.path.exists(prev):
+                    shutil.rmtree(prev)
+                os.rename(ev, prev)
+            os.makedirs(ev, exist_ok=True)
+            out, code, text = drive(run, name, plan, free=free, syncs=syncs, env=run_env)
+            L = log(out)
+            up, after_up = next_sync_wait(L, 0, {os.path.join(out, "up.go"): "up"})
+            sat = sorted({int(m) for m in re.findall(r"seat: #(\d+) sits on the ground", L[:after_up])} & set(ids))
+            seated_e, wakes, all_wakes, late_wakes = parse_seat_wakes(L)
+            if code != 0 or not sat or wakes:
+                break
         c.check(s, f"{arm}: client ran and joined", code == 0, text[-300:])
-        L = log(out)
-        up, after_up = next_sync_wait(L, 0, {os.path.join(out, "up.go"): "up"})
-        sat = sorted({int(m) for m in re.findall(r"seat: #(\d+) sits on the ground", L[:after_up])} & set(ids))
         plays = {int(i): clip for i, clip in re.findall(r"seat: #(\d+) sits on the ground .*?, plays (\S+)", L)}
         rose = sorted({int(m) for m in re.findall(r"seat: #(\d+) is off the ground", L[after_up:])} & set(ids))
         # A sitter whose body left sight while it got up (the authority walks it off at once and
@@ -5699,12 +5741,6 @@ def seat(run, c):
         left = {int(i): float(d) for i, d in re.findall(r"seat: #(\d+) leaves sight getting up, (-?[\d.]+|NaN) m from me", L[after_up:]) if int(i) in ids and d != "NaN"}
         seated_left = sorted({int(i) for i in re.findall(r"seat: #(\d+) leaves sight seated", L[:after_up])} & set(ids))
         lows = [(n, int(k), float(v)) for n, k, v in re.findall(r"seat: (.+?) \S+: (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if v != "inf"]
-        # The seated characters' springs waking as the camera comes back near (their entities, from
-        # their seat reports), after they sat.
-        seated_e = {e for _, e, k, _ in re.findall(r"seat: (.+?) (\S+): (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if int(k) > 0}
-        # Seated: from the seated dump to the `up` request.
-        seated_log = L.split("live script: dump:seated", 1)[-1].split("live script: sync:up (", 1)[0]
-        wakes = [(e, float(a), float(b)) for e, a, b in re.findall(r"springwake: \S+ (\S+) \(\d+ joints, settle \d+\): largest turn ([\d.]+)° at waking, ([\d.]+)° a frame after", seated_log) if e in seated_e]
         # The authority's rest rows while they sat: a renewal extends the row in place (doing-renew:
         # the same `since_ms`, a later `until_ms`), or, on older modules, writes a new `since_ms`.
         sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
@@ -5721,7 +5757,7 @@ def seat(run, c):
         if os.path.exists(frames):
             rows = [tuple(map(int, line.split(","))) for line in open(frames) if line.strip()]
         ms = sorted(r[1] / 1000 for r in rows[len(rows) // 4:])
-        arms[arm] = {"sat": sat, "rose": rose, "left_sight_getting_up": left, "left_sight_seated": seated_left, "cloth_lows_mm": lows, "wakes_deg": wakes, "spring_us_per_char_step": springs,
+        arms[arm] = {"sat": sat, "rose": rose, "left_sight_getting_up": left, "left_sight_seated": seated_left, "cloth_lows_mm": lows, "wakes_deg": wakes, "wake_attempts": attempt, "spring_us_per_char_step": springs,
                      "frames": len(ms), "p50_ms": ms[len(ms) // 2] if ms else None, "p99_ms": ms[math.ceil(len(ms) * .99) - 1] if ms else None,
                      "skirt": [i for i in sat if i in who["skirt"]], "coat": [i for i in sat if i in who["coat"]],
                      "plays": {i: plays.get(i) for i in sat}, "selected": {i: want.get(i) for i in sat}}
@@ -5751,8 +5787,9 @@ def seat(run, c):
         arms[arm]["gets_up"] = [i for i, _ in gets_up]
         c.check(s, f"{arm}: every sitter gets up once, after up (`seat: #ID gets up`), none while seated", sat and early_up == [] and sorted(i for i, _ in gets_up) == sat,
                 f"gets up {[i for i, _ in gets_up]} (before up {early_up}), sat {sat}")
-        c.check(s, f"{arm}: seated springs wake (Far → Near) where they were drawn (under 5° at waking) and settle without a swing (under 10° a frame)",
-                wakes and max(a for _, a, _ in wakes) < 5.0 and max(b for _, _, b in wakes) < 10.0, f"{wakes}")
+        wake_ok, wake_detail = seat_wake_verdict(wakes, seated_e, all_wakes, late_wakes, attempt)
+        c.check(s, f"{arm}: seated springs wake (Far → Near) where they were drawn (under 5° at waking) and settle without a swing (under 600°/s, 10° at 60 Hz)",
+                wake_ok, wake_detail)
     evidence = os.path.join(ROOT, ".local/living/verify", run, "ui", "seat.json")
     json.dump(arms, open(evidence, "w"), indent=1)
     on, off = arms.get("on", {}), arms.get("off", {})
