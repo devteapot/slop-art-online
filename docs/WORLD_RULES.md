@@ -998,3 +998,16 @@ On the Mac, my own SpacetimeDB 2.14.1 container (`sao-rules2-stdb`, `127.0.0.1:3
 - **Mind:** `living/mind/src/mind/dealings.rs` (new), `prompts.rs` (rules source, `record_text`, `talk_acts`, a dealings section), `mind.rs`, `mind/talk.rs`, `mind/lived.rs`, `main.rs` (subscriptions).
 - **Client:** `living/game/src/verbs.rs`.
 - **Seeds and tools:** `living/seeds/island.json`, `living/seeds/worlds/island/world.json`, `living/tools/author_world.py`, `living/trials/wolves*.json`, `living/trials/life.json`, `living/tools/script_bench/bench/src/fixtures.rs`.
+
+
+## Diagnostic world clock
+
+`det_clock` is off in play. It makes the world tick's time and draws follow
+the step count. While a world is paused under this law, every player reducer
+call takes the completed tick's time and a seed for that actor and tick.
+Joining uses the caller's identity instead, since the caller has no character
+yet. Before the first tick, time starts at the world's epoch. Permissions and
+reducer order stay the same. Delegated body sessions and connection lifecycle
+events are not player reducer calls. An owner changing `det_stop` on a paused
+diagnostic world also records the change at the completed tick's time.
+[Deterministic comparison and its limits](DET_COMPARE.md).

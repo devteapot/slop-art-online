@@ -828,7 +828,7 @@ Same rules for players and AI: `use_skill` goes through `act::begin`, so a playe
 - **Ids.** SpacetimeDB 2.14.1 skips an auto-increment sequence ahead to its next block of 4,096 at random, about once in 4,096 values: `should_simulate_sequence_reallocation` in `crates/datastore/src/locking_tx_datastore/mut_tx.rs`, seeded from the operating system each time a database is loaded (`committed_state.rs`). The same rows therefore get other ids on two servers. The docs say only that sequences "do not guarantee sequential ordering" and may skip ([auto-increment](https://spacetimedb.com/docs/tables/auto-increment)).
   - The hashes name each auto-increment row by its rank, and rename the references the battle writes the same way: far handles in text and in experiences, structures in inventories, rot and familiarity, lines heard, missiles' uses.
   - Main's experience window is checked when `id % 32 == 0`; under the law it is checked on every 32nd insert instead (`det::window_due`).
-- **`living/tools/det_compare.py`:**
+- **[`living/tools/det_compare.py` with active players](DET_COMPARE.md):**
   - `prepare` makes a paused Cullet battle (`spawn_battle` 200) with `det_clock` on, stops the server cleanly and copies its volume as a template.
   - `run` copies the template twice (the two copies are treated alike: a server resumes sequences differently after another restart history), publishes one build on each as an update with the data kept, runs both to `det_stop`, and compares every tick's hashes and every table at the stop, renamed the same way.
   - It found the hash-order dependence (`--stop 84`: residents 25, 27 and 29 evaluated in another order) before the wake-order fix.

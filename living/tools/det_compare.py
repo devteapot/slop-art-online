@@ -12,10 +12,11 @@
 Both wasm files sit in `DIR` (mounted at `/wasm`), and both builds carry the `det_clock` law
 (living/authority/src/det.rs).
 
-With players (`prepare --players N --ring LO,HI`: joined with no connection, placed round the
-battle), the sweeps and frames run too. Their rows are hashed by content with ids by rank
-(det.rs: `act_outcome`, `line_seen`, `seen_character_copy`), and the hearing salt is a constant
-under `det_clock`, so main against itself is identical. `run --cpus ""` runs the copies unpinned
+The standard fixture joins 16 players with their own HTTP identities. Eight replay a
+seeded command sequence at exact tick boundaries, the other eight watch from the ring.
+`prepare --players 0` preserves an AI-only comparison. With fewer than eight joined players,
+all are spectators. Viewer rows are hashed by content with ids by rank (det.rs). See
+docs/DET_COMPARE.md for setup, evidence and limits. `run --cpus ""` runs the copies unpinned
 (the dev-box's rootless podman has no cpuset controller); the output records `pinned`.
 
 `prepare` publishes the base build fresh on server A as `verify-det-<stamp>`, waits for genesis,
@@ -30,9 +31,10 @@ BASE.rhai,CAND.rhai [--seed NAME]` installs each build's own shipped script (wit
 composed over it, as `install_script.py --seed` does) on its copy before both unpause, as `just
 living-publish` does after an update: the template keeps the script of the build that made it, so
 without this a candidate whose change is in the script's defaults runs the template's. The
-`script` row and the clock's script revision are not hashed or compared. Acts sent from
-outside cannot be compared this way: a reducer called from outside the tick takes the wall clock
-as its time (`common::now_ms`), which differs between the copies.
+`script` row and the clock's script revision are not hashed or compared. The fixture calls
+the real player reducers only while both copies are paused at the requested tick, after
+verifying it by SQL. These reducers use the completed tick's time under `det_clock`.
+Other external reducers are not replayed.
 
 `run` copies the template into two new volumes and starts a server on each, the same way (a
 server resumes its sequences differently after a restart, so the two copies are treated alike).
@@ -53,6 +55,7 @@ See https://spacetimedb.com/docs/tables/auto-increment/ for which inserts use a 
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -95,10 +98,10 @@ class Server:
             self._token = found[0]
         return self._token
 
-    def http(self, path, body=None, raw=False):
+    def http(self, path, body=None, raw=False, token=None):
         data = body.encode() if raw else (json.dumps(body).encode() if body is not None else None)
         req = urllib.request.Request(self.url + path, data=data, method="POST" if data is not None else "GET")
-        req.add_header("Authorization", f"Bearer {self.token()}")
+        req.add_header("Authorization", f"Bearer {self.token() if token is None else token}")
         req.add_header("Content-Type", "text/plain" if raw else "application/json")
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
@@ -114,8 +117,8 @@ class Server:
         names = [e["name"]["some"] if isinstance(e["name"], dict) else e["name"] for e in res["schema"]["elements"]]
         return [dict(zip(names, r)) for r in res["rows"]]
 
-    def call(self, db, reducer, args):
-        code, body = self.http(f"/v1/database/{db}/call/{reducer}", args)
+    def call(self, db, reducer, args, token=None):
+        code, body = self.http(f"/v1/database/{db}/call/{reducer}", args, token=token)
         if code != 200:
             raise RuntimeError(f"{reducer}{args}: {code} {body[:300]}")
 
@@ -376,9 +379,26 @@ def wait_paused(s, db, seconds):
     return False
 
 
-def copy_volume(src, dst):
+def stop_container(name):
+    result = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
+                            capture_output=True, text=True)
+    if result.returncode == 0 and result.stdout.strip() == "true":
+        # The server is PID 1 inside this private container. The host PID needn't be
+        # on this machine (e.g. Docker Desktop).
+        subprocess.run(["docker", "exec", name, "kill", "-INT", "1"], check=True)
+        result = subprocess.run(["docker", "wait", name], check=True, capture_output=True,
+                                text=True, timeout=300)
+        if result.stdout.strip() != "0":
+            raise RuntimeError(f"{name} exited with status {result.stdout.strip()} after SIGINT")
+
+
+def pin_args(cpus):
+    return ["--cpuset-cpus", cpus] if cpus else []
+
+
+def copy_volume(src, dst, cpus):
     subprocess.run(["docker", "volume", "create", dst], check=True, capture_output=True)
-    subprocess.run(["docker", "run", "--rm", "--user", "0", "-v", f"{src}:/from:ro", "-v", f"{dst}:/to", "--entrypoint", "sh", IMAGE, "-c", "cp -a /from/. /to/"], check=True, timeout=1800)
+    subprocess.run(["docker", "run", "--rm", *pin_args(cpus), "--user", "0", "-v", f"{src}:/from:ro", "-v", f"{dst}:/to", "--entrypoint", "sh", IMAGE, "-c", "cp -a /from/. /to/"], check=True, timeout=1800)
 
 
 # R2's heavy arena (living/trials/arena-heavy.json, docs/COMBAT_MIND.md §4.1) as a det fixture: the
@@ -450,37 +470,65 @@ def prepare(a):
         A.call(db, "spawn_battle_sides", [a.fighters, a.sides])
     else:
         A.call(db, "spawn_battle", [a.fighters])
+    fixture = None
     if a.players:
-        # Players watching (exact items): `a.players` fresh identities joined over HTTP (no
-        # connection: their characters are human by controller, so the sweeps and frames run for
-        # them) and placed over the ring `--ring LO,HI` m round the battle's centre (the arrival
-        # less 20 m, as spawn_battle and battle_viewers.py take it). Without a connection a
-        # character is taken over by a mind after `takeover_s` (30 s): keep `--ticks` under it.
+        # Join over HTTP, without opening a subscription. Spectators stay on the ring
+        # around the battle centre (arrival minus 20 m, as in spawn_battle).
         import math
         land = A.sql(db, "SELECT * FROM land")
         site = (land[0]["arrive_x"], land[0]["arrive_y"] - 20.0) if land else (55.0, 60.0)
         lo, hi = (float(x) for x in a.ring.split(","))
-        before = {r["id"] for r in A.sql(db, "SELECT id FROM character")}
+        joined, tokens = [], {}
         for i in range(a.players):
-            token = json.loads(urllib.request.urlopen(urllib.request.Request(f"{A.url}/v1/identity", data=b"", method="POST"), timeout=60).read())["token"]
-            req = urllib.request.Request(f"{A.url}/v1/database/{db}/call/join", data=json.dumps([f"Watch{i}"]).encode(), method="POST",
-                                         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-            urllib.request.urlopen(req, timeout=60).read()
-        joined = sorted(r["id"] for r in A.sql(db, "SELECT id FROM character") if r["id"] not in before and r["id"])
+            token = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{A.url}/v1/identity", data=b"", method="POST"), timeout=60).read())["token"]
+            A.call(db, "join_as", [f"Watch{i}", "female" if i == 6 else "male"], token=token)
+            code, body = A.http(f"/v1/database/{db}/sql", "SELECT id FROM my_characters",
+                                raw=True, token=token)
+            if code != 200:
+                raise RuntimeError(f"my_characters: {code} {body[:300]}")
+            [[cid]] = json.loads(body)[0]["rows"]
+            joined.append(cid)
+            tokens[cid] = token
         n = len(joined)
         for i, cid in enumerate(joined):
             ang, rr = i * 2.399963, (lo * lo + (hi * hi - lo * lo) * ((i + 0.5) / max(1, n))) ** 0.5
             A.call(db, "place_at", [cid, site[0] + rr * math.cos(ang), site[1] + rr * math.sin(ang)])
+        if a.players >= 8:
+            from det_players import stage
+            fixture = stage(A, db, joined[:8], site, a.input_seed)
+            # Auth stays separate from the reproducible metadata and evidence. The cloned data
+            # directory includes the local signing key as well as the players' ownership rows.
+            auth = Path(a.meta).with_suffix(".players-auth.json")
+            with os.fdopen(os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump({cid: tokens[cid] for cid in joined[:8]}, stream)
+            A.call(db, "set_world_law", ["takeover_s", "3600"])
         print(f"det_compare: {n} players joined and placed on the {lo:g}-{hi:g} m ring", flush=True)
+    if fixture:
+        # Genesis can be ready with clock.last_ms == 0. Also, the staged bodies were
+        # placed at real reducer time. Take a normal tick after setup so our logical
+        # clock starts no earlier than the bodies and cooldowns in the snapshot.
+        before = A.sql(db, "SELECT tick FROM clock")[0]["tick"]
+        A.call(db, "set_paused", [False])
+        try:
+            deadline = time.monotonic() + 30
+            while A.sql(db, "SELECT tick FROM clock")[0]["tick"] == before:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("no live tick after player fixture setup")
+                time.sleep(.02)
+        finally:
+            A.call(db, "set_paused", [True])
     t0 = A.sql(db, "SELECT tick FROM clock")[0]["tick"]
     A.call(db, "set_world_law", ["det_clock", "true"])
     A.call(db, "set_world_law", ["det_stop", str(float(t0 + a.ticks))])
     meta = {"db": db, "start_tick": t0, "stop_tick": t0 + a.ticks, "fighters": a.fighters, "sides": a.sides,
             "layout": {"seed": a.layout_seed, "deal": a.deal} if a.sides and a.layout_seed is not None else None, "arena_heavy": a.arena_heavy, "players": a.players, "remains": a.remains, "ring": a.ring, "ticks": a.ticks, "replica": A.newest_replica(), "made_with": a.base}
+    if fixture:
+        meta["active_players"] = fixture
     print(f"det_compare: {db} paused at tick {t0}, battle of {a.fighters}, stop at {t0 + a.ticks}", flush=True)
-    subprocess.run(["docker", "kill", "-s", "INT", a.container], check=True, capture_output=True)
-    subprocess.run(["docker", "wait", a.container], check=True, capture_output=True, timeout=300)
-    copy_volume(a.volume, a.template)
+    stop_container(a.container)
+    copy_volume(a.volume, a.template, a.cpus)
     subprocess.run(["docker", "start", a.container], check=True, capture_output=True)
     A.ping()
     Path(a.meta).write_text(json.dumps(meta, indent=1) + "\n")
@@ -501,10 +549,10 @@ def run(a):
     try:
         servers = []
         for name, port in zip(names, ports):
-            copy_volume(a.template, name)
+            copy_volume(a.template, name, a.cpus)
             # `--cpus ""` leaves the copies unpinned (a host whose rootless cgroups have no cpuset
             # controller delegated, as the dev-box's podman).
-            pin = ["--cpuset-cpus", a.cpus] if a.cpus else []
+            pin = pin_args(a.cpus)
             subprocess.run(["docker", "run", "-d", "--name", name, *pin, "--ulimit", "nofile=65536:524288", "-p", f"127.0.0.1:{port}:3000",
                             "-v", f"{a.wasm_dir}:/wasm", "-v", f"{name}:/home/spacetime", IMAGE, "start", "--listen-addr", "0.0.0.0:3000"], check=True, capture_output=True)
             servers.append(Server(name, f"http://127.0.0.1:{port}"))
@@ -541,12 +589,24 @@ def run(a):
             name, value = law.split("=", 1)
             Y.call(db, "set_world_law", [name, value])
         res["candidate_laws"] = a.candidate_law
-        for s in servers:
-            s.call(db, "set_paused", [False])
         t_run = time.time()
-        for s in servers:
-            if not wait_paused(s, db, 7200):
-                raise RuntimeError(f"{s.c} did not reach det_stop")
+
+        def advance(stop, retarget=True):
+            for s in servers:
+                if retarget:
+                    s.call(db, "set_world_law", ["det_stop", str(float(stop))])
+                s.call(db, "set_paused", [False])
+            for s in servers:
+                if not wait_paused(s, db, 7200):
+                    raise RuntimeError(f"{s.c} did not reach det_stop {stop}")
+                if s.sql(db, "SELECT tick FROM clock")[0]["tick"] != stop:
+                    raise RuntimeError(f"{s.c} did not stop at tick {stop}")
+
+        if fixture := meta.get("active_players"):
+            from det_players import drive
+            auth = Path(a.meta).with_suffix(".players-auth.json")
+            drive(servers, db, fixture, t0, ticks, advance, auth, out)
+        advance(t0 + ticks, retarget=bool(fixture))
         res["run_s"] = round(time.time() - t_run, 1)
         time.sleep(15)
         replica = X.det_replica(t0 + ticks)
@@ -569,6 +629,10 @@ def run(a):
         res["wakes"] = wakes_compared(det_wakes(log_a), det_wakes(log_b), differ[0]["tick"] if differ else None, rng)
         rows_a = {t: X.sql(db, f"SELECT * FROM {t}") for t in TABLES + ["clock"]}
         rows_b = {t: Y.sql(db, f"SELECT * FROM {t}") for t in TABLES + ["clock"]}
+        if fixture:
+            from det_players import evidence
+            for side, rows in (("base", rows_a), ("candidate", rows_b)):
+                (out / f"player-{side}.json").write_text(json.dumps(evidence(rows, fixture["actors"]), indent=1) + "\n")
         key = lambda r: json.dumps(r, sort_keys=True)
         tables_differ = {}
         na, nb = normalized(rows_a), normalized(rows_b)
@@ -593,7 +657,8 @@ def run(a):
     finally:
         if not a.keep_copies:
             for name in names:
-                subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+                stop_container(name)
+                subprocess.run(["docker", "rm", name], capture_output=True)
                 subprocess.run(["docker", "volume", "rm", name], capture_output=True)
 
 
@@ -627,7 +692,8 @@ def main():
     ap.add_argument("--deal", type=int, default=0, help="prepare: with --layout-seed, the place deal (1: the sides swapped)")
     ap.add_argument("--arena-heavy", action="store_true", help="prepare: R2's heavy arena (a newcomer and a spear foe) instead of a battle; build the modules with LIVING_SEED=island")
     ap.add_argument("--remains", type=int, default=0, help="prepare: this many fighters spawned and killed first, a field of remains under the battle")
-    ap.add_argument("--players", type=int, default=0, help="prepare: players joined (no connection) and placed on --ring round the battle (exact items)")
+    ap.add_argument("--players", type=int, default=16, help="prepare: number of joined players (default 16, first eight act when at least eight join)")
+    ap.add_argument("--input-seed", type=int, default=216, help="prepare: deterministic player command order and directions")
     ap.add_argument("--ring", default="10,10", help="prepare: the players' ring LO,HI m from the battle's centre")
     ap.add_argument("--ports", default=None, help="run: the two copies' ports, PX,PY")
     ap.add_argument("--out")

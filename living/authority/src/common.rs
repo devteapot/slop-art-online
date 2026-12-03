@@ -246,13 +246,18 @@ pub fn now_ms(ctx: &ReducerContext) -> u64 {
 /// as this transaction's time, so every `now_ms` in it gives the same.
 pub fn det_now_ms(ctx: &ReducerContext) -> u64 {
     let k = clock(ctx);
-    let now = crate::det::next_ms(k.last_ms, k.tick);
+    let last = if k.last_ms == 0 { crate::det::completed_ms(&world(ctx), &k) } else { k.last_ms };
+    let now = crate::det::next_ms(last, k.tick);
+    set_det_ms(ctx, now);
+    now
+}
+
+pub(crate) fn set_det_ms(ctx: &ReducerContext, now: u64) {
     let st = stamp(ctx);
     TX.with(|t| {
         let (_, _, seq, _) = t.get();
         t.set((st, now, seq + 1, now));
     });
-    now
 }
 
 /// The current transaction's time as `now_ms` last gave it (0 before any): for stamps taken
