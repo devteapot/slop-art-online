@@ -147,7 +147,7 @@ def garment_weights(key, anchor, point, outfit, original):
     return original
 
 
-def tailor(v, anchors, outfit):
+def tailor(v, anchors, outfit, level):
     for tag in ("A", "RA"):
         for q in range(10):
             # Leave flexion room behind the elbow. Both sides of the short
@@ -225,8 +225,8 @@ def tailor(v, anchors, outfit):
                 p[1] = rail[1] * ((1.10, 1.17, 1.10, 1.05, 0.87) if front else
                                   (1.02, 1.13, 1.04, 0.91, 0.74))[i]
                 hem = v[side,2,4][2] - 0.028
-                p[2] = hem + (0.12, 0.072, 0.063)[row - 1]
-                if row >= 2 and front:
+                p[2] = hem + ((0.12, 0.072, 0.063) if level > 1 else (0.12, 0.065, 0.05))[row - 1]
+                if level > 1 and row >= 2 and front:
                     p[1] *= 0.97
             v[key] = p
             continue
@@ -435,16 +435,28 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
         valid = np.isfinite(outline)
         outline = np.interp(xgrid, xgrid[valid], outline[valid])
         outline = np.convolve(np.pad(outline, 2, mode="edge"), [.1, .2, .4, .2, .1], mode="valid")
+        # The facing sits behind the leaves. Carry the gold over their tips
+        # across the lower contour behind the overlap.
+        middle = np.interp(0, xgrid, outline)
+        span = np.ptp(xgrid)
+        weight = np.clip((0.33 - abs(xgrid) / span) / 0.20, 0, 1)
+        weight = weight**2 * (3 - 2*weight)
+        outline += np.maximum(middle + 0.002 - outline, 0) * weight
         mask = (base[:, 2] > 0) if sign > 0 else (base[:, 2] <= 0)
         distance[mask] = np.interp(posed[mask, 0], xgrid, outline) + width - posed[mask, 1]
 
     # Roll the rear shading toward the facing without changing cut positions.
-    rear = np.unique([f for f, m in triangles if m in (leaf, facing, side_material)
-                      and min(base[f, 2]) > 0])
-    blend = np.clip((0.125 - abs(base[rear, 0])) / 0.065, 0, 0.85)[:, None]
-    direction = np.column_stack((base[rear, 0] * 3, np.full(len(rear), .10), np.ones(len(rear))))
+    rear = np.unique([f for f, m in result if m in (top, band) and
+                      max(f) < len(base) and base[f, 1].min() < height + .27 and
+                      base[f, 1].max() > height - .04 and base[f, 2].max() > 0])
+    blend = (np.clip((.145 - abs(base[rear, 0])) / .070, 0, 1) *
+             np.clip(base[rear, 2] / .035, 0, 1))[:, None]
+    direction = np.column_stack((base[rear, 0] * 2.5, np.full(len(rear), .15), np.ones(len(rear))))
+    direction /= np.linalg.norm(direction, axis=1, keepdims=True)
     normals[rear] = normals[rear] * (1 - blend) + direction * blend
     normals[rear] /= np.maximum(np.linalg.norm(normals[rear], axis=1, keepdims=True), 1e-10)
+    for _, dn in shapes:
+        dn[rear] *= 1 - blend
     return (np.vstack((base, rim)), extend(normals), extend(js), extend(ws),
             [(extend(delta), extend(dn)) for delta, dn in shapes], result,
             np.concatenate((distance, distance[edge])))

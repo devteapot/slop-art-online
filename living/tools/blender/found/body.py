@@ -262,7 +262,7 @@ def generate(args):
     def coords(params):
         verts = full(params, joints)
         if args.outfit != "none":
-            tailor(verts, anchors, args.outfit)
+            tailor(verts, anchors, args.outfit, args.level)
         return np.array([verts[k] for k in keys])
 
     height, mix = PRESETS[args.preset]
