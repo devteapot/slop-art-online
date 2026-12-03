@@ -15,6 +15,8 @@
 //! - `shadowmap=N`, `cascades=N`, `firstcascade=M`, `shadowfar=M`: the sun's shadow map size,
 //!   cascade count, first cascade's far edge and reach; `sunstep=D`: how far (degrees) the sun
 //!   moves before its shadow light turns (`world::SHADOWS`; 0 turns it every frame);
+//! - `sunbias=D`, `sunnormal=N`: the sun's shadow depth bias (m) and normal bias (texels of its
+//!   cascade), over Bevy's defaults (0.02, 1.8); for every receiver, the ground too;
 //! - `people=K`: K times the island's people per settlement;
 //! - `nodetail`: no painted detail on scenery models (style.rs); `detailonly=bark+leaves` keeps
 //!   it on only the surfaces named;
@@ -32,9 +34,10 @@
 //!   (Bevy creates pipelines synchronously on macOS, inside that set: a new material, mesh
 //!   layout or pass stalls the frame that first draws it; `prewarm` in `loading.rs`); with
 //!   `pipedefs` too, each new render pipeline is logged in full (`pipedefs:` lines: vertex
-//!   layout, cull, depth, blend, shader defs), to tell which mesh and material made it. Once the
-//!   first load's cover has lifted, both lines say "after the cover": a stall in front of the
-//!   player. Every 60 s, and once for the cover's time when it lifts, a `hitch summary:` line
+//!   layout, cull, depth, blend, shader defs), to tell which mesh and material made it (and
+//!   `prewarmseen`: when the cover lifts, which prewarm meshes the camera never drew under it,
+//!   `loading::seen`). Once the first load's cover has lifted, both lines say "after the
+//!   cover": a stall in front of the player. Every 60 s, and once for the cover's time when it lifts, a `hitch summary:` line
 //!   gives the frames, those over MS, the worst and what this logging took a frame. Cheap enough for play-tests: their launches set
 //!   `LIVING_GAME_PERF=hitch=33` (play.json's `client.env`), so a new build's cold Metal cache
 //!   shows in the session's `client.log` without `diag`;
@@ -123,6 +126,15 @@ pub fn apply(
             if s.shadow_maps_enabled {
                 s.shadow_maps_enabled = false;
             }
+        }
+    }
+    // `sunbias=D`, `sunnormal=N`: the sun's shadow depth bias (m) and normal bias (texels).
+    for mut s in &mut suns {
+        if let Some(d) = value("sunbias").filter(|d| *d != s.shadow_depth_bias) {
+            s.shadow_depth_bias = d;
+        }
+        if let Some(n) = value("sunnormal").filter(|n| *n != s.shadow_normal_bias) {
+            s.shadow_normal_bias = n;
         }
     }
     for (e, prepass, bloom) in &cams {
