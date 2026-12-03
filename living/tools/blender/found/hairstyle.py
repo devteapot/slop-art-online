@@ -42,7 +42,7 @@ HAIR_BASE = dict(
 )
 HAIR_MORPHS = {
     "Sex_Female": dict(fringe=-0.012, vol=0.05, sweep=0.04, sideburn=0.03, spike=-0.2),
-    "Sex_Male": dict(fringe=0.03, vol=-0.16, width=-0.06, sideburn=-0.03, reach=-0.25, hl=0.008, spike=0.15),
+    "Sex_Male": dict(fringe=0.03, vol=-0.16, width=-0.06, sideburn=-0.03, reach=-0.25, hl=0.008, spike=0.6),
     "Age_Child": dict(fringe=-0.012, vol=0.3, width=0.14, reach=0.15, hl=-0.012, sideburn=0.02, spike=-0.3),
     "Age_Elder": dict(recede=1.0, bald=1.0, vol=-0.3, width=-0.1, reach=-0.2, spike=-0.3, nape=0.02),
 }
@@ -52,8 +52,8 @@ STYLES = {
     # whorl: where the crown's fan starts, as (degrees from the top, degrees round from the front);
     # taper: where along a hanging lock its point begins; part: the parting, degrees from the front
     "short": dict(y_side=None, y_back=None, cover=0.0, lower=True, tail=False, skirt=False, whorl=(20, 152), part=16, taper=0.45),
-    "bob": dict(y_side=0.075, y_back=0.11, cover=1.0, lower=True, tail=False, skirt=True, whorl=(18, 165), part=0, taper=0.6,
-                fringe=0.004, curl=0.09, sweep=0.0),
+    "bob": dict(y_side=0.03, y_back=0.06, cover=1.0, lower=True, tail=False, skirt=True, whorl=(18, 165), part=0, taper=0.6,
+                fringe=0.026, curl=0.09, sweep=0.0),
     "tail": dict(y_side=0.2, y_back=None, cover=0.0, lower=False, tail=True, skirt=False, whorl=None, part=-14, taper=0.45,
                  fringe=0.0, bangs=True),
     "none": None,
@@ -282,7 +282,7 @@ def topology(L):
             outline.append(1.0 if r < rows - 1 else 0.5)
             tail.append(0.0)
             mass.append(0.0)
-            shade.append(1.0)
+            shade.append(1.0 if r <= nv else LOW_SHADE)  # the curtain lies behind the locks, in their shade
     gid = lambda r, a: r * (na + 1) + a
     for r in range(rows - 1):
         for a in range(na):
@@ -308,7 +308,7 @@ def topology(L):
                 across = 0.0 if c == nc - 1 else c / (nc - 2) - 0.5
                 rim = c in (0, nc - 2, nc - 1)
                 dark = 1.0 if hangs else LOW_SHADE if c in (low, nc - 1) else 0.7 if abs(c - low) == 1 and nc > 4 else 1.0
-                put(u0 + 0.04 * across, v, 0.0 if hangs else 1.0 - free, 1.0 - 0.55 * sstep((v - 0.6) / 0.4), (1.0 if rim else 0.15) * (1 - 0.3 * free), dark)
+                put(u0 + 0.04 * across, v, 0.0 if hangs else 1.0 - free, 1.0 - 0.55 * sstep((v - 0.6) / 0.4), (1.0 - free if c == nc - 1 else (1.0 if rim else 0.15) * (1 - 0.3 * free)), dark)  # a hanging lock's under side is lit as itself
         put(u0, 1.0, 0.0, 0.4, 0.6)
         root, first, tip = n, n + 1, n + 1 + nc * m
         for c in range(nc):
