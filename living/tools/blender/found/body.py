@@ -205,8 +205,6 @@ def generate(args):
     anchors = {}
     if args.outfit != "none":
         faces, anchors = pattern(faces, args.outfit)
-        if args.outfit == "tunic":
-            MATERIALS["overcloth"] = {"madder":"#824747","woad":"#35586c","moss":"#4a6146"}[args.palette]
         MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}

@@ -157,7 +157,7 @@ def main():
         "play-far": ("far", ["idle@1/middle@0"], False, None),
     }
     if a.shirt:
-        groups["shirt"] = ("shirt", ["idle@1/front"], True, None)
+        groups["shirt"] = ("shirt", ["idle@1/front", "idle@1/90:0", f"run@{stride['run'][0]}/40:0", f"sit_ground@{stride['sit_ground'][0]}/40:0"], True, None)
     if a.long:
         groups["nape"] = ("nape", ["idle@1/150:0"], True, None)
     if undressed != assets:
@@ -211,7 +211,10 @@ def main():
     }
 
     if a.shirt:
-        pages[""].append((f"Shirt and trousers · {a.shirt_palette} palette", [("front", "shirt", 0, whole, WHOLE[0])]))
+        pages[""].append((f"Shirt and trousers · {a.shirt_palette} palette", [
+            ("front", "shirt", 0, whole, WHOLE[0]), ("front silhouette", "shirt", 0, "outlined", WHOLE[0]),
+            ("side silhouette", "shirt", 1, "outlined", WHOLE[0]), ("run", "shirt", 2, moving, STRIDE[0]),
+            ("ground sit", "shirt", 3, moving, STRIDE[0])]))
     if a.long:
         pages["-edges"][0][1].append(("nape · long hair on base", "nape", 0, lambda p: p.under_crown(.50, .09), .50))
     evidence = json.loads(a.evidence.read_text()) if a.evidence else {}
