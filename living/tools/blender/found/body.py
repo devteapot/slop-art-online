@@ -12,6 +12,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
+from clothing import PALETTES, garment_weights, pattern, tailor
 from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, ELDER_ARM, FN, MORPHS, NT, NTOR, full, srgb, topology
 from merge_primitives import append_accessor, read_accessor, read_glb, write_glb
 
@@ -146,16 +147,27 @@ def weights(key, point, mix):
     )
 
 
-def subdivide(points, faces, skin, level):
+def subdivide(points, faces, skin, level, panels=None):
     me = bpy.data.meshes.new("Body cage")
     me.from_pydata(points.tolist(), [], [f for f, m in faces])
-    for name in MATERIALS:
+    surface_names = list(MATERIALS)
+    if any(mat == "skirt_side" for _, mat in faces):
+        surface_names.extend(("skirt_side", "skirt_leaf", "skirt_facing"))
+    for name in surface_names:
         me.materials.append(bpy.data.materials.new(name))
     for poly, (_, mat) in zip(me.polygons, faces):
-        poly.material_index = list(MATERIALS).index(mat)
+        poly.material_index = surface_names.index(mat)
     bm = bmesh.new()
     bm.from_mesh(me)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # An open pleat has no enclosed volume to define its outward face.
+    if panels:
+        bm.faces.ensure_lookup_table()
+        for (_, facing), face_ids in panels.items():
+            outward = -1 if facing == "front" else 1
+            region = [bm.faces[i] for i in face_ids]
+            if outward * sum(face.normal.y * face.calc_area() for face in region) < 0:
+                bmesh.ops.reverse_faces(bm, faces=region)
     bm.to_mesh(me)
     bm.free()
     ob = bpy.data.objects.new("Body cage", me)
@@ -176,21 +188,54 @@ def subdivide(points, faces, skin, level):
     return ob, evaluate
 
 
-def lowered_arm_transforms(doc, buf, indices, mats, js, ws):
-    """Actual skin matrices from the shared standing idle, used for lighting only."""
-    take = next(a for a in doc["animations"] if a["name"] == "idle")
+def pose_palette(doc, buf, indices, mats, clip, seconds):
+    """Skin matrices in a shared fitting pose, sampled on the original timeline."""
+    take = next(a for a in doc["animations"] if a["name"] == clip)
     pose = {}
     for channel in take["channels"]:
         sampler = take["samplers"][channel["sampler"]]
         times, _ = read_accessor(doc, buf, sampler["input"])
         values, _ = read_accessor(doc, buf, sampler["output"])
-        frame = int(np.argmin(abs(np.array(times) - 1.0)))
+        frame = int(np.argmin(abs(np.array(times) - seconds)))
         target = channel["target"]
         width = 4 if target["path"] == "rotation" else 3
         pose.setdefault(target["node"], {})[target["path"]] = values[frame * width : (frame + 1) * width]
     posed = joint_frames(doc, pose)
-    palette = np.array([np.array(posed[i] @ mats[i].inverted()) for i in indices])
-    return np.einsum("vi,vijk->vjk", ws, palette[js])
+    return np.array([np.array(posed[i] @ mats[i].inverted()) for i in indices])
+
+
+def skin_table(ob, mesh, names):
+    dense = np.zeros((len(mesh.vertices), len(names)))
+    for vertex in mesh.vertices:
+        for group in vertex.groups:
+            dense[vertex.index, names.index(ob.vertex_groups[group.group].name)] = group.weight
+    js = np.argsort(-dense, axis=1)[:, :4]
+    ws = np.take_along_axis(dense, js, axis=1)
+    assert np.all(ws.sum(axis=1) > 0)
+    return dense, js, ws / ws.sum(axis=1)[:, None]
+
+
+def undressed_reference(joints, names, mix, level):
+    faces = topology()
+    keys = list(dict.fromkeys(k for face, _ in faces for k in face))
+    ids = {k: i for i, k in enumerate(keys)}
+    def coords(params):
+        verts = full(params, joints)
+        return np.array([verts[k] for k in keys])
+    points = coords(BASE)
+    ob, evaluate = subdivide(points, [([ids[k] for k in face], mat) for face, mat in faces],
+                             [weights(k, p, mix) for k, p in zip(keys, points)], level)
+    mesh = evaluate(points)
+    mesh.calc_loop_triangles()
+    faces = np.array([tuple(t.vertices) for t in mesh.loop_triangles])
+    _, js, ws = skin_table(ob, mesh, names)
+    base = axes([tuple(v.co) for v in mesh.vertices])
+    shaped = base.copy()
+    for name, weight in mix.items():
+        if weight:
+            mesh = evaluate(coords(BASE | MORPHS[name]))
+            shaped += weight * (axes([tuple(v.co) for v in mesh.vertices]) - base)
+    return shaped, faces, js, ws
 
 
 def generate(args):
@@ -201,12 +246,23 @@ def generate(args):
     names = [doc["nodes"][i]["name"] for i in indices]
     joints = {name: axes(mats[i].translation) for i, name in zip(indices, names)}
     faces = topology()
+    anchors = {}
+    if args.outfit != "none":
+        faces, anchors = pattern(faces, args.outfit)
+        MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}
-    faces = [([ids[k] for k in face], "band" if face[0][:2] == ("T", 2) else m) for face, m in faces]
+    panels = {}
+    for i, (face, _) in enumerate(faces):
+        key = face[0]
+        if key[0] in ("gore", "underfold"):
+            panels.setdefault((key[:2], key[4]), []).append(i)
+    faces = [([ids[k] for k in face], "band" if args.outfit == "none" and face[0][:2] == ("T", 2) else m) for face, m in faces]
 
     def coords(params):
         verts = full(params, joints)
+        if args.outfit != "none":
+            tailor(verts, anchors, args.outfit, args.level)
         return np.array([verts[k] for k in keys])
 
     height, mix = PRESETS[args.preset]
@@ -220,8 +276,11 @@ def generate(args):
         mix["Build_Heavy"] = max(args.build, 0)
         mix["Build_Slim"] = max(-args.build, 0)
     points = coords(BASE)
-    skin = [weights(k, p, mix) for k, p in zip(keys, points)]
-    ob, evaluate = subdivide(points, faces, skin, args.level)
+    skin = [weights(anchors.get(k, k), p, mix) for k, p in zip(keys, points)]
+    if args.outfit != "none":
+        skin = [garment_weights(k, anchors.get(k,k), p, args.outfit, original)
+                for k, p, original in zip(keys, points, skin)]
+    ob, evaluate = subdivide(points, faces, skin, args.level, panels)
 
     def surface(coords):
         me = evaluate(coords)
@@ -231,14 +290,7 @@ def generate(args):
     me = evaluate(points)
     me.calc_loop_triangles()
     triangles = [(list(t.vertices), t.material_index) for t in me.loop_triangles]
-    influences = np.zeros((len(me.vertices), len(names)))
-    for v in me.vertices:
-        for g in v.groups:
-            influences[v.index, names.index(ob.vertex_groups[g.group].name)] = g.weight
-    js = np.argsort(-influences, axis=1)[:, :4]
-    ws = np.take_along_axis(influences, js, axis=1)
-    assert np.all(ws.sum(axis=1) > 0)
-    ws /= ws.sum(axis=1)[:, None]
+    influences, js, ws = skin_table(ob, me, names)
 
     def acc(values, typ, ct=5126):
         code = {5126: "f", 5123: "H"}[ct]
@@ -288,7 +340,7 @@ def generate(args):
     # Skinning transforms normals by one local matrix per vertex. Across
     # a rapidly changing weight field that matrix misses the slope between
     # adjacent vertices. Fit the shoulder normals to the lowered-arm surface.
-    transform = lowered_arm_transforms(doc, buf, indices, mats, js, ws)
+    transform = np.einsum("vi,vijk->vjk", ws, pose_palette(doc, buf, indices, mats, "idle", 1.0)[js])
     tri_ids = np.asarray([tri for tri, _ in triangles])
     upper = [i for i, name in enumerate(names) if name.endswith(("Shoulder", "UpperArm"))]
     influence = np.clip(influences[:, upper].sum(axis=1) * 4, 0.0, 1.0)[:, None]
@@ -317,8 +369,16 @@ def generate(args):
         )
         field = unit(field + blend[:, None] * (unit(proxy) - field))
         surface_normal = unit(np.einsum("vji,vj->vi", transform[:, :3, :3], field))
-        return unit(original + 0.90 * influence * (surface_normal - original))
+        shaded = unit(original + 0.90 * influence * (surface_normal - original))
+        if args.outfit == "tunic" and elder:
+            # Smooth the front return of the collar into the stooped upper chest.
+            blend = np.clip(1 - abs(base[:, 1] - collar_height) / .062, 0, 1)
+            blend *= np.clip(-base[:, 2] / .035, 0, 1) * elder
+            proxy = unit(np.column_stack((base[:, 0] * 5, np.full(len(base), .45), -np.ones(len(base)))))
+            shaded = unit(shaded + blend[:, None] * (proxy - shaded))
+        return shaded
 
+    collar_height = points[ids["T", 11, 0], 2]
     normals = shoulder_normals(base, normals)
     shaped = base.copy()
     targets = []
@@ -327,6 +387,18 @@ def generate(args):
         delta = v - base
         targets.append((delta, shoulder_normals(v, n) - normals))
         shaped += mix.get(name, 0) * delta
+    if args.outfit == "shirt":
+        from clothing import fit_shirt_vent
+        reference = undressed_reference(joints, names, mix, args.level)
+        walking = np.array([pose_palette(doc, buf, indices, mats, "walk", t) for t in (1/6, 1/4)])
+        base += fit_shirt_vent(shaped, js, ws, names, reference, walking)
+    if args.outfit == "tunic":
+        from clothing import bind_skirt
+        hem_height = points[ids["L", 2, 4], 2] - 0.032
+        base, normals, js, ws, targets, triangles, border_distance = bind_skirt(
+            hem_height, base, normals, js, ws, targets, triangles, MATERIALS, args.level,
+            np.einsum("vij,vj->vi", transform[:, :3, :3], shaped) + transform[:, :3, 3],
+        )
     primitives = []
     for m in range(len(MATERIALS)):
         tri = [t for t, material in triangles if material == m]
@@ -337,6 +409,10 @@ def generate(args):
             "JOINTS_0": acc(js[used], "VEC4", 5123),
             "WEIGHTS_0": acc(ws[used], "VEC4"),
         }
+        if args.outfit == "tunic" and m == list(MATERIALS).index("top"):
+            # Map signed distance to the two palette swatches in the face atlas gutter.
+            u = 0.525 + 0.019 * np.clip(border_distance[used] / 0.06, -1, 1)
+            attrs["TEXCOORD_0"] = acc(np.column_stack((u, np.full(len(u), .94))), "VEC2")
         shapes = [
             {"POSITION": acc(delta[used], "VEC3"), "NORMAL": acc(dn[used], "VEC3")} for delta, dn in targets
         ]
@@ -354,6 +430,10 @@ def generate(args):
         }
         for n, c in MATERIALS.items()
     ]
+    if args.outfit == "tunic":
+        doc["materials"][list(MATERIALS).index("top")]["extras"] = {
+            "wovenBorder": [MATERIALS["top"], MATERIALS["band"]]
+        }
     doc["meshes"] = [
         {
             "name": "Foundation",
@@ -395,6 +475,8 @@ parser.add_argument("--level", type=int, choices=[1, 2], default=1)
 parser.add_argument("--preset", choices=list(PRESETS), default="base")
 parser.add_argument("--weight", action="append", default=[])
 parser.add_argument("--height", type=float)
+parser.add_argument("--outfit", choices=("tunic", "shirt", "none"), default="none")
+parser.add_argument("--palette", choices=PALETTES, default="madder")
 parser.add_argument("--build", type=float)
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 if (args.build is not None and not -1 <= args.build <= 1) or (

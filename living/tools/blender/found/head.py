@@ -1150,6 +1150,14 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
     painted = tri["skin"][(uv[tri["skin"]][:, :, 1] >= SKIN_V[0] - 1e-6).all(1)]
     posmap, mask = raster(uv, painted, head_units, ATLAS)
     atlas = paint_atlas(P, posmap, mask)
+    for material in doc["materials"]:
+        colours = material.get("extras", {}).get("wovenBorder")
+        if colours:
+            # The gap between white and ear swatches is unused by every head UV.
+            for colour, left, right in zip(colours, (.50, .525), (.525, .55)):
+                atlas[int(.91 * ATLAS):int(.97 * ATLAS), round(left * ATLAS):round(right * ATLAS)] = list(bytes.fromhex(colour[1:]))
+            pbr = material["pbrMetallicRoughness"]
+            pbr.update(baseColorFactor=[1., 1., 1., 1.], baseColorTexture={"index": 0})
     iris_colour = IRIS + sum(mix.get(n, 0) * (np.array(c) - IRIS) for n, c in IRIS_TO.items())
     brow_colour = BROW + sum(min(mix.get(n, 0), 1) * (np.array(c) - BROW) for n, c in BROW_TO.items())
     images = [("found.atlas", png_bytes(atlas)), ("found.iris", png_bytes(paint_iris(iris_colour)))]
