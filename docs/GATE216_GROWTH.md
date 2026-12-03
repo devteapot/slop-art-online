@@ -633,6 +633,112 @@ See `~/slop-evidence/gate216-relay-20261127.tar.zst` and its
 SHA-256 sidecar. This series tests server cadence and growth on the relay
 prototype with scripted inputs. It leaves full product acceptance open.
 
+## 11. Spark X925 re-measure after notice-remains-fast (2026-12-02 to 2026-12-03)
+
+Cullet relay build `1d244a96c` merges main `368db973d`, including
+`524f7f8ab` (notice-remains-fast), into the §10 measuring branch.
+The merge preserves the chunk helpers, tick rotation, remains fast path
+and chunk brief's in-memory ID index. It keeps main's authorization in the
+public input reducers and the measuring branch's internal NPC hooks.
+Bindings were regenerated with the pinned SpacetimeDB 2.14.1 image.
+See the official [reducer](https://spacetimedb.com/docs/functions/reducers/)
+and [index](https://spacetimedb.com/docs/tables/indexes/) guidance. This
+merge did not add a new database index or subscription for the fix.
+
+The 60 s idle world had no added fighters, humans or walkers. Each loaded
+arm ran 100 human fighters and 116 walkers for 30 minutes. The driver
+used two owner watcher connections as in §10. All arms ran with a 20 s
+warm-up, no detailed profiling and no model calls. The private authority
+ran on X925 (5–9, 15–19), and the drivers, relay and samplers ran on A725
+(0–4, 10–14). The second loaded arm suppressed player witness lines
+with `memory_off=1`. Every arm started from a fresh world.
+
+The preregistered line is ≥59.9 ticks/s, marker p99 ≤max(17.5 ms, idle
+p99 + 0.5 ms), and ≤0.5% of intervals over 25 ms. Idle was
+**60.00 ticks/s, 17.902 ms p99,
+0.000% over 25 ms**, giving a **18.402 ms** bound.
+Whole runs use the server counter for ticks/s. Blocks and 60 s windows
+count markers. The marker analyzer from `e16a43e5e` is unchanged.
+
+| Window | Relay + marker | Relay + marker + memory off |
+|---|---:|---:|
+| 0–5 min | 59.71 / 18.238 / 0.491% · FAIL | 59.88 / 18.019 / 0.200% · FAIL |
+| 5–10 min | 59.49 / 19.743 / 0.812% · FAIL | 59.73 / 18.143 / 0.458% · FAIL |
+| 10–15 min | 59.45 / 20.374 / 0.880% · FAIL | 59.75 / 18.168 / 0.402% · FAIL |
+| 15–20 min | 59.23 / 32.459 / 1.244% · FAIL | 59.68 / 18.742 / 0.536% · FAIL |
+| 20–25 min | 59.12 / 32.682 / 1.427% · FAIL | 59.58 / 19.299 / 0.683% · FAIL |
+| 25–30 min | 59.31 / 32.256 / 1.113% · FAIL | 59.62 / 19.608 / 0.632% · FAIL |
+| Whole | 59.39 / 22.279 / 0.994% · FAIL | 59.70 / 18.412 / 0.485% · FAIL |
+| Passing 60 s windows | 1/30 | 2/30 |
+
+Cells report ticks/s, p99 in ms, and the share over 25 ms.
+
+The two valid November 27 relay runs measured 59.33 and 58.70 ticks/s,
+with p99 at 32–33 ms from about minute 10. Memory off measured 59.81
+ticks/s with 18.14 ms p99. Its idle-based bound was 18.361 ms.
+
+- **Relay** changed by +0.06 ticks/s versus the faster prior relay run. Final 5-minute p99 was 32.256 ms. The driver recorded 302.10 fighter inputs/s, 3610 deaths and 3605 rejoins.
+- **Memory off** changed by -0.11 ticks/s versus the prior memory-off run. Final 5-minute p99 was 19.608 ms. The driver recorded 302.70 fighter inputs/s, 3589 deaths and 3582 rejoins.
+
+The relay's first five-minute block above 30 ms p99 started at minute 15, versus minute 10 in both November 27 relay runs. The lower whole-run p99 does not mean the late tail disappeared. This re-measure does not attribute the remaining tail to any particular authority path.
+
+**Relay.** Server RSS was 846.5 → 998.9 MiB, peaking at 1004.0 MiB.
+Server cgroup memory was 964.4 → 2593.0 MiB, peaking at 3320.5 MiB.
+
+| Sample min | character | structure | line_seen | sex_seen | skill_use | experience | experience_copy | familiar | far_handle | relation_fight |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.33 | 301 | 156 | 6,036 | 5,365 | 2,614 | 14,982 | 5,929 | 5,556 | 1,974 | 339 |
+| 5.33 | 917 | 773 | 6,812 | 33,205 | 7,768 | 33,904 | 6,619 | 33,639 | 2,561 | 396 |
+| 10.33 | 1,514 | 1,370 | 7,140 | 60,107 | 7,823 | 36,976 | 6,984 | 60,563 | 2,615 | 413 |
+| 15.33 | 2,115 | 1,969 | 6,957 | 83,504 | 7,858 | 37,467 | 6,789 | 83,957 | 2,554 | 501 |
+| 20.33 | 2,721 | 2,579 | 7,118 | 90,959 | 8,224 | 38,271 | 6,959 | 91,310 | 2,583 | 341 |
+| 25.33 | 3,317 | 3,173 | 7,178 | 91,925 | 8,217 | 40,413 | 7,057 | 92,335 | 2,717 | 441 |
+| 29.33 | 3,799 | 3,659 | 7,058 | 94,630 | 8,294 | 39,662 | 6,885 | 95,109 | 2,822 | 421 |
+
+**Memory off.** Server RSS was 874.1 → 962.3 MiB, peaking at 969.1 MiB.
+Server cgroup memory was 968.3 → 2619.7 MiB, peaking at 2619.7 MiB.
+
+| Sample min | character | structure | line_seen | sex_seen | skill_use | experience | experience_copy | familiar | far_handle | relation_fight |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.32 | 297 | 151 | 4,718 | 5,179 | 2,701 | 13,468 | 4,546 | 5,369 | 2,059 | 414 |
+| 5.32 | 910 | 762 | 6,068 | 32,959 | 7,833 | 31,542 | 5,927 | 33,391 | 2,861 | 412 |
+| 10.32 | 1,509 | 1,364 | 6,087 | 58,587 | 8,086 | 32,579 | 5,995 | 59,034 | 2,816 | 481 |
+| 15.32 | 2,093 | 1,946 | 6,224 | 85,542 | 8,433 | 33,817 | 6,168 | 86,001 | 2,820 | 533 |
+| 20.32 | 2,702 | 2,559 | 6,560 | 95,944 | 8,397 | 35,444 | 6,326 | 96,266 | 2,821 | 454 |
+| 25.32 | 3,296 | 3,156 | 6,782 | 96,769 | 8,311 | 37,003 | 6,682 | 97,135 | 3,035 | 464 |
+| 29.32 | 3,773 | 3,633 | 6,493 | 96,743 | 8,283 | 36,195 | 6,257 | 97,165 | 3,003 | 426 |
+
+The table counts are the nearest samples to the five-minute checkpoints.
+The `structure` gauge does not separate remains from other structures.
+Thirty-minute RSS and row growth do not establish a bounded long-run
+operating range.
+
+The preflight recorded 150 s of X925 per-CPU samples and GPU utilization,
+with `nvidia-smi` snapshots. In-window CPU disturbance was judged by
+outside X925 CPU time, not load average. The §10 method uses paired 30 s
+process snapshots and can miss migration and short-lived work. The
+outside CPU limits are 0.150 cores on average and 0.350 cores in any
+pair. The GPU preflight and measurement limit was 5% utilization.
+The dedicated Docker loopback proxy's threads were pinned to A725
+before each window, separately from the server container.
+
+- `idle-1` had 0.067 outside X925 cores on average and a 0.067-core 30 s peak. GPU 60 samples, peak 0%.
+  Marker evidence is `evidence/runs/idle-1/ticks-watch.csv` in the archive.
+- `relay-2` had 0.147 outside X925 cores on average and a 0.332-core 30 s peak. GPU 1799 samples, peak 0%.
+  Marker evidence is `evidence/runs/relay-2/ticks-watch.csv` in the archive.
+- `memory-off-2` had 0.121 outside X925 cores on average and a 0.299-core 30 s peak. GPU 1800 samples, peak 0%.
+  Marker evidence is `evidence/runs/memory-off-2/ticks-watch.csv` in the archive.
+
+Contaminated attempts were excluded without a cadence verdict: memory-off-1, relay-1.
+- `relay-1` had 0.165 outside X925 cores on average and a 0.299-core 30 s peak.
+
+The initial memory-off attempt was stopped on a measured 0.366-core outside peak. Its intermediate battle lock release was `2026-12-03T00:41:00+01:00`. The coordinator paused six abandoned scratch worlds on the two competing test servers. The memory-off retry acquired the lock again and repeated the quiet preflight. The accepted relay retry was retained under the same X925 disturbance limits.
+
+The battle lock was released at `2026-12-03T01:14:48+01:00`. Raw evidence and analyses
+are in `~/slop-evidence/gate216-remains-fast-20261202.tar.zst` with a SHA-256 sidecar.
+This is a scripted authority cadence and growth measurement, not full
+product acceptance.
+
 ## Evidence
 
 - **Runs:** `~/slop-growth-diag/out/runs/{long-relay,long-main,long-relayfix,smoke-main}/`. Each holds `prof.jsonl`, `spans.json`, `ticks.json`, `mem.jsonl`, `cores.jsonl`, `ticks-watch.csv` (the marker), `battle-viewers.json` and the replica's module logs. Plus `out/driver.log` and the server logs.
