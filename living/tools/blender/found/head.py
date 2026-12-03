@@ -1,6 +1,7 @@
 """Build the foundation's own parametric anime head on a generated body GLB.
 
     python3 living/tools/blender/found/head.py BODY.glb OUT.glb [--expression Fcl_MTH_A] [--far]
+        [--hair short|bob|tail|none] [--hair-set bald=0,...]
 
 The head is one mesh whose every vertex is a function of a parameter set (`BASE`). The body's nine
 identity morphs each move those parameters (`MORPHS`), so sex, age and face shape change the skull,
@@ -21,6 +22,9 @@ How it is built (head units: 1 = chin to crown, +x the character's left, +y up, 
   and brows as thin shapes just off the skin, ears as shells.
 - **Under the jaw and the neck** are the body's skin material: they shade by their own normals,
   so the jaw's edge is a real change of plane. Their lowest ring is the body's own neck ring.
+- **Hair:** hairstyle.py builds a cap and tapered locks on this head's own lattice, once for every
+  identity shape, so the hair has the same nine morph targets. The style is `--hair`, or what the
+  mix's sex and age pick; `--hair-set` fixes numbers the morphs may then not move.
 - **Paint:** the atlas is painted per mix from each texel's place on the head: skin, a top-down
   value gradient, blush, lips, the nose's shade, and an elder's lines.
 
@@ -42,6 +46,7 @@ from PIL import Image, ImageFilter
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(TOOLS), str(TOOLS / "board")]
 import glb
+import hairstyle as hair
 from merge_primitives import append_accessor, read_glb, write_glb
 
 # ------------------------------------------------------------------ parameters
@@ -326,6 +331,28 @@ def surface(pts):
     return at
 
 
+def facets(patch):
+    """The depth of a lattice patch's own triangles under front-view points: the nearer of a
+    quad's two ways of being cut, so what is seated on it clears the drawn skin on any lattice.
+    NaN where no triangle lies under a point."""
+    a, b, c, d = patch[:-1, :-1], patch[1:, :-1], patch[1:, 1:], patch[:-1, 1:]
+    tris = np.concatenate([np.stack(t, -2).reshape(-1, 3, 3) for t in ((a, b, c), (a, c, d), (a, b, d), (b, c, d))])
+    p0, e1, e2 = tris[:, 0, :2], tris[:, 1, :2] - tris[:, 0, :2], tris[:, 2, :2] - tris[:, 0, :2]
+    det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    det = np.where(np.abs(det) < 1e-12, np.nan, det)
+
+    def at(x, y):
+        q = np.stack([x, y], -1)[:, None] - p0
+        u = (q[..., 0] * e2[:, 1] - q[..., 1] * e2[:, 0]) / det
+        v = (q[..., 1] * e1[:, 0] - q[..., 0] * e1[:, 1]) / det
+        z = tris[:, 0, 2] + u * (tris[:, 1, 2] - tris[:, 0, 2]) + v * (tris[:, 2, 2] - tris[:, 0, 2])
+        z = np.where((u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6), z, -np.inf)
+        z = z.max(1)
+        return np.where(np.isfinite(z), z, np.nan)
+
+    return at
+
+
 def jaw_weight(P, p):
     x, y, z = p[..., 0], p[..., 1], p[..., 2]
     return (1 - sstep((y - (P.my - 0.03)) / 0.03)) * (1 - sstep((abs(x) - P.mw * 1.1) / 0.16)) * sstep(z / 0.12)
@@ -472,7 +499,8 @@ def build(P, ring, E=None):
     # ---- brows
     brows = []
     for side in (1, -1):
-        Q = surface(grid[R_EQ : R_WB + 1][:, [C_BACK + side * c for c in range(0, C_OUT + 4)]])
+        patch = grid[R_EQ : R_WB + 1][:, [C_BACK + side * c for c in range(0, C_OUT + 4)]]
+        Q, F = surface(patch), facets(patch)
         u = np.linspace(-1, 1, BROW_N)
         x0 = -P.ea * 1.02 - P.brow_in
         x = P.ecx + x0 + (P.ea * 1.22 - x0) * P.brow_w * (u + 1) / 2
@@ -483,8 +511,11 @@ def build(P, ring, E=None):
         x += E["b_angry"] * -0.014 * inn
         t = P.brow_t * (0.35 + 0.65 * sstep((u + 1.25) / 0.6)) * (1 - 0.72 * np.clip((u + 0.1) / 1.1, 0, 1) ** 1.3)
         pts = np.vstack([np.stack([side * x, y - t], -1), np.stack([side * x, y + t], -1)])
-        off = np.tile(0.005 - 0.0034 * sstep((u - 0.1) / 0.9), 2)  # the tail lies close to the skin
-        brows.append(np.c_[pts, Q(pts[:, 0], pts[:, 1]) + off])
+        off = np.tile(0.005 - 0.0024 * sstep((u - 0.1) / 0.9), 2)  # the tail lies closer to the skin
+        # Seated on the lattice's own triangles where they stand in front of its smoothed depth:
+        # round the temple the smoothed depth falls behind them and the tail would sink.
+        smooth = Q(pts[:, 0], pts[:, 1])
+        brows.append(np.c_[pts, np.fmax(smooth, F(pts[:, 0], pts[:, 1])) + off])
     out["brow"] = np.vstack(brows)
 
     # ---- mouth
@@ -993,7 +1024,7 @@ def close_shadow_map(png, P, posmap, mask):
     Image.fromarray(np.round(th * 255).astype(np.uint8)).save(png)
 
 
-def fit(source, output, expression=None):
+def fit(source, output, expression=None, style=None, far=False, hair_fixed=None):
     doc, buf = read_glb(source)
     body = doc["meshes"][0]
     names = body["extras"]["targetNames"]
@@ -1006,10 +1037,14 @@ def fit(source, output, expression=None):
 
     # Remove the placeholder head; keep its bounds for each identity shape and the neck's ring.
     samples = [[] for _ in range(len(names) + 2)]
+    whole = [[] for _ in range(len(names) + 1)]  # the body's vertices per identity shape, for the hair to clear
     remaining = []
     for prim in body["primitives"]:
         at = prim["attributes"]
         pos = glb.accessor(doc, buf, at["POSITION"]).copy()
+        whole[0].append(pos)
+        for i, t in enumerate(prim["targets"]):
+            whole[i + 1].append(pos + glb.accessor(doc, buf, t["POSITION"]))
         ids = glb.accessor(doc, buf, at["JOINTS_0"]).copy()
         wt = glb.accessor(doc, buf, at["WEIGHTS_0"]).copy()
         head = ids[np.arange(len(pos)), wt.argmax(1)] == head_j
@@ -1057,15 +1092,39 @@ def fit(source, output, expression=None):
     mixed_frame = frame(samples[-1])
     tri = indices()
 
-    def world(weights, ring_w, fr, E=None):
+    # Hair: one style for the file, built again on every identity shape's own skull.
+    style = style or hair.auto_style(mix)
+    hair_layout = hair.layout(style, far) if hair.STYLES[style] else None
+    hair_top = hair.topology(hair_layout) if hair_layout else None
+    whole = [np.concatenate(w) for w in whole]
+    whole.append(whole[0] + sum(mix[n] * (w - whole[0]) for n, w in zip(names, whole[1:])))
+
+    def back_of(fr, body_w):
+        """The depth of the body's back by height, in the head's units, for a tail to hang behind."""
+        q = to_head(fr, body_w)
+        q = q[np.abs(q[:, 0]) < 0.3]
+        ys = np.linspace(-2.0, 0.3, 47)
+        z = np.array([q[np.abs(q[:, 1] - y) < 0.05, 2].min(initial=0.0) for y in ys])
+        return lambda y: np.interp(y, ys, z)
+
+    def world(weights, ring_w, fr, E=None, body_w=None):
         P = params(weights)
         parts = build(P, to_head(fr, ring_w), E)
-        return {k: to_world(fr, v) for k, v in assemble(parts).items()}, P, parts
+        out = {k: to_world(fr, v) for k, v in assemble(parts).items()}
+        if hair_layout and body_w is not None:
+            H = hair.params(style, weights, hair_fixed)
+            out["hair"] = to_world(fr, hair.build(P, H, hair_layout, parts["grid"][: R_JAW + 1], parts["pole"][0], parts["ear"], back_of(fr, body_w)))
+        return out, P, parts
 
-    base, _, _ = world(*states[0])
-    identity = [{k: v - base[k] for k, v in world(*s)[0].items()} for s in states[1:]]
+    base, _, _ = world(*states[0], body_w=whole[0])
+    identity = [{k: v - base[k] for k, v in world(*s, body_w=w)[0].items()} for s, w in zip(states[1:], whole[1:])]
     neutral, P, parts = world(mix, mixed_ring, mixed_frame)
+    if hair_layout:
+        neutral["hair"] = np.zeros_like(base["hair"])
     expr = [{k: v - neutral[k] for k, v in world(mix, mixed_ring, mixed_frame, E)[0].items()} for E in EXPRESSIONS.values()]
+    if hair_layout:
+        for d in expr:
+            d["hair"] = neutral["hair"]
     shown = {k: base[k] + sum(mix[n] * d[k] for n, d in zip(names, identity)) for k in base}
 
     # Pictures.
@@ -1151,6 +1210,47 @@ def fit(source, output, expression=None):
         if colour is not None:
             attrs["COLOR_0"] = acc(colour, "VEC4")
         primitives.append({"attributes": attrs, "material": mat, "indices": acc(tri[key], "SCALAR", 5123), "targets": targets(key)})
+
+    # The hair: its own material, strand coordinates, lock numbers and the ring's mask.
+    if hair_layout:
+        v, T = base["hair"], hair_top
+        # Locks are lit as one mass, the head's or the tail's, so their steps draw no stripes of light.
+        hv, lit_from = hair.build(P, hair.params(style, mix, hair_fixed), hair_layout, parts["grid"][: R_JAW + 1], parts["pole"][0],
+                                  parts["ear"], back_of(mixed_frame, whole[-1]), centres=True)
+        one_mass = hv - lit_from
+        one_mass /= np.maximum(np.linalg.norm(one_mass, axis=1, keepdims=True), 1e-9)
+        hn = lerp(np.nan_to_num(normals(hv, T["tri"])), one_mass, T["mass"][:, None])
+        length = np.linalg.norm(hn, axis=1, keepdims=True)
+        hn = np.where(length > 1e-6, hn / np.maximum(length, 1e-9), one_mass) * [-1, 1, -1]  # folded locks have no normal of their own
+        # A tail hangs from the head down the back: it follows the neck and the chest by height.
+        nodes_y = {}
+        for name in ("Head", "Neck", "UpperChest"):
+            node, y = joints.index("J_Bip_C_" + name), 0.0
+            i = doc["skins"][0]["joints"][node]
+            parent = {c: k for k, n in enumerate(doc["nodes"]) for c in n.get("children", [])}
+            while i is not None:
+                y += doc["nodes"][i].get("translation", [0, 0, 0])[1]
+                i = parent.get(i)
+            nodes_y[name] = (node, y)
+        (hj, hy), (nj, ny), (cj, cy) = nodes_y["Head"], nodes_y["Neck"], nodes_y["UpperChest"]
+        y = shown["hair"][:, 1]
+        to_neck = sstep((hy + 0.03 - y) / (hy + 0.03 - ny)) * T["tail"]
+        to_chest = sstep((ny - y) / (ny - cy) / 0.7) * T["tail"]
+        w3 = np.stack([(1 - to_neck), to_neck * (1 - to_chest), to_neck * to_chest, 0 * y], -1)
+        attrs = {
+            "POSITION": acc(v, "VEC3"),
+            "NORMAL": acc(hn, "VEC3"),
+            "JOINTS_0": acc(np.tile([hj, nj, cj, 0], (len(v), 1)), "VEC4", 5123),
+            "WEIGHTS_0": acc(w3, "VEC4"),
+            "_OUTLINE_WIDTH": acc(T["outline"], "SCALAR"),
+            "TEXCOORD_0": acc(T["uv"], "VEC2"),
+            "TEXCOORD_1": acc(np.stack([T["lock"], 1 + T["ring"]], -1), "VEC2"),
+            "COLOR_0": acc(np.stack([T["shade"]] * 3 + [np.ones(len(v))], -1), "VEC4"),
+        }
+        primitives.append({
+            "attributes": attrs, "material": material("M00_000_00_Hair_00_HAIR", None, hair.colour(mix)),
+            "indices": acc(T["tri"], "SCALAR", 5123), "targets": targets("hair"),
+        })
 
     # Under the jaw and the neck, in the body's skin, zipped to the body's own ring.
     v = base["neck"]
@@ -1244,9 +1344,10 @@ def fit(source, output, expression=None):
     subprocess.run([sys.executable, str(TOOLS / "face_normals.py"), str(output), str(output), "--flat", "0"], check=True, stdout=subprocess.DEVNULL)
     close_shadow_map(output.with_suffix(".face.png"), P, posmap, mask)
     counts = {k: len(t) for k, t in tri.items()} | {"zipper": len(zipper)}
+    counts["hair"] = len(hair_top["tri"]) if hair_top else 0
     scale = doc["nodes"][root].get("scale", [1])[0]
     middle = (shown["skin"][:, 1].min() + shown["skin"][:, 1].max()) / 2 * scale
-    print(output, "head triangles", sum(counts.values()), counts, "middle_y", round(float(middle), 4))
+    print(output, "head and hair triangles", sum(counts.values()), counts, "hair", style, "middle_y", round(float(middle), 4))
 
 
 if __name__ == "__main__":
@@ -1255,7 +1356,11 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--expression")
     parser.add_argument("--far", action="store_true", help="the coarser head of the far level")
+    parser.add_argument("--hair", choices=sorted(hair.STYLES), help="the hair's style (default: what the mix's sex and age pick)")
+    parser.add_argument("--hair-set", default="", help="hair numbers the morphs may not move, as name=value,... (bald=0 keeps an elder's hair)")
     a = parser.parse_args()
     if a.far:
         far_detail()
-    fit(a.body, a.output, a.expression)
+    fixed = {k: float(v) for k, v in (item.split("=") for item in a.hair_set.split(",") if item)}
+    assert set(fixed) <= set(hair.HAIR_BASE), f"--hair-set knows {sorted(hair.HAIR_BASE)}"
+    fit(a.body, a.output, a.expression, a.hair, a.far, fixed)

@@ -6,8 +6,9 @@
 Forward kinematics of the file's own takes, with numpy alone. For every take it reports the
 head joint's pitch away from its bind orientation, in degrees, positive looking up: the median
 over the take, its range, and how much of it the chest, neck and head joints each add. The
-foundation head is modelled level in the bind pose, so this is the pitch of the face in play,
-less the head's own `HEAD_PITCH` (head.py).
+foundation head is modelled level in the bind pose, so this is the pitch of the face in play.
+`pitches(..., extremes=True)` also gives the times at which the head lies furthest back and
+furthest forward on the chest (hair_sheet.py photographs those frames).
 """
 
 import argparse
@@ -32,7 +33,7 @@ def quat_matrix(q):
     ], -2)
 
 
-def pitches(doc, buf, times=24):
+def pitches(doc, buf, times=24, extremes=False):
     nodes = doc["nodes"]
     parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
     name = {n.get("name"): i for i, n in enumerate(nodes)}
@@ -70,7 +71,8 @@ def pitches(doc, buf, times=24):
             tracks[ch["target"]["node"]] = (np.asarray(t, float), np.asarray(q, float))
             t0, t1 = min(t0, t[0]), max(t1, t[-1])
         rows = []
-        for t in np.linspace(t0, t1, times):
+        stamps = np.linspace(t0, t1, times)
+        for t in stamps:
             rot = dict(rest)
             for i, (ts, qs) in tracks.items():
                 q = qs[np.abs(ts - t).argmin()]
@@ -83,6 +85,14 @@ def pitches(doc, buf, times=24):
             "head_pitch_deg": round(float(med[2]), 2), "min": round(float(rows[:, 2].min()), 2), "max": round(float(rows[:, 2].max()), 2),
             "chest": round(float(med[0]), 2), "neck_adds": round(float(med[1] - med[0]), 2), "head_adds": round(float(med[2] - med[1]), 2),
         }
+        if extremes:
+            # where the head is furthest back and furthest forward on the chest: the frames in
+            # which hair meets the collar and the back, or hangs clear of the face
+            bend = rows[:, 2] - rows[:, 0]
+            out[anim.get("name", str(len(out) - 1))] |= {
+                "back_s": round(float(np.ravel(stamps[bend.argmax()] - stamps[0])[0]), 3), "back_deg": round(float(bend.max()), 2),
+                "forward_s": round(float(np.ravel(stamps[bend.argmin()] - stamps[0])[0]), 3), "forward_deg": round(float(bend.min()), 2),
+            }
     return out
 
 
