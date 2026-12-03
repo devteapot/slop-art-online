@@ -411,6 +411,7 @@ fn spoil(ctx: &ReducerContext, now: u64) {
 fn grew(ctx: &ReducerContext, c: &Character, stage: u8, now: u64) {
     let Some(mut row) = ctx.db.character().id().find(c.id) else { return };
     row.stage = stage;
+    common::invalidate_char_brief(ctx, c.id);
     ctx.db.character().id().update(row);
     // Players who see them see a new stage ("a child", "an old stranger").
     crate::perception::character_changed(c.id);

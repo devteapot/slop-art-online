@@ -19,10 +19,12 @@ thread_local! {
     static GENES: RefCell<HashMap<u32, Rc<living_rules::genes::Genes>>> = RefCell::new(HashMap::new());
 }
 
-/// Drop a dead character's cached genes and compiled graph.
+/// Drop a dead character's cached genes, compiled graph, and per-character caches.
 pub fn forget_cached(id: u32) {
     GENES.with(|c| c.borrow_mut().remove(&id));
     GRAPHS.with(|g| g.borrow_mut().remove(&id));
+    CHAR_BRIEF.with(|c| c.borrow_mut().drop_entry(&id));
+    crate::perception::forget_cached(id);
 }
 
 /// A character's genes (cached; empty, i.e. all ordinary, when it has none).
@@ -1327,8 +1329,91 @@ pub fn invalidate_senses(id: u32) {
     });
 }
 
+#[derive(Clone)]
+enum SensesPlan {
+    Simple { inv_keys: Rc<[String]>, gaze: bool },
+    General,
+}
+
+thread_local! {
+    /// Cached `senses` plan summary per script revision.
+    static SENSES_PLAN: RefCell<(u32, SensesPlan)> = const { RefCell::new((u32::MAX, SensesPlan::General)) };
+    /// Cached `senses(a)` answers for an actor with empty tracked pack keys when the `senses` law
+    /// only reads `{night, daylight, gaze_band, actor.inv[keys]}`. Keyed by `(sc_rev, law_rev,
+    /// night, dark.to_bits(), gaze_band)` in a `BTreeMap` (no `RandomState`).
+    static SENSES_BASE: RefCell<std::collections::BTreeMap<(u32, u32, bool, u32, u8), living_rules::script::Senses>> = const { RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+fn senses_plan_cached(ctx: &ReducerContext, rev: u32) -> SensesPlan {
+    if let Some(p) = SENSES_PLAN.with(|c| {
+        let c = c.borrow();
+        (c.0 == rev).then(|| c.1.clone())
+    }) {
+        return p;
+    }
+    let sc = scripts(ctx);
+    let lp = sc.law_plan(sc.senses_function());
+    use living_rules::script::context::{Keys, ACTOR, TOP};
+    let top_bit = |f: &str| 1u32 << TOP.iter().position(|t| *t == f).expect("a top-level field");
+    let actor_bit = |f: &str| 1u64 << ACTOR.iter().position(|t| *t == f).expect("an actor field");
+    let allowed_top = top_bit("actor") | top_bit("night") | top_bit("daylight") | top_bit("gaze_band");
+    let inv_bit = actor_bit("inv");
+    let simple = (lp.top & !allowed_top) == 0
+        && (lp.actor & !inv_bit) == 0
+        && ((lp.actor & inv_bit) == 0 || matches!(lp.actor_inv, Keys::Only(_)));
+    let plan = if simple {
+        let reads_inv = (lp.top & top_bit("actor")) != 0 && (lp.actor & inv_bit) != 0;
+        let inv_keys: Rc<[String]> = match &lp.actor_inv {
+            Keys::Only(keys) if reads_inv => Rc::from(keys.as_slice()),
+            _ => Rc::from([]),
+        };
+        SensesPlan::Simple { inv_keys, gaze: sc.gaze_enabled() }
+    } else {
+        SensesPlan::General
+    };
+    SENSES_PLAN.with(|c| *c.borrow_mut() = (rev, plan.clone()));
+    plan
+}
+
+fn eval_senses_base(ctx: &ReducerContext, sc_rev: u32, l_rev: u32, is_night: bool, dark_val: f32, gaze_band: living_rules::sight::GazeBand) -> living_rules::script::Senses {
+    let key = (sc_rev, l_rev, is_night, dark_val.to_bits(), gaze_band as u8);
+    if let Some(v) = SENSES_BASE.with(|b| b.borrow().get(&key).copied()) {
+        return v;
+    }
+    let sc = scripts(ctx);
+    let c = living_rules::script::SkillCtx { night: is_night, dark: dark_val, gaze_band, ..Default::default() };
+    let v = sc.senses(&c).unwrap_or_else(|e| {
+        log::warn!("senses base: {e}");
+        let r = sc.reach();
+        if sc.gaze_enabled() {
+            let mut blind = living_rules::script::Senses::round(0.0, r.hearing);
+            blind.gaze = Some(living_rules::sight::Gaze { band: gaze_band, ceiling: 0.0, ground: 0.0, glow: 0.0 });
+            blind
+        } else {
+            living_rules::script::Senses::round(r.sight(dark_val), r.hearing)
+        }
+    });
+    SENSES_BASE.with(|b| {
+        let mut b = b.borrow_mut();
+        if b.len() >= 64 {
+            b.clear();
+        }
+        b.insert(key, v);
+    });
+    v
+}
+
 /// A creature's senses now.
 pub fn senses_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> living_rules::script::Senses {
+    let sc_rev = scripts_rev(ctx);
+    if let SensesPlan::Simple { inv_keys, gaze } = senses_plan_cached(ctx, sc_rev) {
+        let t = stamp(ctx);
+        let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, t, id as u64, k) > 0);
+        if !has_inv {
+            let band = if gaze { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
+            return eval_senses_base(ctx, sc_rev, law_rev(ctx), night(ctx, w, now), dark(ctx, w, now), band);
+        }
+    }
     hot(ctx, id, w, now, "senses", |h| &mut h.senses, |sc, c| {
         sc.senses(c).unwrap_or_else(|e| {
             log::warn!("senses for {id}: {e}");
@@ -1342,6 +1427,51 @@ pub fn senses_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> living_r
             }
         })
     })
+}
+
+/// Fast per-loop reader for `senses_of` across an onlooker scan (`fold::blow`, `witnessed_death`):
+/// hoists `scripts_rev`, `law_rev`, `night`, `dark`, `SensesPlan` and the default (`GazeBand::Middle`,
+/// torchless) senses answer once outside the loop while returning bit-identical values.
+pub struct SensesReader {
+    plan: SensesPlan,
+    t: i64,
+    now: u64,
+    sc_rev: u32,
+    l_rev: u32,
+    is_night: bool,
+    dark_val: f32,
+    base_band0: Option<living_rules::script::Senses>,
+}
+
+impl SensesReader {
+    pub fn new(ctx: &ReducerContext, w: &World, now: u64) -> Self {
+        let sc_rev = scripts_rev(ctx);
+        let plan = senses_plan_cached(ctx, sc_rev);
+        let l_rev = law_rev(ctx);
+        let is_night = night(ctx, w, now);
+        let dark_val = dark(ctx, w, now);
+        let base_band0 = match &plan {
+            SensesPlan::Simple { .. } => Some(eval_senses_base(ctx, sc_rev, l_rev, is_night, dark_val, living_rules::sight::GazeBand::Middle)),
+            SensesPlan::General => None,
+        };
+        Self { plan, t: stamp(ctx), now, sc_rev, l_rev, is_night, dark_val, base_band0 }
+    }
+
+    pub fn senses_of(&self, ctx: &ReducerContext, id: u32, w: &World) -> living_rules::script::Senses {
+        if let SensesPlan::Simple { inv_keys, gaze } = &self.plan {
+            let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, self.t, id as u64, k) > 0);
+            if !has_inv {
+                let band = if *gaze { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
+                if band == living_rules::sight::GazeBand::Middle {
+                    if let Some(b) = self.base_band0 {
+                        return b;
+                    }
+                }
+                return eval_senses_base(ctx, self.sc_rev, self.l_rev, self.is_night, self.dark_val, band);
+            }
+        }
+        senses_of(ctx, id, w, self.now)
+    }
 }
 
 #[derive(Clone)]
@@ -1762,6 +1892,7 @@ pub fn learn(ctx: &ReducerContext, id: u32, technique: &str, source: &str, now: 
         return false;
     }
     ctx.db.know_how().insert(KnowHow { id: 0, actor: id, technique: technique.into(), source: source.into(), since_ms: now });
+    crate::perception::techniques_changed(ctx, Some(id));
     crate::perception::knowledge_changed(ctx, Some(id));
     true
 }
@@ -1969,6 +2100,117 @@ impl<V: Clone, K: Copy + Eq + std::hash::Hash> WriteCache<V, K> {
             None => self.rows.clear(),
         }
     }
+}
+
+/// `BTreeMap`-backed rollback-safe write cache (no `HashMap` / `RandomState` advance, bounded
+/// size so dead characters never grow memory without limit). Same rollback contract as
+/// `WriteCache`: every write invalidates first in the same transaction; values loaded in a
+/// transaction that wrote are tagged with `t` and reloaded by any later transaction.
+pub(crate) struct OrderedWriteCache<K, V> {
+    rows: std::collections::BTreeMap<K, (V, i64)>,
+    wrote: i64,
+    cap: usize,
+}
+
+impl<K: Ord + Copy, V: Clone> OrderedWriteCache<K, V> {
+    pub(crate) const fn new(cap: usize) -> Self {
+        Self { rows: std::collections::BTreeMap::new(), wrote: 0, cap }
+    }
+
+    pub(crate) fn get(&mut self, t: i64, key: K, load: impl FnOnce() -> V) -> V {
+        if let Some((v, tag)) = self.rows.get(&key) {
+            if *tag == 0 || *tag == t {
+                return v.clone();
+            }
+        }
+        let v = load();
+        if self.rows.len() >= self.cap {
+            self.rows.clear();
+        }
+        let tag = if self.wrote == t { t } else { 0 };
+        self.rows.insert(key, (v.clone(), tag));
+        v
+    }
+
+    pub(crate) fn invalidate(&mut self, t: i64, key: Option<K>) {
+        self.wrote = t;
+        match key {
+            Some(k) => {
+                self.rows.remove(&k);
+            }
+            None => self.rows.clear(),
+        }
+    }
+
+    pub(crate) fn drop_entry(&mut self, key: &K) {
+        self.rows.remove(key);
+    }
+}
+
+/// Lightweight character fields read on hot onlooker scans (`fold::blow`), cached rollback-safely
+/// across ticks so blows do not deserialize full `Character` rows for every nearby bystander.
+#[derive(Clone)]
+pub struct CharBrief {
+    pub kind: Rc<str>,
+    pub instinct_only: bool,
+    pub alive: bool,
+    pub stage: u8,
+}
+
+thread_local! {
+    static CHAR_BRIEF: RefCell<OrderedWriteCache<u32, Option<CharBrief>>> = const { RefCell::new(OrderedWriteCache::new(4096)) };
+    /// Sorted character IDs currently running a `"sleep"` activity (`perceive::noise` fast path).
+    static SLEEPING_ACTS: RefCell<OrderedWriteCache<(), Rc<Vec<u32>>>> = const { RefCell::new(OrderedWriteCache::new(4)) };
+}
+
+pub fn char_brief(ctx: &ReducerContext, id: u32) -> Option<CharBrief> {
+    let t = stamp(ctx);
+    CHAR_BRIEF.with(|c| {
+        c.borrow_mut().get(t, id, || {
+            let db = ctx.database_identity();
+            ctx.db.character().id().find(id).map(|ch| CharBrief {
+                kind: Rc::from(ch.kind.as_str()),
+                instinct_only: !ch.ai && ch.controller == db,
+                alive: ch.alive,
+                stage: ch.stage,
+            })
+        })
+    })
+}
+
+/// Call before/after inserting or updating a `character` row whose `kind`/`ai`/`controller`/`alive`/`stage` may change.
+pub fn invalidate_char_brief(ctx: &ReducerContext, id: u32) {
+    let t = stamp(ctx);
+    CHAR_BRIEF.with(|c| c.borrow_mut().invalidate(t, Some(id)));
+}
+
+/// Sorted character IDs currently running a `"sleep"` activity (rollback-safe cache).
+pub fn sleeping_acts(ctx: &ReducerContext) -> Rc<Vec<u32>> {
+    let t = stamp(ctx);
+    SLEEPING_ACTS.with(|c| {
+        c.borrow_mut().get(t, (), || {
+            let mut ids: Vec<u32> = ctx.db.activity().iter().filter(|a| a.skill == "sleep").map(|a| a.id).collect();
+            ids.sort_unstable();
+            Rc::new(ids)
+        })
+    })
+}
+
+/// Call whenever an `activity` row for `id` is inserted, updated or deleted: invalidates the
+/// cached sleeper list when `new_skill` is `"sleep"` or `id` was (or might be) in the cached list.
+pub fn maybe_invalidate_sleeping(ctx: &ReducerContext, id: u32, new_skill: Option<&str>) {
+    let t = stamp(ctx);
+    SLEEPING_ACTS.with(|c| {
+        let mut c = c.borrow_mut();
+        let touches = new_skill == Some("sleep")
+            || match c.rows.get(&()) {
+                Some((v, _)) => v.binary_search(&id).is_ok(),
+                None => true,
+            };
+        if touches {
+            c.invalidate(t, None);
+        }
+    });
 }
 
 /// A chunk's structures as cached: shared rows, so a list drawn from them (a scene's, a

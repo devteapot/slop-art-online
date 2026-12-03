@@ -1396,6 +1396,7 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
                     act.target = target.to_ref();
                 }
             }
+            common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
             ctx.db.activity().insert(act);
             if let Some(ev) = first {
                 on_motion(ctx, id, ev, now);
@@ -1405,6 +1406,7 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
         if moving_skill {
             // Already there: done at the next tick.
             act.ends_ms = now;
+            common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
             ctx.db.activity().insert(act);
             return Ok(());
         }
@@ -1488,6 +1490,7 @@ fn perform(ctx: &ReducerContext, mut act: Activity, now: u64) -> Result<(), Stri
     if shape.is_some_and(|s| s.aim == Aim::Facing) {
         crate::breath::drain(ctx, id, common::pools_of(ctx, id, now).breath.guard_per_s, now);
     }
+    common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
     if ctx.db.activity().id().find(id).is_some() {
         ctx.db.activity().id().update(act);
     } else {
@@ -1586,6 +1589,7 @@ pub fn cancel_moved(ctx: &ReducerContext, a: Activity, now: u64) {
 
 fn cancel_as(ctx: &ReducerContext, a: Activity, now: u64, why: Option<&str>, code: &'static str) {
     let id = a.id;
+    common::maybe_invalidate_sleeping(ctx, id, None);
     ctx.db.activity().id().delete(id);
     let sc = common::scripts(ctx);
     crate::town::unshown(ctx, &sc, id, &a.skill);
@@ -1858,6 +1862,7 @@ fn finish_as(ctx: &ReducerContext, a: Activity, ok: bool, why: &str, now: u64, c
     if a.node != ORPHAN && !held(a.node) {
         routine_outcome(ctx, a.id, a.revision, a.node, ok, why, now);
     }
+    common::maybe_invalidate_sleeping(ctx, a.id, None);
     ctx.db.activity().id().delete(a.id);
     if a.skill == "sleep" || a.skill == "rest" {
         refresh_rates(ctx, a.id);
@@ -1869,6 +1874,7 @@ fn finish_as(ctx: &ReducerContext, a: Activity, ok: bool, why: &str, now: u64, c
 /// Advance an activity whose timer is due.
 pub fn progress(ctx: &ReducerContext, a: Activity, now: u64) {
     if ctx.db.character().id().find(a.id).map_or(true, |c| !c.alive) {
+        common::maybe_invalidate_sleeping(ctx, a.id, None);
         ctx.db.activity().id().delete(a.id);
         return;
     }
@@ -1972,6 +1978,7 @@ pub fn on_motion(ctx: &ReducerContext, id: u32, ev: Event, now: u64) {
         return;
     }
     if ctx.db.character().id().find(id).map_or(true, |c| !c.alive) {
+        common::maybe_invalidate_sleeping(ctx, id, None);
         ctx.db.activity().id().delete(id);
         return;
     }
@@ -2375,6 +2382,7 @@ fn apply(ctx: &ReducerContext, a: &mut Activity, sctx: &SkillCtx, effects: Vec<E
                 }
                 let c = ctx.db.community().insert(Community { id: 0, name: name.clone(), founder: me, founded_ms: now, home_x: at.0, home_y: at.1 });
                 ctx.db.membership().insert(Membership { id: 0, community: c.id, member: me, since_ms: now });
+                crate::perception::membership_changed(ctx, Some(me));
                 crate::perception::answers_changed();
                 crate::perception::knowledge_changed(ctx, None);
                 common::chronicle(ctx, now, "community", me, 0, at, format!("{my_name} founded {name}"));
@@ -2413,9 +2421,11 @@ fn apply(ctx: &ReducerContext, a: &mut Activity, sctx: &SkillCtx, effects: Vec<E
                 ctx.db.join_request().id().delete(req.id);
                 if let Some(old) = ctx.db.membership().member().find(asker) {
                     ctx.db.membership().id().delete(old.id);
+                    crate::perception::membership_changed(ctx, Some(asker));
                     crate::perception::answers_changed();
                 }
                 ctx.db.membership().insert(Membership { id: 0, community: mine.community, member: asker, since_ms: now });
+                crate::perception::membership_changed(ctx, Some(asker));
                 crate::perception::answers_changed();
                 crate::perception::knowledge_changed(ctx, None);
                 let cname = ctx.db.community().id().find(mine.community).map(|c| c.name).unwrap_or_default();
@@ -2431,6 +2441,7 @@ fn apply(ctx: &ReducerContext, a: &mut Activity, sctx: &SkillCtx, effects: Vec<E
                 let m = ctx.db.membership().member().find(me).ok_or("you belong to no community")?;
                 let cname = ctx.db.community().id().find(m.community).map(|c| c.name).unwrap_or_default();
                 ctx.db.membership().id().delete(m.id);
+                crate::perception::membership_changed(ctx, Some(me));
         crate::perception::answers_changed();
                 crate::perception::answers_changed();
                 crate::perception::knowledge_changed(ctx, None);
@@ -2835,6 +2846,7 @@ pub fn forget_dead(ctx: &ReducerContext, id: u32) {
     crate::delegation::forget(ctx, id, crate::common::now_ms(ctx));
     ctx.db.character_earshot().id().delete(id);
     ctx.db.experience().observer().delete(id);
+    crate::perceive::forget_exp_cache(ctx, id);
     ctx.db.line_heard().speaker().delete(id);
     ctx.db.place().actor().delete(id);
     ctx.db.seen_stock().actor().delete(id);
@@ -2846,14 +2858,26 @@ pub fn forget_dead(ctx: &ReducerContext, id: u32) {
     ctx.db.mind_cursor().actor().delete(id);
     ctx.db.act_queue().actor().delete(id);
     crate::town::forget_guest(ctx, id);
+    let mut forgot_acq = false;
     for a in ctx.db.acquaintance().observer().filter(id).map(|a| a.id).collect::<Vec<_>>() {
         ctx.db.acquaintance().id().delete(a);
-        crate::perception::answers_changed();
+        forgot_acq = true;
+    }
+    if forgot_acq {
+        crate::perception::acquaintance_changed(ctx, id);
+        crate::perception::answers_changed_for(id);
     }
     ctx.db.knowledge_epoch().id().delete(id);
-    for r in ctx.db.reveal().observer().filter(id).map(|r| r.id).collect::<Vec<_>>() {
-        ctx.db.reveal().id().delete(r);
-        crate::perception::answers_changed();
+    if ctx.db.reveal().count() > 0 {
+        let mut forgot_rev = false;
+        for r in ctx.db.reveal().observer().filter(id).map(|r| r.id).collect::<Vec<_>>() {
+            ctx.db.reveal().id().delete(r);
+            forgot_rev = true;
+        }
+        if forgot_rev {
+            crate::perception::reveal_changed(ctx, Some(id));
+            crate::perception::answers_changed_for(id);
+        }
     }
 }
 
@@ -3248,6 +3272,7 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
     crate::presence::died(ctx, &mut c);
     let name = c.name.clone();
     let kind = c.kind.clone();
+    common::invalidate_char_brief(ctx, id);
     ctx.db.character().id().update(c);
     if kind == "person" {
         common::person_died(ctx);
@@ -3261,6 +3286,7 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
         // Who shared the community knew the name at the moment of death and keeps it.
         crate::perception::remember_member(ctx, id, m.community, now);
         ctx.db.membership().id().delete(m.id);
+        crate::perception::membership_changed(ctx, Some(id));
         crate::perception::answers_changed_for(id);
         crate::perception::bump_knowledge_epoch(ctx, None);
     }
@@ -3271,6 +3297,7 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
         forgot_know_how = true;
     }
     if forgot_know_how {
+        crate::perception::techniques_changed(ctx, Some(id));
         crate::perception::answers_changed_for(id);
     }
     // Every body is left as remains: what it carried, what its body gives (the `carcass` law by
@@ -3319,6 +3346,7 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
     ctx.db.body().id().delete(id);
     motion::remove(ctx, id);
     common::invalidate_bodies();
+    common::maybe_invalidate_sleeping(ctx, id, None);
     ctx.db.activity().id().delete(id);
     ctx.db.doing().id().delete(id);
     ctx.db.mind_state().id().delete(id);
