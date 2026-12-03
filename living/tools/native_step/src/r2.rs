@@ -1153,7 +1153,11 @@ fn run_eval_episode(ep: EvalEpisodeSpec, fov_on: bool, net: Option<Arc<RoleNet>>
     let viewer_id = Identity::from_claims("r2-eval", &viewer_sub);
     let viewer_conn = 7000u128;
     let mut capture_recs: Vec<serde_json::Value> = Vec::new();
-    let mut policy_version = "graph-only".to_string();
+    let mut policy_version = if ep.arm == "teacher" {
+        "teacher-graph".to_string()
+    } else {
+        "graph-only".to_string()
+    };
 
     if ep.arm == "learned" {
         let net_ref = net.as_ref().expect("learned arm requires weights_path");
@@ -1547,4 +1551,21 @@ pub fn cmd_r2_eval(cfg_path: &Path) {
         "metas": metas,
     });
     println!("{}", serde_json::to_string_pretty(&summary).unwrap());
+}
+
+/// Read-only inspection of deterministic adult resident ranks and open arena sites on literal
+/// `island.json` (`start_hour = 10.0`), used to pre-register exact disjoint site coordinates in
+/// `step6-confirm/confirm_frozen.json`.
+pub fn cmd_r2_list_sites(count: usize) {
+    let admin_jwt = r#"{"iss":"r2-list-sites","sub":"admin"}"#;
+    let (test, _) = init_r2_world(admin_jwt, false);
+    let spots = find_open_spots(&test, count, 45.0);
+    let ranked = ranked_adult_residents(&test, &HashSet::new());
+    let out = serde_json::json!({
+        "adult_residents_count": ranked.len(),
+        "spots_count": spots.len(),
+        "ranked_ids": ranked.iter().take(count).copied().collect::<Vec<u32>>(),
+        "spots": spots.iter().map(|&(x, y)| [x, y]).collect::<Vec<[f32; 2]>>(),
+    });
+    println!("{}", serde_json::to_string_pretty(&out).unwrap());
 }

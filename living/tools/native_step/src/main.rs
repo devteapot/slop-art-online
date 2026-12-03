@@ -759,8 +759,12 @@ fn main() {
             let cfg = PathBuf::from(args.get(2).expect("usage: native-step r2-eval <config.json>"));
             r2::cmd_r2_eval(&cfg);
         }
+        Some("r2-list-sites") => {
+            let count: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(100);
+            r2::cmd_r2_list_sites(count);
+        }
         _ => {
-            eprintln!("usage: native-step <float-probe | det-run <cfg.json> | bench [...] | self-test | r2-collect <cfg.json> | r2-eval <cfg.json>>");
+            eprintln!("usage: native-step <float-probe | det-run <cfg.json> | bench [...] | self-test | r2-collect <cfg.json> | r2-eval <cfg.json> | r2-list-sites [count]>");
             std::process::exit(1);
         }
     }
