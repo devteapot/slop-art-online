@@ -57,6 +57,28 @@
     ],
     "set": "61421f56f964"
   },
+  "220f0beda26413ce26cc3cbcf073d69021248353": {
+    "at": "2026-12-03T02:07:03+01:00",
+    "base": "434f4f550a79a30b9fa10ae9ce168bc8907e715d",
+    "cases": {
+      "body-clock": "pass"
+    },
+    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203014527-dc8d6a",
+    "halves": [
+      "ui"
+    ],
+    "head": "50f17198c1ecc8cc5f89f59c38c6204ac25fec59",
+    "host": "dev-box",
+    "load": [
+      {
+        "end": 4.91,
+        "group": "render",
+        "start": 5.14,
+        "tag": "a-render"
+      }
+    ],
+    "set": "3bc912330cf8"
+  },
   "25775f0f9ebbd703a2c16443790f07244b91ba50": {
     "at": "2026-11-27T14:01:12+01:00",
     "base": "0ad2e13daaabdf0aa8a25a8190ec741b0960938c",
