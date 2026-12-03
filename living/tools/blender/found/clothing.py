@@ -31,10 +31,10 @@ def opening_faces(face, row, tag, seam, mat, anchors):
 def panel_hem(face, anchors):
     side = face[0][0]
     lip = {k[2]: ("skirt", side, 0, k[2]) for k in face}
-    anchors.update({key: (side, 1, q) for q, key in lip.items()})
+    anchors.update({key: (side, 3, q) for q, key in lip.items()})
     return [
-        ([k if k[1] == 1 else lip[k[2]] for k in face], "band"),
-        ([lip[k[2]] if k[1] == 1 else k for k in face], "shorts"),
+        ([k if k[1] == 3 else lip[k[2]] for k in face], "band"),
+        ([lip[k[2]] if k[1] == 3 else k for k in face], "shorts"),
     ]
 
 
@@ -71,16 +71,17 @@ def pattern(faces, outfit):
             if seam and {k[1] for k in face} == {row, row + 1}:
                 result.extend(opening_faces(face, row, tag, seam, mat, anchors))
                 continue
-        # A riding tunic opens high over each outside hip. Front and back
-        # panels share the thigh surface above their hem, with no second
-        # layer underneath that can shear through in a deep seated fold.
+        # The side panels share the upper thigh down to the binding.
+        # The four free gores overlap at centre front and centre back.
         if outfit == "tunic" and "L" in tags and "T" in tags:
             thigh = [k for k in face if k[0] in ("L", "RL")]
             if len(thigh) == 2:
                 mat = "top"
         if outfit == "tunic" and any(k[0] in ("C", "RC") for k in face):
             mat = "top"
-        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} == {1, 2}:
+        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} in ({1, 2}, {2, 3}):
+            mat = "top"
+        if outfit == "tunic" and tags == {"L"} and {k[1] for k in face} == {3, 4}:
             result.extend(panel_hem(face, anchors))
         else:
             result.append((face, mat))
@@ -92,39 +93,51 @@ def pattern(faces, outfit):
                   ((corner, 0), (next_corner, 0), (next_corner, 1), (corner, 1))]
         anchors.update({key: ("T", 2, 0) for key in buckle})
         result.append((buckle, "band"))
+    if outfit == "tunic":
+        for side in ("L", "RL"):
+            for face_side, slots in (("front", (0, 1, 2)), ("back", (8, 7, 6))):
+                def corner(r, j):
+                    return ("gore", side, r, j, face_side)
+                for r in range(4):
+                    for j,q in enumerate(slots):
+                        key = corner(r, j)
+                        anchors[key] = (side, (1, 2, 3, 3)[r], q)
+                    if r:
+                        for j in range(2):
+                            face = [corner(r-1,j),corner(r,j),corner(r,j+1),corner(r-1,j+1)]
+                            if (face_side == "front") == (side == "L"):
+                                face.reverse()
+                            result.append((face, "band" if r==3 else "top"))
     return result, anchors
 
 
 def garment_weights(key, anchor, point, outfit, original):
     """Skin the floating edges and the trouser rise at their actual attachments."""
+    if key[0] == "gore":
+        joint = "R" if key[1]=="RL" else "L"
+        share = (0.38, 0.70, 0.74, 0.74)[key[2]]
+        return {f"J_Bip_{joint}_UpperLeg":share,"J_Bip_C_Hips":1-share}
     if key[0] == "cuff" or anchor[0] in ("A","RA") and anchor[1] in (2,3):
         side = "R" if anchor[0] == "RA" else "L"
         return {f"J_Bip_{side}_UpperArm": 1.0}
 
     if outfit == "shirt" and anchor[0] in ("C", "RC"):
         return {"J_Bip_C_Hips": 1.0}
-    if anchor[0] == "T" and anchor[1] in (0, 1):
-        if outfit == "shirt":
-            return {"J_Bip_C_Hips": 1.0}
-        lateral = abs(np.sin(anchor[2] * 2 * np.pi / NT))
-        share = (0.54 + 0.44 * lateral) if anchor[1] == 0 else (0.14 + 0.24 * lateral)
-        side_mix = np.clip(0.5 + point[0] / 0.13, 0, 1)
-        return {
-            "J_Bip_C_Hips": 1 - share,
-            "J_Bip_L_UpperLeg": share * side_mix,
-            "J_Bip_R_UpperLeg": share * (1 - side_mix),
-        }
+    if outfit == "tunic" and anchor[0] in ("L", "RL") and anchor[1] == 3:
+        side = "R" if anchor[0] == "RL" else "L"
+        return {f"J_Bip_{side}_UpperLeg": 1.0}
     if anchor[0] in ("L", "RL") and anchor[1] in (1, 2):
         side = "R" if anchor[0] == "RL" else "L"
         if outfit == "shirt":
             # The waistband holds the rise at the pelvis while the thighs
             # fold below it. Keep the medial gusset with that waistband.
             share = np.interp(abs(point[0]), [0.016, 0.055, 0.10], [0.12, 0.76, 0.98])
+            if anchor[2] in (0, 1, 2, 3):
+                share *= 0.30
             if anchor[1] == 2:
-                share = 0.42 + 0.58 * share
+                share = 0.32 + 0.68 * share
             return {f"J_Bip_{side}_UpperLeg": share, "J_Bip_C_Hips": 1 - share}
-        if anchor[1] == 1:
-            return {f"J_Bip_{side}_UpperLeg": 0.98, "J_Bip_C_Hips": 0.02}
+
     return original
 
 
@@ -144,27 +157,37 @@ def tailor(v, anchors, outfit):
     ):
         ring = [v["T", r, i] for i in range(NT)]
         center = np.mean(ring, axis=0)
-        for p in ring:
-            p[:2] += (p - center)[:2] * ease
-            if outfit == "shirt" and r == 1:
-                p[2] -= 0.016
+        for q, p in enumerate(ring):
+            if r < 3:
+                if outfit == "shirt" and r == 1:
+                    # At a rolled edge the extra subdivision loop otherwise
+                    # preserves the polygon cage's outer hip corner.
+                    arc = abs(math.sin(q*2*math.pi/NT))
+                    p[:2] += 0.55 * arc**2 * (v["T",0,q] + v["T",2,q] - 2*p)[:2]
+                    p[2] += 0.031*arc**4
+                continue
+            lateral = abs(math.sin(q * 2 * math.pi / NT))
+            side_ease = ease * (1 - lateral**4) if r <= 7 else ease
+            if 5 <= r <= 8:
+                side_ease -= 0.09 * lateral**4
+            p[0] += (p[0] - center[0]) * side_ease
+            p[1] += (p[1] - center[1]) * ease
+
     if outfit == "tunic":
         for tag in ("L", "RL"):
-            ring = [v[tag, 1, q] for q in range(10)]
+            ring = [v[tag, 3, q] for q in range(10)]
             center = np.mean(ring, axis=0)
             for q, p in enumerate(ring):
-                # The outer side vent rises between the front and back pleats.
                 vent = max(0, 1 - abs(q - 4) / 2)
                 radial = p - center
-                fold = 0.12 + 0.085 * math.cos(q * math.pi)
-                p[:2] += radial[:2] * fold
-                # The two inner corners drop straight from the centre front
-                # and back. The medial return leaves room for the opposite leg.
+                fold = 0.18 + 0.085 * math.cos(q * math.pi)
+                p[0] += radial[0] * (fold + 0.32*vent)
+                p[1] += radial[1] * (fold if q<=4 else 0.02)
                 if q in (0, 8):
-                    p[1] += radial[1] * 0.26
+                    p[1] += radial[1] * 0.28
                 if q == 9:
-                    p[0] = math.copysign(max(abs(p[0]), 0.021), center[0])
-                p[2] += (0.38 - 0.95 * vent) * (v[tag, 2, q][2] - p[2])
+                    p[0] = math.copysign(max(abs(p[0]), 0.028), center[0])
+                p[2] += (0.53 + 0.35 * vent) * (v[tag, 2, q][2] - p[2])
     if outfit == "shirt":
         for tag in ("L", "RL"):
             for r in range(2, 9):
@@ -174,16 +197,31 @@ def tailor(v, anchors, outfit):
                     p[:2] += (p - center)[:2] * (0.07 if r in (3, 4, 7, 8) else 0.055)
     for key, anchor in anchors.items():
         name, side, row, i = key[:4]
+        if name == "gore":
+            front = key[4] == "front"
+            sign = 1 if side == "L" else -1
+            r = (1, 2, 3, 3)[row]
+            radius = abs(v["T", 0, 4][0])
+            p = v[anchor].copy()
+            rail = v[side,r,1 if front else 7]
+            # Each free centre edge crosses the bind midline to overlap
+            # its partner when both thighs angle apart in a standing pose.
+            p[0] = sign*radius*((-0.02,-0.18,-0.26,-0.26)[row],0.14,0.43)[i]
+            p[1] = rail[1]*(0.94 if row==0 else (1.055 if i<2 else 1.01))
+            p[2] = rail[2] + radius*(0.47 if row==0 else (0.07 if row==2 else 0))
+            if row>=2:
+                p[2] += radius * (0.28 if i==0 else (0.19 if i==1 else 0.08))
+            v[key] = p
+            continue
         if name == "clasp":
             belt_height = v["T", 3, 0][2] - v["T", 2, 0][2]
             width = abs(v["T", 2, 4][0])
             p = v["T", 2, 0].copy()
             x, z = ((-1, -1), (1, -1), (1, 1), (-1, 1))[row]
-            outer = i in (0, 3)
-            top = i in (0, 1)
+            outer = i == 0
             p[0] += x * width * (0.20 if outer else 0.115)
             p[2] += belt_height * (0.23 + z * (0.21 if outer else 0.105))
-            p[1] -= width * (0.116 if top else 0.086)
+            p[1] -= width * 0.116
             v[key] = p
             continue
         if name != "skirt":
@@ -204,12 +242,15 @@ def tailor(v, anchors, outfit):
             travel = v[tag, r + 1, q] - v[anchor]
             if name == "shirthem":
                 radial[0] *= 0.8
+            if name in ("belt", "shirthem"):
+                side_arc = abs(math.sin(q * 2 * math.pi / NT))
+                radial[0] *= 1 - side_arc ** 3
             distance = 0.40 if name == "belt" else 0.13
             v[key] = v[anchor] + distance * travel + offset * radial
             continue
         p = v[anchor].copy()
-        lower = v[side, 2, i]
-        center = np.mean([v[side, 1, q] for q in range(10)], axis=0)
+        lower = v[side, 4, i]
+        center = np.mean([v[side, 3, q] for q in range(10)], axis=0)
         radial = p - center
         p += 0.09 * (lower - p)
         p[:2] += radial[:2] * 0.025

@@ -38,6 +38,19 @@ def control_peaks(probe):
     return {}
 
 
+def pose_peaks(probe):
+    peaks = {}
+    for clip, result in probe.items():
+        rows = result.get("seconds_intrinsic_matched_caused_skin_caused_leggings", [])
+        if not rows:
+            continue
+        def peak(column):
+            item = max(rows, key=lambda row: row[column])
+            return {"vertices": item[column], "sample_seconds": item[0]} if item[column] else {"vertices": 0}
+        peaks[clip] = {"undressed_arm": peak(1), "garment_skin": peak(3), "garment_lower_layer": peak(4)}
+    return peaks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("tunic", "none", "work", "baseline", "output"):
@@ -93,6 +106,7 @@ def main():
         peaks_control = control_peaks(probe)
         if peaks_control:
             figures[key]["tunic_control_peaks"] = peaks_control
+            figures[key]["tunic_pose_peaks"] = pose_peaks(probe)
             control_rows.append(f"{name:<8} {level:<5} tunic  " + " ".join(f"{n:>7}" for n in peaks_control.values()))
         assert checks_ok and curves == 87 and all(repeats.values()) and sha(bare) == reference_hash
         assert actual["joints"] == 82 and actual["expressions"] == 15
@@ -118,6 +132,7 @@ def main():
                 peaks_control = control_peaks(shirt_probe)
                 if peaks_control:
                     figures[key]["shirt_control_peaks"] = peaks_control
+                    figures[key]["shirt_pose_peaks"] = pose_peaks(shirt_probe)
                     control_rows.append(f"{name:<8} {level:<5} shirt  " + " ".join(f"{n:>7}" for n in peaks_control.values()))
                 figures[key]["shirt_peak_skin_trousers"] = shirt_peaks
                 shirt_rows.append(f"{name:<8} {level:<5} {shirt['triangles']:>6,}         {shirt['materials']:>2}        "
