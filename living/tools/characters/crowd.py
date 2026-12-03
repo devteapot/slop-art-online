@@ -270,9 +270,9 @@ def run_game(out, name, env, seconds, size, place="meadow", photo=True, binary=N
     sp = re.findall(r"springs: ([\d.]+) characters \((\d+) joints\) a frame, (\d+) µs a frame", clean)
     if sp:
         res.update(springs_characters=float(sp[-1][0]), springs_joints=int(sp[-1][1]), springs_us=int(sp[-1][2]))
-    an = re.findall(r"anim cost: (\d+) bodies; per frame play (\d+) µs, animation set (\d+) µs, ik (\d+) µs", clean)
+    an = re.findall(r"anim cost: (\d+) bodies; per frame play (\d+) µs, animation set (\d+) µs, ik (\d+) µs(?: \(\d+ solved\), arms (\d+) µs)?", clean)
     if an:
-        res.update(anim_us=sum(int(x) for x in an[-1][1:]))
+        res.update(anim_us=sum(int(x) for x in an[-1][1:] if x))
     # The work the main schedule did each frame, from the per-frame record.
     try:
         rows = [line.split(",") for line in open(e["LIVING_GAME_FRAMES"]) if line[:1].isdigit()]
