@@ -232,11 +232,18 @@ def main():
         with render_lock.shared("clothing sheet two-arm reach copies"):
             for f in copies["raised"]:
                 reach_copy(f, f)
+        # Identify the files the renderer actually receives. The generator can
+        # start another run in the source directory while these copies render.
+        staged_hashes = {level: {f.name: sha256(f) for f in files} for level, files in copies.items()}
+        sidecars = {level: {f.name: sha256(f.with_suffix(".face.png")) for f in files} for level,files in copies.items()}
         for group, (level, group_shots, ortho, frame) in groups.items():
-            if not (captures / group / "done").is_file():
+            stamp = json.dumps({"files":staged_hashes[level], "face":sidecars[level], "shots":group_shots,
+                                "ortho":ortho, "frame":frame, "look":LOOKDEV, "env":ENV},sort_keys=True)
+            marker = captures / group / "done"
+            if not marker.is_file() or marker.read_text() != stamp:
                 shutil.rmtree(captures / group, ignore_errors=True)
                 render(captures / group, copies[level], group_shots, ortho, frame)
-                (captures / group / "done").write_text(",".join(group_shots) + "\n")
+                marker.write_text(stamp)
 
         try:
             font = ImageFont.truetype("DejaVuSans.ttf", 13)
@@ -291,11 +298,11 @@ def main():
         "commit": commit,
         "light": {"scene": "look-dev (lookdev_shoot.py's characters stage)", "LIVING_GAME_VIEW_ENV": ENV} | LOOKDEV,
         "undressed_reference": "the figures themselves" if undressed == assets else str(undressed.relative_to(VIEW.resolve())),
-        "inputs_sha256": {f"{f.parent.name}/{f.name}": sha256(f) for f in sources["near"] + sources["far"]},
+        "inputs_sha256": {f"{level}/{name}": digest for level in ("near","far") for name,digest in staged_hashes[level].items()},
         "frames": {"sword_overhead arm": over, "wave arm": wave, "sword_slash twist": twist} | {f"{clip} thigh": v for clip, v in stride.items()},
         "tiles": manifest,
         "measurements": evidence,
-        "variant_sha256": {group: {f.name: sha256(f) for f in sources[group]} for group in ("shirt", "nape") if group in sources},
+        "variant_sha256": {group: staged_hashes[group] for group in ("shirt","nape") if group in staged_hashes},
     }
     a.output.with_suffix(".json").write_text(json.dumps(record, indent=2) + "\n")
     print(f"Wrote {a.output.with_suffix('.json')}")

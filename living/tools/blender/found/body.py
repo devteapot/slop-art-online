@@ -12,7 +12,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
-from clothing import PALETTES, pattern, tailor
+from clothing import PALETTES, garment_weights, pattern, tailor
 from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, ELDER_ARM, FN, MORPHS, NT, NTOR, full, srgb, topology
 from merge_primitives import append_accessor, read_accessor, read_glb, write_glb
 
@@ -230,24 +230,9 @@ def generate(args):
         mix["Build_Slim"] = max(-args.build, 0)
     points = coords(BASE)
     skin = [weights(anchors.get(k, k), p, mix) for k, p in zip(keys, points)]
-    for i,k in enumerate(keys):
-        anchor = anchors.get(k,k)
-        if args.outfit == "tunic" and anchor[0] in ("L","RL") and anchor[1] == 1:
-            side = "R" if anchor[0] == "RL" else "L"
-            skin[i] = {f"J_Bip_{side}_UpperLeg":.98, "J_Bip_C_Hips":.02}
-        if args.outfit == "tunic" and anchor[0] == "T" and anchor[1] in (0,1):
-            lateral = abs(np.sin(anchor[2] * 2*np.pi / NT))
-            share = (.54 + .44*lateral) if anchor[1] == 0 else (.14+.24*lateral)
-            side_mix = np.clip(.5+points[i,0]/.13,0,1)
-            skin[i] = {"J_Bip_C_Hips":1-share, "J_Bip_L_UpperLeg":share*side_mix,
-                       "J_Bip_R_UpperLeg":share*(1-side_mix)}
-        if k[0] == "apron" and k[2] >= 1:
-            side = "R" if k[1] == "RL" else "L"
-            share = .55 if k[2] == 1 else .98
-            skin[i] = {f"J_Bip_{side}_UpperLeg":share,"J_Bip_C_Hips":1-share}
-        elif k[0] == "cuff":
-            side = "R" if k[1] == "RA" else "L"
-            skin[i] = {f"J_Bip_{side}_UpperArm":1.0}
+    if args.outfit != "none":
+        skin = [garment_weights(k, anchors.get(k,k), p, args.outfit, original)
+                for k, p, original in zip(keys, points, skin)]
     ob, evaluate = subdivide(points, faces, skin, args.level)
 
     def surface(coords):

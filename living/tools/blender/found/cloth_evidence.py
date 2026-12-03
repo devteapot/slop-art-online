@@ -44,6 +44,7 @@ def main():
     figures = {}
     rows = ["Tunic against body stage | flag >25% | triangles, materials and textures | *textures = embedded + sidecar | peak outside vertices per sampled pose",
             "Figure   LOD    Triangles (body)   Materials (body)   Textures*   Skin  Leggings   Edge strain p05-p95: skirt / belt / sleeve / collar"]
+    shirt_rows = []
     for key, baseline_hash in baseline.items():
         level, file = key.split("/")
         name = Path(file).stem
@@ -79,6 +80,14 @@ def main():
             figures[key]["shirt_checks_exit_zero"] = shirt_checks
             figures[key]["shirt_budget_flags"] = [field for field in ("triangles","materials","embedded_textures","sidecar_textures")
                                                   if shirt[field] > 1.25*original[field]]
+            probe_dir = a.work / "shirt-probe"
+            if probe_dir.is_dir():
+                shirt_probe = read(probe_dir / f"{level}-{name}.json")
+                shirt_peaks = [max(row[i] for v in shirt_probe.values() for row in v["seconds_skin_leggings"]) for i in (1,2)]
+                figures[key]["shirt_probe"] = shirt_probe
+                figures[key]["shirt_peak_skin_trousers"] = shirt_peaks
+                shirt_rows.append(f"{name:<8} {level:<5} {shirt['triangles']:>6,}         {shirt['materials']:>2}        "
+                                  f"{shirt['embedded_textures']} + {shirt['sidecar_textures']}         {shirt_peaks[0]:>3}   {shirt_peaks[1]:>6}")
         bands = []
         for region in ("skirt hem","belt","sleeve trim","collar"):
             values = [v["strain_p05_p95"][region] for v in probe.values()]
@@ -89,6 +98,8 @@ def main():
         rows.append(f"{name:<8} {level:<5} {triangle_text:<18} {material_text:<18} {texture_text:<11}"
                     f"{peaks[0]:>3}  {peaks[1]:>8}   {' / '.join(bands)}"
                     + ("   FLAG " + ", ".join(flags) if flags else ""))
+    if shirt_rows:
+        rows.extend(["Moss shirt and trousers | Figure / LOD / triangles / materials / textures / peak skin / peak trousers", *shirt_rows])
     deltas = [tuple(map(float,p)) for line in compare for p in re.findall(r"worst ([\d.]+)°.*translation worst ([\d.]+) cm",line)]
     assert len(deltas) == 1218 and all(p == (0.,0.) for p in deltas)
     record = {"figures":figures,"printed_rows":rows,"rig":(checks/"skeleton.txt").read_text().strip(),

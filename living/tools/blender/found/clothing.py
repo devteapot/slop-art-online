@@ -160,6 +160,43 @@ def pattern(faces, outfit):
     return result, anchors
 
 
+def garment_weights(key, anchor, point, outfit, original):
+    """Skin the floating edges and the trouser rise at their actual attachments."""
+    if key[0] == "apron" and key[2] >= 1:
+        side = "R" if key[1] == "RL" else "L"
+        share = 0.55 if key[2] == 1 else 0.98
+        return {f"J_Bip_{side}_UpperLeg": share, "J_Bip_C_Hips": 1 - share}
+    if key[0] == "cuff":
+        side = "R" if key[1] == "RA" else "L"
+        return {f"J_Bip_{side}_UpperArm": 1.0}
+
+    if outfit == "shirt" and anchor[0] in ("C", "RC"):
+        return {"J_Bip_C_Hips": 1.0}
+    if anchor[0] == "T" and anchor[1] in (0, 1):
+        if outfit == "shirt":
+            return {"J_Bip_C_Hips": 1.0}
+        lateral = abs(np.sin(anchor[2] * 2 * np.pi / NT))
+        share = (0.54 + 0.44 * lateral) if anchor[1] == 0 else (0.14 + 0.24 * lateral)
+        side_mix = np.clip(0.5 + point[0] / 0.13, 0, 1)
+        return {
+            "J_Bip_C_Hips": 1 - share,
+            "J_Bip_L_UpperLeg": share * side_mix,
+            "J_Bip_R_UpperLeg": share * (1 - side_mix),
+        }
+    if anchor[0] in ("L", "RL") and anchor[1] in (1, 2):
+        side = "R" if anchor[0] == "RL" else "L"
+        if outfit == "shirt":
+            # The waistband holds the rise at the pelvis while the thighs
+            # fold below it. Keep the medial gusset with that waistband.
+            share = np.interp(abs(point[0]), [0.016, 0.055, 0.10], [0.12, 0.76, 0.98])
+            if anchor[1] == 2:
+                share = 0.42 + 0.58 * share
+            return {f"J_Bip_{side}_UpperLeg": share, "J_Bip_C_Hips": 1 - share}
+        if anchor[1] == 1:
+            return {f"J_Bip_{side}_UpperLeg": 0.98, "J_Bip_C_Hips": 0.02}
+    return original
+
+
 def tailor(v, anchors, outfit):
     for tag in ("A", "RA"):
         for q in range(10):
@@ -179,7 +216,7 @@ def tailor(v, anchors, outfit):
         width = max(abs(v["T", r, 4][0] - center[0]), 0.001)
         waist_intake = -0.20 if r <= 2 else (-0.09 if r < 8 else 0.012)
         for p in ring:
-            lateral = abs(p[0] - center[0]) / (width * .80)
+            lateral = abs(p[0] - center[0]) / (width * 0.80)
             if r in (0, 1):
                 p[2] += (0.083 if r == 0 else 0.045) * min(1, lateral) ** 2
             p[1] += (p[1] - center[1]) * ease
@@ -237,12 +274,12 @@ def tailor(v, anchors, outfit):
                 if row == 0:
                     p[2] += 0.003
             else:
-                vent = .014 if row == 2 else .12
-                p[0] = sign * pelvis * (vent + (.524-vent)*i/3)
+                vent = 0.014 if row == 2 else 0.12
+                p[0] = sign * pelvis * (vent + (0.524 - vent) * i / 3)
                 thigh_front = min(v[side, r, j][1] for r in (1, 2) for j in (0, 1, 2, 3))
                 # The inner vent drops into the valley between the thighs.
                 # Only the outer columns need the full front thigh depth.
-                inner = v["T", 0, 0][1] * (.78 if row == 2 else 1.12)
+                inner = v["T", 0, 0][1] * (0.78 if row == 2 else 1.12)
                 outer = min(v["T", 0, 0][1], thigh_front) - pelvis * 0.105
                 t = (0.0, 0.83, 1.0, 0.98)[i]
                 p[1] = inner * (1 - t) + outer * t
@@ -267,6 +304,8 @@ def tailor(v, anchors, outfit):
             }[name]
             # Tops run upwards; legs and arms run outwards from the trunk.
             travel = v[tag, r + 1, q] - v[anchor]
+            if name == "shirthem":
+                radial[0] *= 0.10
             distances = (0.40, 0.46) if name == "belt" else (0.13, 0.15)
             v[key] = v[anchor] + distances[row] * travel + (offset, turn)[row] * radial
             continue
