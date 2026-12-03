@@ -1,1 +1,14 @@
-{}
+{
+  "nightly:ground_goto": {
+    "case": "nightly:ground_goto",
+    "first_main": "849769191bacbfa7cc9cd722b85ce9fc913065a3",
+    "first_seen": "2026-12-03T09:07:56+01:00",
+    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1203-ground-goto",
+    "last_main": "849769191bacbfa7cc9cd722b85ce9fc913065a3",
+    "last_seen": "2026-12-03T09:07:56+01:00",
+    "owner": "unassigned",
+    "reason": "nightly 2026-12-03: human_act: goto forest then clear succeeds at the first attempt (0/4)",
+    "skill": "verify-core",
+    "times": 0
+  }
+}
