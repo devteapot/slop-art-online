@@ -2802,6 +2802,41 @@ The Neck and the Head share the correction, each turned about its own side axis.
 - **On screen:** two residents composed from types on the pinned set `a7c606d204bb`, held facing the camera, standing (`idle`) and speaking (`talk`), at Middle and Near (verify-ui drive, `.agents/skills/verify-ui/references/validation/2026-12-03-0010-clip-gaze.md`). Before, both faces tilt up toward the top-down camera. After, the heads are level: from the 58° camera more crown shows and the eyes sit under the fringe.
 - **For the render asset set:** `animate.py` is a generator input, so a set built before this change reads stale. dev-box's rebuild (steps 1–2 bake the VRoid bases with this `animate.py`, step 5 bakes `own-clips.glb`) makes the new set.
 
+#### The target: `gaze_target_deg` (clip-gaze, laptop, 2026-12-03)
+
+**Level heads show the crown.** From the 58° top-down camera a level head shows its crown, and the eyes sit under the fringe: people look as if they stare at their feet. So the levelling aims a little above level.
+
+- **The parameter:** `gaze_target_deg` in `living/tools/blender/clips.json`, the Hips → Head pitch (+ up) that the neutral stance and every gait are set to. It applies to stance and gaits alike, so idle and walk still match. Clips tied to the neutral pose follow it with their own motion about the stance. Entries marked `"gaze": "keep"` stay untouched.
+- **Overrides:** `animate.py --gaze-target-deg` (or `gen_person.sh` with `GAZE_TARGET_DEG`) overrides it for one bake.
+- **The sidecar:** every clip the bake levels records `gaze_target_deg`. `gaze_check.py` reads it and reports each clip's mean against it, with `--target` to override; `--max-level` checks the distance from the target.
+- **The committed value, +8°, is a placeholder.** Stills of 0, +4, +8 and +12° go to review. The final value and its reason are recorded here after review.
+- **At target 0 the bake is byte-identical to the previous one** (the GLB and `marker_check`; the sidecar differs only by the new field).
+
+**The four bakes** (`own-clips.glb` on `man`, 87 clips, `.local/living/clip-gaze/target/t{0,4,8,12}/` in the main checkout). Each value is the mean Hips → Head pitch from `gaze_check.py`:
+
+| Target | `idle` | `talk` | `walk` | `run` | `walk_start` | `walk_stop` |
+|---|---|---|---|---|---|---|
+| 0° | −1.5° | −1.4° | −0.1° | +0.1° | +2.9° | +3.0° |
+| +4° | +2.5° | +2.5° | +3.9° | +4.1° | +6.9° | +7.0° |
+| +8° | +6.5° | +6.5° | +7.9° | +8.1° | +10.9° | +11.0° |
+| +12° | +10.5° | +10.5° | +11.9° | +12.1° | +15.0° | +15.0° |
+
+- **Idle and talk sit 1.5° under the target.** The neutral stance is set to it exactly, and their takes move about it, a little below.
+- **Every one of the 39 gaits lands within 0.35° of the target at every value.** That includes the speed variants (`walk_v26`, `walk_v30`, `walk_v34`, `run_v48`), the strafes, the diagonals and the backward gaits. `living/tools/blender/found/head_pitch.py` (from head-stage) agrees with `gaze_check.py` clip by clip: its median beside the mean, within 0.65° for the gaits.
+- **What the bakes change:** only the Neck and the Head. `clips_compare.py` against target 0 finds no other bone moved. The one translation change is `death`'s body guard: 0.3, 0.6 and 0.9 cm at +4, +8 and +12°. `marker_check.py` output is identical for all four.
+- **The hand-keyed overlays** (`nod`, `shake_head`) ride on the levelled neutral pose, so they follow the target.
+- **The two running jumps** keep their takes' gaze.
+
+**As drawn, walk → stop.** The client's feet log now carries `head_pitch`, the drawn head's elevation. A second player walked toward the camera and stopped, six times for each target (`.local/living/clip-gaze/target/walkstop.txt`). Each value below is relative to the target:
+
+- **standing:** −1.5°, ±0.5 (the baked `idle`'s mean);
+- **walking:** a mean of 0 ± 0.2, bobbing between −3.0 and +3.3°;
+- **from the stop on:** no frame moves the head more than 1.3° (0.9° when the client crossfades). The larger steps, up to 3.9° a frame, come before the stop and are the gait's own.
+- **When the client crossfades straight to idle,** the head stays between −3.2 and +3.2° and settles at the standing value.
+- **When the client plays `walk_stop`** (7 of the 24 runs, by the client's own choice), the head rises to +6.3° over the target for about 0.4 s and comes back. That rise is the take's own motion, and it is identical at every target: the levelling is a constant offset through the start, the stop and their blends. No value adds a nod.
+
+**Stills:** residents #2 and #3 standing and talking at Near, Middle and Far, in Classic and Look-dev, with face crops, plus a walk → stop strip for each value (`.local/living/clip-gaze/target/stills/`). They wear the composed looks on the pinned set `3bc912330cf8` (main `434f4f550`). Its character types, pages and look book are byte-identical to `a7c606d204bb`'s. The head-stage heads (`living/tools/blender/found/`) are a generator whose mixes the asset view opens; they are not drawn as town residents yet.
+
 ## KTX2 pictures in the client (looks-tex-1-client, 2026-11-12)
 
 The client half of [Pictures as KTX2](#pictures-as-ktx2) (that section's "What the client needs" is the spec; the bundle side is dev-box's `looks-tex-1`). A PNG bundle (`pictures: png`, or any bundle before it) loads exactly as before.

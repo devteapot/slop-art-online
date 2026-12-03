@@ -828,10 +828,12 @@ fn record(
             "hips_at": at[0].and_then(|b| bones.get(b).ok()).map(|(_, g)| g.translation().to_array()),
             "chest_yaw": bone_yaw(at[1]),
             "head_yaw": bone_yaw(at[2]),
-            // The head's pitch as drawn (degrees above level, + up: its +Z's elevation), the gaze
-            // that clip levelling sets (docs/CHARACTERS.md, "The head's level").
+            // The head's pitch as drawn (degrees above level, + up), the gaze that clip levelling
+            // sets (docs/CHARACTERS.md, "The head's level"): the elevation of the face's forward,
+            // the bone's −Z as in the file (VRM 0.x faces −Z; +Z, the yaws' axis, is the back of
+            // the head, whose elevation is the pitch negated).
             "head_pitch": at[2].and_then(|b| bones.get(b).ok()).map(|(_, g)| {
-                let f = g.rotation() * Vec3::Z;
+                let f = g.rotation() * Vec3::NEG_Z;
                 f.y.atan2(f.x.hypot(f.z)).to_degrees()
             }),
             "id": id,

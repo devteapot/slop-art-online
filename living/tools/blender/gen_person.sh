@@ -124,10 +124,12 @@ for p in "${people[@]}"; do
     mkdir -p "$dir/anim"
     # The shared motion reference uses the coat's body weights. Renderable coats
     # get their spring weights when built as people or wardrobe pieces.
+    # An empty array's "${a[@]}" is an unbound variable under macOS's bash 3.2 with set -u, so
+    # the arrays below expand as ${a[@]+"${a[@]}"}.
     clip_args=()
     if [[ "$name" = own-clips && "$clips_baked" = 1 ]]; then clip_args=(--clip-source); fi
     # shellcheck disable=SC2086
-    if ! "$blender" -b --python-exit-code 1 -P living/tools/blender/person.py -- "${arg[@]}" ${PERSON_ARGS:-} "${clip_args[@]}" --lod "$lod" --morphs "${MORPHS:-all}" $([ "${IDENTITY:-bones}" = bake ] && echo --bake) --out "$dir/$name.glb" > "$log" 2>&1; then
+    if ! "$blender" -b --python-exit-code 1 -P living/tools/blender/person.py -- "${arg[@]}" ${PERSON_ARGS:-} ${clip_args[@]+"${clip_args[@]}"} --lod "$lod" --morphs "${MORPHS:-all}" $([ "${IDENTITY:-bones}" = bake ] && echo --bake) --out "$dir/$name.glb" > "$log" 2>&1; then
       grep -v OpenColorIO "$log" | tail -30; rm -f "$log"; exit 1
     fi
     grep -E '^PERSON' "$log" || true
@@ -146,7 +148,7 @@ for p in "${people[@]}"; do
         family_args=(--female-seat-mesh "$seat_dir/contact.glb")
       fi
       if ! "$blender" -b --python-exit-code 1 -P "$animate" -- --in "$dir/$name.glb" --out "$dir/anim/$name.glb" \
-        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" "${family_args[@]}" ${only:+--only "$only"} ${GAZE_TARGET_DEG:+--gaze-target-deg "$GAZE_TARGET_DEG"} > "$log" 2>&1; then
+        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" ${family_args[@]+"${family_args[@]}"} ${only:+--only "$only"} ${GAZE_TARGET_DEG:+--gaze-target-deg "$GAZE_TARGET_DEG"} > "$log" 2>&1; then
         grep -v "OpenColorIO\|^ANIM" "$log" | tail -30; rm -f "$log"; exit 1
       fi
       if (( ${#family_args[@]} )); then rm -rf -- "$seat_dir"; trap - EXIT; fi
