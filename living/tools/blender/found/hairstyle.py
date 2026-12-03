@@ -233,8 +233,8 @@ def hairline(P, H, skull, ear):
     hl = H["hl"] + 0.085 * H["recede"]
     temple = 0.05 * H["recede"]
     y_bot = periodic([
-        (0, hl + 0.004), (24, hl + temple * 0.6), (40, hl - 0.012 + temple), (54, hl - 0.085 + temple * 0.6), (63, top + 0.03),
-        (70, ey + H["sideburn"]), (78, top + 0.004), (84, top + 0.02), (95, top + 0.022), (106, top + 0.002), (118, ey + 0.02),
+        (0, hl + 0.004), (24, hl + temple * 0.6), (40, hl - 0.012 + temple), (54, hl - 0.085 + temple * 0.6), (62, top + 0.05), (67, top + 0.03),
+        (73, ey + H["sideburn"] + 0.03), (78, top + 0.004), (84, top + 0.02), (95, top + 0.022), (106, top + 0.002), (118, ey + 0.02),
         (132, ey - 0.07), (152, H["nape"] + 0.04), (180, H["nape"]),
     ])
     phi_bot = skull.phi_of(y_bot, PSI_FINE)
@@ -524,7 +524,8 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             beta = beta0 + sweep * s**1.5
             bot = fine(phi_bot, beta)
             if lock.get("drape"):  # what drapes leaves the head at the back's widest, and falls from there
-                bot = np.minimum(bot, skull.phi_of(DRAPE_Y, beta))
+                up = sstep((np.abs(np.degrees(Skull.wrap(beta))) - S["rear"][0] + 6) / 34)
+                bot = lerp(bot, np.minimum(bot, skull.phi_of(DRAPE_Y, beta)), up)
             start = np.radians(32 + 12 * min(abs(np.degrees(Skull.wrap(beta0))) / 56, 1.0) + 4 * lock["jitter"])
             top = fine(phi_top, beta)
             a0 = start if kind != "lower" else bot - np.radians(50)
@@ -568,12 +569,16 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             d = p1[[0, 2]] - skull.c[[0, 2]]
             psi1, rho1 = np.arctan2(d[0], d[1]), np.hypot(*d) + 0.006
             y_end = lerp(p1[1], S["y_side"], H["reach"]) if kind == "bang" else hang_to(psi1)
+            adeg = abs(np.degrees(Skull.wrap(beta0)))
+            temple = S["y_side"] is None and kind == "fringe" and adeg > 36
+            if temple:
+                y_end = lerp(y_end, float(fine(y_bot, psi1)) - 0.03, sstep((adeg - 34) / 10))
             y_end = lerp(p1[1], np.minimum(y_end, p1[1]), (lock["length"] if kind != "fringe" else min(lock["length"], 1.08)) * g1)
-            flush = kind == "lower" and S["y_side"] is None
+            flush = (kind == "lower" and S["y_side"] is None) or temple
             comma = side * lock["half"] * 0.5 if kind in ("fringe", "bang") else 0.0  # a clump's point sits to one side
             if lock.get("drape"):
                 drape_w = 0.3 * H["width"]
-                x_end = drape_w * float(Skull.wrap(np.pi - psi1)) / (np.pi - np.radians(S["rear"][0] - 6))
+                x_end = lerp(float(p1[0]), drape_w * float(Skull.wrap(np.pi - psi1)) / (np.pi - np.radians(S["rear"][0] - 6)), 0.35)
                 z_run = float(p1[2])
             for j in range(1, m_free + 1):
                 t = j / (m_free + 1)
@@ -592,7 +597,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                     f = sstep(t / 0.7)
                     xc = lerp(p1[0], x_end, f)
                     z_run = min(z_run, float(back(y, xc)) - 0.02) if back is not None else z_run
-                    o = unit(lerp(np.array([np.sin(psi1), np.cos(psi1)]), np.array([0.3 * x_end / max(drape_w, 1e-6), -1.0]), f))
+                    o = unit(lerp(np.array([np.sin(psi1), np.cos(psi1)]), np.array([0.3 * x_end / max(drape_w, 1e-6), -1.0]), 0.35 * f))
                     a = np.array([o[1], -o[0]])
                     wide = rho1 * half[k] * g1
                     flat = a[None] * (xs * wide)[:, None] + o[None] * (height - height[-1])[:, None]
