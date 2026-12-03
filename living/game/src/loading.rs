@@ -33,9 +33,13 @@
 //! people ([`Prewarm`]) draw their full and far models at once, outside the near-model cap, and
 //! cast shadows and keep their outlines whatever their distance from the camera, which on a cold
 //! load is still easing in over multi-second frames (pipeline-prewarm-2: the braid's shadow and
-//! outline, 81 + 73 ms when a cold run's fighters arrived). Find what
-//! is still missing with `LIVING_GAME_PERF=hitch,pipedefs`: every `pipelines:` line after
-//! "the first view is in" is one, and its `pipedefs:` lines say which mesh and material.
+//! outline, 81 + 73 ms when a cold run's fighters arrived). They and the scenery stand at the
+//! world's arrival point, but a returning player's character, and so the camera, can be anywhere:
+//! their meshes ([`PrewarmMesh`]) are drawn without frustum culling, in every view wherever they
+//! stand (pipeline-prewarm-3: on Cullet, 3 of 4 loads had drawn none of them in the camera's
+//! view). Find what is still missing with `LIVING_GAME_PERF=hitch,pipedefs`: every `pipelines:`
+//! line after "the first view is in" is one, and its `pipedefs:` lines say which mesh and
+//! material; `prewarmseen` says which prewarm meshes the camera never drew under the cover.
 //!
 //! Only the settings of the session's start are prewarmed. A pipeline is keyed by its view too,
 //! so changing the light (Classic, Look-dev) or the render scale in play compiles what the new
@@ -59,18 +63,82 @@ const FADE_S: f32 = 0.35;
 #[derive(Component)]
 pub struct Prewarm;
 
-/// A mesh of a prewarm person ([`mark_meshes`]): its outline is drawn at any distance from the
-/// camera (`style::fog_outlines`).
+/// A mesh of a prewarm person or of the prewarm scenery ([`mark_meshes`]): its outline is drawn
+/// at any distance from the camera (`style::fog_outlines`), and it is drawn in every view
+/// whatever the view's frustum (`NoFrustumCulling`).
 #[derive(Component)]
 pub struct PrewarmMesh;
 
-/// Mark the prewarm people's meshes as they come in (their scenes spawn over later frames).
+/// Mark the prewarm people's and scenery's meshes as they come in (their scenes spawn over later
+/// frames). They stand at the world's arrival point, but a returning player's character, and so
+/// the camera, can be anywhere: on a Cullet world 3 of 4 loads drew none of the 336–626 prewarm
+/// meshes in the camera's view, only in the sun's cascades, and their colour, normal and outline
+/// pipelines compiled in play when people came into view (pipeline-prewarm-3,
+/// `LIVING_GAME_PERF=prewarmseen`). Drawn without frustum culling they compile in every view
+/// wherever they stand.
 fn mark_meshes(mut commands: Commands, loading: Res<Loading>, children: Query<&Children>, meshes: Query<(), (With<Mesh3d>, Without<PrewarmMesh>)>) {
-    for &e in loading.prewarm.iter().flatten() {
-        for d in children.iter_descendants(e) {
+    for &e in loading.prewarm.iter().flatten().chain(loading.scenery.iter().flatten()) {
+        for d in std::iter::once(e).chain(children.iter_descendants(e)) {
             if meshes.contains(d) {
-                commands.entity(d).insert(PrewarmMesh);
+                commands.entity(d).insert((PrewarmMesh, bevy::camera::visibility::NoFrustumCulling));
             }
+        }
+    }
+}
+
+/// `LIVING_GAME_PERF=prewarmseen`: whether each prewarm person's and thing's mesh was ever among
+/// the play camera's visible meshes under the cover, reported once when it lifts. A mesh the
+/// camera never drew compiled its shadow pass at most, and left its colour, normal and outline
+/// pipelines to play (`pipedefs:` lines "after the cover"). Lines: per prewarm person (recipe
+/// base, faded or not) and for the scenery, the meshes never drawn by name and attributes.
+#[allow(clippy::type_complexity)]
+fn seen(
+    loading: Res<Loading>,
+    cams: Query<&bevy::camera::visibility::VisibleEntities, With<Camera3d>>,
+    marked: Query<(Entity, &Mesh3d, Option<&Name>, Option<&InheritedVisibility>), With<PrewarmMesh>>,
+    parents: Query<&ChildOf>,
+    people: Query<(&crate::characters::Character, Has<crate::fade::Fade>), With<Prewarm>>,
+    meshes: Res<Assets<Mesh>>,
+    mut log: Local<(std::collections::HashMap<Entity, (String, String, bool)>, bool)>,
+) {
+    if log.1 || !crate::perf::has("prewarmseen") {
+        return;
+    }
+    let lifted = crate::perf::LIFTED.load(Ordering::Relaxed);
+    if !lifted {
+        let drawn: std::collections::HashSet<Entity> = cams.iter().flat_map(|v| v.get(std::any::TypeId::of::<Mesh3d>()).iter().copied()).collect();
+        for (e, mesh, name, shown) in &marked {
+            let person = parents.iter_ancestors(e).find_map(|a| people.get(a).ok().map(|p| (a, p)));
+            let entry = log.0.entry(e).or_insert_with(|| {
+                let who = person.map_or("scenery".into(), |(root, (c, faded))| format!("{root:?} {}{}", c.recipe.base, if faded { " faded" } else { "" }));
+                let attrs = meshes.get(&mesh.0).map_or("?".into(), |m| {
+                    let a: Vec<String> = m.attributes().map(|(a, _)| a.name.to_string()).collect();
+                    format!("{}{}", a.join(" "), if m.has_morph_targets() { " +morph" } else { "" })
+                });
+                (who, format!("{} [{attrs}]", name.map_or("?", |n| n.as_str())), false)
+            });
+            entry.2 |= drawn.contains(&e) && shown.is_none_or(|v| v.get());
+        }
+        return;
+    }
+    log.1 = true;
+    if loading.prewarm.is_none() {
+        return;
+    }
+    let mut by: std::collections::BTreeMap<String, (usize, usize, Vec<String>)> = Default::default();
+    for (who, what, drawn) in log.0.values() {
+        let b = by.entry(who.clone()).or_default();
+        b.0 += 1;
+        if !drawn {
+            b.1 += 1;
+            b.2.push(what.clone());
+        }
+    }
+    let never: usize = by.values().map(|b| b.1).sum();
+    info!("prewarmseen: {} prewarm meshes, {never} never in the camera's view under the cover", log.0.len());
+    for (k, (n, missed, what)) in by {
+        if missed > 0 {
+            info!("prewarmseen: {k}: {missed} of {n} never drawn: {}", what.join(", "));
         }
     }
 }
@@ -126,7 +194,7 @@ impl Plugin for LoadingPlugin {
         app.insert_resource(count.clone())
             .insert_resource(Loading { fading: None, pipelines: (0, 0.0), done: false, prewarm: None, scenery: None, cover: ("Arriving…".into(), String::new(), None) })
             .add_systems(Startup, spawn)
-            .add_systems(Update, (prewarm, scenery, mark_meshes))
+            .add_systems(Update, (prewarm, scenery, mark_meshes, seen))
             .add_systems(Update, status)
             .add_systems(Last, lift);
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {

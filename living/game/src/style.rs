@@ -1065,8 +1065,8 @@ fn fog_outlines(
         // A thing mostly faded out (fade.rs) loses its lines with it.
         let faded = tag.is_some_and(|t| crate::fade::tag_level(t.value) > 6);
         let within = limit.is_none_or(|(c, r)| Vec2::new(g.translation().x, g.translation().z).distance(c) < r);
-        // The loading cover's prewarm people keep their lines wherever the camera is yet, so
-        // their outline pipelines compile under the cover (`loading::PrewarmMesh`).
+        // The loading cover's prewarm people and things keep their lines wherever the camera is
+        // yet, so their outline pipelines compile under the cover (`loading::PrewarmMesh`).
         let want = on && shown.is_none_or(|v| v.get()) && ((d < cutoff && within) || prewarm) && !faded;
         if o.visible != want {
             o.visible = want;
