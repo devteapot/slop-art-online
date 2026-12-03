@@ -33,6 +33,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("tunic", "none", "work", "baseline", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--trials", type=Path, help="sampled fit experiments and the first iteration's contacts")
+    parser.add_argument("--shirt", type=Path, help="checked alternate garments, near and far")
     a = parser.parse_args()
     baseline = read(a.baseline)["inputs_sha256"]
     body_stage = read(a.baseline.parent / "evidence/body-session-2.json")["checks"]
@@ -40,8 +42,8 @@ def main():
     status = (a.work / "checks.log").read_text().splitlines()
     compare = (checks / "compare.txt").read_text().splitlines()
     figures = {}
-    rows = ["Tunic against body stage | flag >25% | triangles, materials and textures | peak outside vertices per sampled pose",
-            "Figure / LOD     Triangles (body)     Materials (body)     Textures embedded + sidecar     Skin     Leggings     Strain p05 to p95 over clips: skirt / belt / sleeve / collar"]
+    rows = ["Tunic against body stage | flag >25% | triangles, materials and textures | *textures = embedded + sidecar | peak outside vertices per sampled pose",
+            "Figure   LOD    Triangles (body)   Materials (body)   Textures*   Skin  Leggings   Edge strain p05-p95: skirt / belt / sleeve / collar"]
     for key, baseline_hash in baseline.items():
         level, file = key.split("/")
         name = Path(file).stem
@@ -68,17 +70,31 @@ def main():
                         "clips_played":curves,"peak_skin_leggings":peaks,"shoulders":shoulders,"probe":probe}
         assert checks_ok and curves == 87 and all(repeats.values()) and sha(bare) == baseline_hash
         assert actual["joints"] == 82 and actual["expressions"] == 15
+        if a.shirt:
+            shirt = digest(a.shirt / key)
+            shirt_status = (a.work/"shirtchecks.log").read_text().splitlines()
+            shirt_checks = all(f"{step} {name} {level} exit 0" in shirt_status for step in ("clips","compare","hand","strain"))
+            assert shirt_checks and shirt["joints"] == 82 and shirt["expressions"] == 15
+            figures[key]["shirt"] = shirt
+            figures[key]["shirt_checks_exit_zero"] = shirt_checks
+            figures[key]["shirt_budget_flags"] = [field for field in ("triangles","materials","embedded_textures","sidecar_textures")
+                                                  if shirt[field] > 1.25*original[field]]
         bands = []
         for region in ("skirt hem","belt","sleeve trim","collar"):
             values = [v["strain_p05_p95"][region] for v in probe.values()]
             bands.append(f"{min(x[0] for x in values):.2f}-{max(x[1] for x in values):.2f}")
-        rows.append(f"{name} / {level}     {actual['triangles']:,} ({original['triangles']:,})     "
-                    f"{actual['materials']} ({original['materials']})     {actual['embedded_textures']} + {actual['sidecar_textures']}     "
-                    f"{peaks[0]}     {peaks[1]}     {' / '.join(bands)}     {'FLAG '+','.join(flags) if flags else ''}")
+        triangle_text = f"{actual['triangles']:,} ({original['triangles']:,})"
+        material_text = f"{actual['materials']} ({original['materials']})"
+        texture_text = f"{actual['embedded_textures']} + {actual['sidecar_textures']}"
+        rows.append(f"{name:<8} {level:<5} {triangle_text:<18} {material_text:<18} {texture_text:<11}"
+                    f"{peaks[0]:>3}  {peaks[1]:>8}   {' / '.join(bands)}"
+                    + ("   FLAG " + ", ".join(flags) if flags else ""))
     deltas = [tuple(map(float,p)) for line in compare for p in re.findall(r"worst ([\d.]+)°.*translation worst ([\d.]+) cm",line)]
     assert len(deltas) == 1218 and all(p == (0.,0.) for p in deltas)
     record = {"figures":figures,"printed_rows":rows,"rig":(checks/"skeleton.txt").read_text().strip(),
               "comparisons":len(deltas),"maximum_degrees_cm":list(max(deltas))}
+    if a.trials:
+        record["fit_trials"] = read(a.trials)
     a.output.write_text(json.dumps(record,indent=2)+"\n")
 
 

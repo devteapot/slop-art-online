@@ -241,8 +241,9 @@ def main():
         try:
             font = ImageFont.truetype("DejaVuSans.ttf", 13)
             header = ImageFont.truetype("DejaVuSans-Bold.ttf", 17)
+            table_font = ImageFont.truetype("DejaVuSansMono.ttf", 13)
         except OSError:
-            font = header = ImageFont.load_default()
+            font = header = table_font = ImageFont.load_default()
         pitch = W + GAP
         photos = {}
 
@@ -259,7 +260,7 @@ def main():
                 draw = ImageDraw.Draw(sheet)
                 y = GAP
                 for line in evidence.get("printed_rows", []):
-                    draw.text((GAP, y), line, font=font, fill="white")
+                    draw.text((GAP, y), line, font=table_font, fill="white")
                     y += 20
                 for title, rows in sections:
                     draw.text((GAP, y + 5), title, font=header, fill="white")
