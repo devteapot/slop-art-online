@@ -71,7 +71,7 @@ def main():
         bands = []
         for region in ("skirt hem","belt","sleeve trim","collar"):
             values = [v["strain_p05_p95"][region] for v in probe.values()]
-            bands.append(f"{min(x[0] for x in values):.2f}–{max(x[1] for x in values):.2f}")
+            bands.append(f"{min(x[0] for x in values):.2f}-{max(x[1] for x in values):.2f}")
         rows.append(f"{name} / {level}     {actual['triangles']:,} ({original['triangles']:,})     "
                     f"{actual['materials']} ({original['materials']})     {actual['embedded_textures']} + {actual['sidecar_textures']}     "
                     f"{peaks[0]}     {peaks[1]}     {' / '.join(bands)}     {'FLAG '+','.join(flags) if flags else ''}")

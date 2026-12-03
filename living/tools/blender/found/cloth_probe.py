@@ -151,10 +151,11 @@ def probe(source):
             queue.extend(neighbors)
         islands.append(island)
     islands.sort(key=lambda v: np.mean(points[list(v), 1]))
-    assert len(islands) == 6, len(islands)
+    assert len(islands) in (6,8,10), len(islands)
+    hems = len(islands)-4
     edges = {}
-    for label, region in (("skirt hem", islands[:2]), ("belt", islands[2:3]),
-                          ("sleeve trim", islands[3:5]), ("collar", islands[5:])):
+    for label, region in (("skirt hem", islands[:hems]), ("belt", islands[hems:hems+1]),
+                          ("sleeve trim", islands[-3:-1]), ("collar", islands[-1:])):
         vertices = set.union(*region)
         edges[label] = np.array([(a,b) for a in vertices for b in adjacency[a] if a < b])
     hip = np.linalg.inv(ibm)[[nodes[i]["name"] for i in skin["joints"]].index("J_Bip_L_UpperLeg"),1,3]

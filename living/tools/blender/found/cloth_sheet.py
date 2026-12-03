@@ -115,6 +115,7 @@ def main():
     parser.add_argument("--body", type=Path, help="the same figures undressed, for the outline on the silhouettes")
     parser.add_argument("--commit", help="generator commit to label (defaults to HEAD)")
     parser.add_argument("--captures", type=Path, help="keep the photographs here; a group already there is not taken again")
+    parser.add_argument("--shirt-palette", choices=("woad","moss","madder"), default="woad")
     parser.add_argument("--shirt", type=Path, help="directory with the alternative shirt and trousers at near level")
     parser.add_argument("--long", type=Path, help="base GLB fitted with long hair, in place of its bob for the nape row")
     parser.add_argument("--evidence", type=Path, help="measurement JSON containing printed_rows")
@@ -210,7 +211,7 @@ def main():
     }
 
     if a.shirt:
-        pages[""].append(("Shirt and trousers · woad palette", [("front", "shirt", 0, whole, WHOLE[0])]))
+        pages[""].append((f"Shirt and trousers · {a.shirt_palette} palette", [("front", "shirt", 0, whole, WHOLE[0])]))
     if a.long:
         pages["-edges"][0][1].append(("nape · long hair on base", "nape", 0, lambda p: p.under_crown(.50, .09), .50))
     evidence = json.loads(a.evidence.read_text()) if a.evidence else {}
