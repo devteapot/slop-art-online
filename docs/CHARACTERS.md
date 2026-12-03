@@ -2935,7 +2935,7 @@ The child's own counts by Astra's method (55 run, 49 sit_ground, 19 sword_slash,
   - **Not hips or legs:** the child's `idle_look`, `listen` and `block` crossings are a hand against the head and the forearm's own elbow fold, unchanged.
 - **Idle arms stay tucked:** `idle`, `talk`, `listen`, `idle_look` and `walk_v30` turn 0° on six figures, and at most 0.4° (`idle`) and 2.4° (`talk`) on the woman.
 
-**The render set does not change:** `arm_clear.py` joins `render_set_exclude.txt`, and no generator input changed.
+**For the render asset set:** no generator input changed, so the generated files are the same. But `arm_clear.py` joins `render_set_exclude.txt`, and the list's own sha256 is part of the generator hash (`render_set.py` `gen_hash`: `38e0a2193c67` → `1bec154d9c3a`). `49f8c5b91ac4` checks `stale` against this branch, so dev-box re-packs and pins the set after the merge; nothing needs regenerating.
 
 ## KTX2 pictures in the client (looks-tex-1-client, 2026-11-12)
 
