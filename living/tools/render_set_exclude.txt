@@ -20,7 +20,10 @@ blender/outfits_check.py
 # coordinator, 2026-12-03, the head stage's merge).
 blender/bind_pose.py
 blender/found/body.py
+blender/found/body_sheet.py
+blender/found/builds.sh
 blender/found/cage.py
+blender/found/checks.sh
 blender/found/hair_sheet.py
 blender/found/hairstyle.py
 blender/found/hand_check.py

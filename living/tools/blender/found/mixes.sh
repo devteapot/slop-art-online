@@ -4,6 +4,7 @@
 # ASSET_DIR/near/MIX.glb (L2) and ASSET_DIR/far/MIX.glb (L1), each with its .face.png, ready for
 # the game's asset view, head_sheet.py (ASSET_DIR/near) and the checks. Bodies already in WORK_DIR
 # are kept when REUSE_BODIES=1 (body.py unchanged); everything else is always rebuilt.
+# HAND_SIZE passes another hands.py --size (an earlier stage's hands).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 export PATH="$HOME/.local/share/slop-tools/build-bin:$PATH" JOBS=${JOBS:-3}
@@ -22,6 +23,6 @@ for mix in base woman man elder child; do
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$mix.glb"
     # The intermediate's basename is the VRM title the head embeds.
     locked head python3 "$tool/head.py" "$body" "$work/$mix-l$level.glb" $([ "$level" = 1 ] && echo --far)
-    locked hands python3 "$tool/hands.py" "$work/$mix-l$level.glb" "$out" --size "${HAND_SIZE:-0.94}" >/dev/null
+    locked hands python3 "$tool/hands.py" "$work/$mix-l$level.glb" "$out" ${HAND_SIZE:+--size "$HAND_SIZE"} >/dev/null
   done
 done

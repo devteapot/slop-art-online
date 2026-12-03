@@ -38,9 +38,10 @@ living/tools/blender/found/builds.sh living/game/assets/view/found .local/found/
 python3 living/tools/blender/found/body_sheet.py \
   living/game/assets/view/found docs/char-found/body-sheet.png
 living/tools/blender/found/lineup.sh living/game/assets/view/found/near docs/char-found/lineup.png
+living/tools/blender/found/checks.sh living/game/assets/view/found .local/found/work .local/found/checks
 ```
 
-[builds.sh](../../living/tools/blender/found/builds.sh) writes `heavy.glb` and `slim.glb` beside the five mixes at both levels. [body_sheet.py](../../living/tools/blender/found/body_sheet.py) runs the game five times (still, motion, far, play, play at the far level) and takes the [render lock](hair.md#regenerating) for each; `builds.sh` takes it for each generation step.
+[builds.sh](../../living/tools/blender/found/builds.sh) writes `heavy.glb` and `slim.glb` beside the five mixes at both levels. [body_sheet.py](../../living/tools/blender/found/body_sheet.py) runs the game five times (still, motion, far, play, play at the far level) and takes the [render lock](hair.md#regenerating) for each; `builds.sh` takes it for each generation step. [checks.sh](../../living/tools/blender/found/checks.sh) runs the stage's checks on all fourteen exports (the five mixes and the two builds, both levels): Blender's playback of the 87 takes, the strain by region, `hand_check`, `clips_compare` and `skeleton_check`; `FIGURES` names fewer.
 
 For the baseline, the generator at `460b00485` was unpacked beside the checkout and `builds.sh` pointed at it:
 

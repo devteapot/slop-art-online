@@ -18,6 +18,8 @@ from merge_primitives import append_accessor, read_glb, write_glb
 
 FINGERS = ("Index", "Middle", "Ring", "Little")
 DIGITS = (*FINGERS, "Thumb")
+# The hand over the fitted natural hand (the body stage; the hair stage had 1.135).
+SIZE = 0.94
 
 
 def aligned(a, b, points):
@@ -518,7 +520,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--size", type=float, default=1.135, help="linear scale over the fitted natural hand"
+        "--size", type=float, default=SIZE, help="linear scale over the fitted natural hand"
     )
     args = parser.parse_args()
     if not 0.5 <= args.size <= 1.5 or args.source.resolve() == args.output.resolve():

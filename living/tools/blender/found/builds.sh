@@ -3,7 +3,8 @@
 #   builds.sh [ASSET_DIR] [WORK_DIR]
 # ASSET_DIR/near/heavy.glb and slim.glb (L2), ASSET_DIR/far/heavy.glb and slim.glb (L1), each with
 # its .face.png, beside the five mixes mixes.sh writes: the base preset with --build 1 (Build_Heavy)
-# and --build -1 (Build_Slim). TOOL names another copy of the generator (a baseline's).
+# and --build -1 (Build_Slim). TOOL names another copy of the generator (a baseline's); HAND_SIZE
+# passes another hands.py --size.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 export PATH="$HOME/.local/share/slop-tools/build-bin:$PATH" JOBS=${JOBS:-3}
@@ -22,6 +23,6 @@ for pair in heavy=1 slim=-1; do
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$name.glb"
     # The intermediate's basename is the VRM title the head embeds.
     locked head python3 "$tool/head.py" "$body" "$work/$name-l$level.glb" $([ "$level" = 1 ] && echo --far)
-    locked hands python3 "$tool/hands.py" "$work/$name-l$level.glb" "$out" --size "${HAND_SIZE:-0.94}" >/dev/null
+    locked hands python3 "$tool/hands.py" "$work/$name-l$level.glb" "$out" ${HAND_SIZE:+--size "$HAND_SIZE"} >/dev/null
   done
 done
