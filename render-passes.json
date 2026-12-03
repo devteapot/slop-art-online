@@ -601,6 +601,30 @@
     ],
     "set": "eab260ef1df8"
   },
+  "b87077d129c73d7e166e2104d5d7bda7ac9fd937": {
+    "at": "2026-12-03T06:16:33+01:00",
+    "base": "e79ecacd243068d48d397bf07d2b1fde480f480f",
+    "cases": {
+      "hair": "pass",
+      "looks": "pass",
+      "seat": "pass"
+    },
+    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203061107-142347",
+    "halves": [
+      "character"
+    ],
+    "head": "dc9ba2c50533aa196de20f6a2284f0bd3a545258",
+    "host": "dev-box",
+    "load": [
+      {
+        "end": 5.42,
+        "group": "render",
+        "start": 11.98,
+        "tag": "a-render"
+      }
+    ],
+    "set": "d761848d6a0a"
+  },
   "bafddae65a5cb2e49856b97dee1bb28c0850bae5": {
     "at": "2026-11-20T23:54:03+01:00",
     "base": "65bf3740b4853edd44ef9f03fd61c2b64be2541e",
