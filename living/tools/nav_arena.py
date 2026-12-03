@@ -8,6 +8,7 @@ ARENA is n1 (unfamiliar town), n2 (blocked route), n3 (moving crowd) or n4 (chas
 The run is a published verify-core run on the island seed (`verify.py launch --run core-nav-…
 --seed island`), on a scratch server: LIVING_STDB_URL / LIVING_STDB_CONTAINER as verify.py.
 Never a paused reference world, never the trial server while the merge gate runs.
+The driver pauses the borrowed scratch world on exit. Its launcher still owns deletion.
 
 Each phase (arena, variant, law, subject kind) uses fresh subjects: spawned adults (`body`, a
 walk ordered with `mind_act`) or player identities that join and click (`click`, `human_act`).
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +46,7 @@ sys.path.insert(0, str(ROOT / "living/tools"))
 import input_latency  # noqa: E402
 import scenes  # noqa: E402
 import walk_times  # noqa: E402
+import world_delete  # noqa: E402
 from nav_report import path_crosses  # noqa: E402
 
 STDB = str(ROOT / "living/tools/stdb")
@@ -80,8 +83,8 @@ def log(*a):
 class World:
     """The arena's world: tiles, sites, the clock, calls and rows."""
 
-    def __init__(self, run):
-        self.s = scenes.Scene(run, "nav")
+    def __init__(self, run, scene=None):
+        self.s = scene if scene is not None else scenes.Scene(run, "nav")
         self.owner = walk_times.owner_token()
         self.s.token = self.owner
         self.run = run
@@ -1079,6 +1082,28 @@ def n4(world, out, variant, law, kind, reps):
 ARENAS = {"n1": (n1, ["a", "b", "c", "d"]), "n2": (n2, ["a", "b", "c", "mid-close"]), "n3": (n3, ["w50", "w200", "stop", "run"]), "n4": (n4, ["fu", "fk", "pu", "pk"])}
 
 
+@contextmanager
+def paused_on_exit(run):
+    scene = scenes.Scene(run, "nav")
+
+    def status(result):
+        if not result.returncode:
+            return 200
+        return 404 if "404 Not Found" in (result.stderr or "") else 0
+
+    def read():
+        result = scene.command("sql", "-s", "local", scene.db, "SELECT paused FROM world", check=False)
+        return status(result), result.stdout
+
+    try:
+        yield World(run, scene)
+    finally:
+        state, why = world_delete.pause_confirmed(
+            lambda: status(scene.call("set_paused", True, check=False)), read)
+        if state not in ("paused", "gone"):
+            raise RuntimeError(f"{scene.db}: {why}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arena", choices=sorted(ARENAS))
@@ -1098,32 +1123,32 @@ def main():
     if a.input_latency and a.arena not in ("n1", "n2"):
         ap.error("--input-latency supports N1 and N2")
     fn, variants = ARENAS[a.arena]
-    world = World(a.run)
-    world.input_latency = a.input_latency
-    for law in a.world_law:
-        name, value = law.split("=", 1)
-        world.law(name, json.loads(value))
-    world.road = float(world.law_value("road_speed") or 1.4)
-    world.unknown = float(world.law_value("unknown_cost") or 1.5)
-    out = Path(a.out or ROOT / ".local/living/nav" / a.run)
-    out.mkdir(parents=True, exist_ok=True)
-    lights = [a.light] if a.light or a.arena != "n4" else ["day", "night"]
-    for v in a.variant or list(variants):
-        for light in lights:
-            world.light = light
-            for law in a.law or ["off", "on"]:
-                for kind in a.subject or ["body", "click"]:
-                    log(f"{a.arena} {v} {law} {kind}" + (f" {light}" if light else ""))
-                    recs = fn(world, out, v, law, kind, a.reps)
-                    if a.arena == "n4":
-                        started = sum(r["start_ms"] is not None for r in recs)
-                        log(f"  {started}/{len(recs)} chases started")
-                    else:
-                        arrived = sum(r.get("outcome") == "arrived" for r in recs)
-                        log(f"  {arrived}/{len(recs)} arrived")
-    world.law("nav_belief", False)
-    if a.input_latency:
-        world.law("latency_nav_from", 0)
+    with paused_on_exit(a.run) as world:
+        world.input_latency = a.input_latency
+        for law in a.world_law:
+            name, value = law.split("=", 1)
+            world.law(name, json.loads(value))
+        world.road = float(world.law_value("road_speed") or 1.4)
+        world.unknown = float(world.law_value("unknown_cost") or 1.5)
+        out = Path(a.out or ROOT / ".local/living/nav" / a.run)
+        out.mkdir(parents=True, exist_ok=True)
+        lights = [a.light] if a.light or a.arena != "n4" else ["day", "night"]
+        for v in a.variant or list(variants):
+            for light in lights:
+                world.light = light
+                for law in a.law or ["off", "on"]:
+                    for kind in a.subject or ["body", "click"]:
+                        log(f"{a.arena} {v} {law} {kind}" + (f" {light}" if light else ""))
+                        recs = fn(world, out, v, law, kind, a.reps)
+                        if a.arena == "n4":
+                            started = sum(r["start_ms"] is not None for r in recs)
+                            log(f"  {started}/{len(recs)} chases started")
+                        else:
+                            arrived = sum(r.get("outcome") == "arrived" for r in recs)
+                            log(f"  {arrived}/{len(recs)} arrived")
+        world.law("nav_belief", False)
+        if a.input_latency:
+            world.law("latency_nav_from", 0)
 
 
 if __name__ == "__main__":
