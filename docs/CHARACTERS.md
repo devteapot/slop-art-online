@@ -2809,7 +2809,10 @@ The Neck and the Head share the correction, each turned about its own side axis.
 - **The parameter:** `gaze_target_deg` in `living/tools/blender/clips.json`, the Hips → Head pitch (+ up) that the neutral stance and every gait are set to. It applies to stance and gaits alike, so idle and walk still match. Clips tied to the neutral pose follow it with their own motion about the stance. Entries marked `"gaze": "keep"` stay untouched.
 - **Overrides:** `animate.py --gaze-target-deg` (or `gen_person.sh` with `GAZE_TARGET_DEG`) overrides it for one bake.
 - **The sidecar:** every clip the bake levels records `gaze_target_deg`. `gaze_check.py` reads it and reports each clip's mean against it, with `--target` to override; `--max-level` checks the distance from the target.
-- **The committed value, +8°, is a placeholder.** Stills of 0, +4, +8 and +12° go to review. The final value and its reason are recorded here after review.
+- **The value is +8°** (Neon critic, 2026-12-03, from stills of 0, +4, +8 and +12° on render set `3bc912330cf8`). It lifts idle and talk (+6.5°) and walk (+8.0°) just enough to keep eyes and expression readable beneath bangs from the 58° Near and Middle cameras, while avoiding the chin-up sky-gaze of +12° and keeping `walk_stop`'s peak (+14.3°) within natural posture.
+  - 0° and +4° leave the crown dominant, with eyes under the bangs at Middle.
+  - +12° drifts back toward the old upward stare.
+  - Re-check once the Fable heads are drawn in town.
 - **At target 0 the bake is byte-identical to the previous one** (the GLB and `marker_check`; the sidecar differs only by the new field).
 
 **The four bakes** (`own-clips.glb` on `man`, 87 clips, `.local/living/clip-gaze/target/t{0,4,8,12}/` in the main checkout). Each value is the mean Hips → Head pitch from `gaze_check.py`:
