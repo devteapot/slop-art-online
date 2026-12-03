@@ -22,6 +22,8 @@ import tempfile
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import render_lock
+
 ROOT = Path(__file__).resolve().parents[4]
 GAME = ROOT / ".local/head-sheet-target/release/living-game"
 SIZE = 420
@@ -37,7 +39,8 @@ def capture(glb, y, frames, settle, out, act):
         LIVING_GAME_VIEW=str(glb), LIVING_GAME_VIEW_OUT=str(out), LIVING_GAME_VIEW_HEIGHT="",
         RUST_LOG="warn",
     )
-    subprocess.run([str(GAME)], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with render_lock.shared(f"live_face {glb.stem} {act}"):
+        subprocess.run([str(GAME)], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return sorted((out / glb.stem).glob("*.png"))
 
 

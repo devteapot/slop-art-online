@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import render_lock
+
 
 def lineup(directory, output):
     width = 375
@@ -57,4 +59,7 @@ if __name__ == "__main__":
     p.add_argument("directory", type=Path)
     p.add_argument("output", type=Path)
     a = p.parse_args()
-    lineup(a.directory, a.output)
+    # The photographs come from a run of the game, which takes the render lock itself (see head.md);
+    # this composes them.
+    with render_lock.shared(f"lineup compose {a.output.name}"):
+        lineup(a.directory, a.output)

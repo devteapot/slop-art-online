@@ -39,6 +39,7 @@ sys.path[:0] = [str(TOOLS), str(Path(__file__).resolve().parent)]
 import head_pitch  # noqa: E402
 from head_sheet import sha256  # noqa: E402
 from merge_primitives import read_glb  # noqa: E402
+import render_lock  # noqa: E402
 
 MIXES = ("base", "woman", "man", "elder", "child")
 SIZE, METRES = 1800, 2.15  # the photographs: pixels and metres across
@@ -70,10 +71,12 @@ def render(captures, files, shots, clip="idle"):
     )
     lock = Path.home() / ".local/state/slop-build/gate.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["flock", "-s", str(lock), str(TOOLS / "view_assets.sh"), str(captures), ",".join(str(f) for f in files)],
-        cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL,
-    )
+    # One run of the game per call: the render lock is taken for each, so a waiting gate gets in between.
+    with render_lock.shared(f"hair_sheet {captures.name}"):
+        subprocess.run(
+            ["flock", "-s", str(lock), str(TOOLS / "view_assets.sh"), str(captures), ",".join(str(f) for f in files)],
+            cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL,
+        )
     for f in files:
         report = json.loads((captures / f.stem / "report.json").read_text())
         if report.get("error") or report["triangles"] == 0:
@@ -168,8 +171,9 @@ def main():
         variants = []
         for i, (label, mix, arguments) in enumerate(VARIANTS):
             out = staged / f"v{i}-{mix}.glb"
-            subprocess.run([sys.executable, str(Path(__file__).with_name("head.py")), str(a.bodies / f"{mix}-body-l2.glb"), str(out), *arguments],
-                           check=True, stdout=subprocess.DEVNULL)
+            with render_lock.shared(f"hair_sheet head.py {label}"):
+                subprocess.run([sys.executable, str(Path(__file__).with_name("head.py")), str(a.bodies / f"{mix}-body-l2.glb"), str(out), *arguments],
+                               check=True, stdout=subprocess.DEVNULL)
             variants.append(out)
         render(captures / "variants", variants, variant_shots)
 

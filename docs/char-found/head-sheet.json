@@ -1,24 +1,24 @@
 {
-  "commit": "270d55f2831ee0b7c6a3e59016e50beb02deacf8",
+  "commit": "44081ae839a3db98588c331f2967daa4c3c8d85e",
   "inputs_sha256": {
     "base": {
-      "base.glb": "610022205a57369d476e7c557c896d7e3e759faedf9217c4432d0e731510cd7a",
+      "base.glb": "10a8e956f26c27de5aa5aa718eff3596f4a3502147c3cea5384753b39c602cb9",
       "base.face.png": "cd6154a8665b81ea6b303e78db3042f7fe15add9416565f58da4d4f6894e4e17"
     },
     "woman": {
-      "woman.glb": "f6cef248753ecaa38f6906755e967a3250def6b318dff51605ad162bf29faf1d",
+      "woman.glb": "c0630ba85b53fd19c95902b2f944f1c3ed9aa86fc68a601dbbbf8317ecdf65eb",
       "woman.face.png": "5057d397c5b80b5b05cae45af46066a4ba050e0e54b9546190888047c3861eae"
     },
     "man": {
-      "man.glb": "73113b468d0f1cce431b57f7498dc60b36faff53ee04af657640f7d30a835d30",
+      "man.glb": "6b9d2144f2ab754d8663f1fe870fb838b2e4c3108807a05105c68545bd2afc73",
       "man.face.png": "c6becf4331ca16e28a19510c414a1b1600d14c0dd7b163b3a2657f32672c12a7"
     },
     "elder": {
-      "elder.glb": "ee721f1c549cc331301a4b0cb37a1c0da73b4942e39b6beb9652cf6aa8fa77b1",
+      "elder.glb": "2f4cf8ffd5b2cdc0eef0100c2e9397443e69ba5589ce81561b9adf662fefa10b",
       "elder.face.png": "25fb39b073a7feb60f9a694ea9348d34ad700eddf2206d3de484fc3f37de3a86"
     },
     "child": {
-      "child.glb": "4f1e66f23f040bfca6e26b49e8c0d58ba7edd4dbbe7e5494306c7820e16d1295",
+      "child.glb": "75c7abc55b263632e476a947e710dafcc6f3d3a6bdcdeee9e32f0c17e1a00c2b",
       "child.face.png": "7edd6efae164b36d59a34236eefa41e38c06594e58a18863ba92b9c4cfb6ba57"
     }
   },
@@ -51,9 +51,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         616,
-        266,
+        267,
         830,
-        480
+        481
       ],
       "sheet_xy_px": [
         296,
@@ -68,10 +68,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        616,
-        125,
-        830,
-        339
+        614,
+        138,
+        828,
+        352
       ],
       "sheet_xy_px": [
         584,
@@ -104,9 +104,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        615,
+        616,
         573,
-        829,
+        830,
         787
       ],
       "sheet_xy_px": [
@@ -141,9 +141,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -158,10 +158,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -194,9 +194,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -230,10 +230,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        617,
-        266,
-        885,
-        534
+        616,
+        267,
+        884,
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -248,10 +248,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        621,
-        126,
-        889,
-        394
+        631,
+        137,
+        899,
+        405
       ],
       "sheet_xy_px": [
         584,
@@ -320,10 +320,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        631,
-        266,
-        899,
-        534
+        630,
+        267,
+        898,
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -338,10 +338,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        644,
-        126,
-        912,
-        394
+        645,
+        137,
+        913,
+        405
       ],
       "sheet_xy_px": [
         584,
@@ -374,9 +374,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        637,
+        636,
         573,
-        905,
+        904,
         841
       ],
       "sheet_xy_px": [
@@ -410,10 +410,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        540,
-        266,
-        808,
-        534
+        541,
+        267,
+        809,
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -428,10 +428,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        527,
-        126,
-        795,
-        394
+        526,
+        137,
+        794,
+        405
       ],
       "sheet_xy_px": [
         584,
@@ -501,9 +501,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -518,10 +518,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -554,9 +554,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -591,9 +591,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -608,10 +608,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -644,9 +644,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -681,9 +681,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -698,10 +698,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -734,9 +734,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -771,9 +771,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -788,10 +788,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -824,9 +824,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -861,9 +861,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -878,10 +878,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -914,9 +914,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [
@@ -951,9 +951,9 @@
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
         589,
-        266,
+        267,
         857,
-        534
+        535
       ],
       "sheet_xy_px": [
         296,
@@ -968,10 +968,10 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        589,
-        125,
-        857,
-        393
+        587,
+        138,
+        855,
+        406
       ],
       "sheet_xy_px": [
         584,
@@ -1004,9 +1004,9 @@
       "projection": "orthographic",
       "capture_px_per_m": 669.7673950195312,
       "crop_px": [
-        588,
+        589,
         573,
-        856,
+        857,
         841
       ],
       "sheet_xy_px": [

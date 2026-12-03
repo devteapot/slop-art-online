@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# lineup.sh ASSET_DIR OUT.png: photograph the five mixes front and right profile in the game (level orthographic,
+# 900 px per 1.96 m, plates) under the render lock, then compose them with lineup.py. Needs the game binary
+# head_sheet.py builds.
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+dir=$1; out=$2; cap=.local/found/lineup-cap; rm -rf $cap; mkdir -p $cap
+files=$(for m in base woman man elder child; do printf '%s,' "$dir/$m.glb"; done)
+python3 living/tools/blender/found/render_lock.py --what "lineup photographs" -- env -u LIVING_GAME_VIEW_ENV LIVING_GAME_SIZE=1600x900 LIVING_GAME_HOUR=11 LIVING_GAME_DAY_MINUTES=0 \
+  LIVING_GAME_VIEW_SHOTS="idle@1/front,idle@1/90:0" LIVING_GAME_VIEW_CLIP=idle LIVING_GAME_VIEW_PLATE=1 LIVING_GAME_VIEW_ORTHO=1 \
+  LIVING_GAME_VIEW_ORTHO_M=1.96 LIVING_GAME_VIEW_ORTHO_Y=0.94 LIVING_VIEW_BLINK=1 \
+  LIVING_GAME_VIEW="${files%,}" LIVING_GAME_VIEW_OUT="$PWD/$cap" LIVING_GAME_VIEW_HEIGHT="" RUST_LOG=warn,living_game=info \
+  .local/head-sheet-target/release/living-game 2>&1 | grep -E 'ERROR|panicked' | head -5 || true
+for m in base woman man elder child; do mv $cap/$m $cap/own-$m; done
+python3 living/tools/blender/found/lineup.py $cap "$out"

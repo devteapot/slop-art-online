@@ -29,7 +29,7 @@ python3 living/tools/blender/found/head_sheet.py \
 
 `mixes.sh` runs `body.py`, `head.py` and `hands.py --size 1.135` for the five mixes at both levels. It writes `near/MIX.glb` (L2) and `far/MIX.glb` (L1), each with its `.face.png`. `REUSE_BODIES=1` keeps bodies already in the work folder. A repeat generation of elder L2 was byte-identical.
 
-The lineup photographs the near files front and at 90° with the idle clip at 1 s, level orthographic at 900 px per 1.96 m, camera height 0.94 m, with plates, and composes them with [lineup.py](../../living/tools/blender/found/lineup.py).
+The lineup photographs the near files front and at 90° with the idle clip at 1 s, level orthographic at 900 px per 1.96 m, camera height 0.94 m, with plates, and composes them with [lineup.py](../../living/tools/blender/found/lineup.py); [lineup.sh](../../living/tools/blender/found/lineup.sh) does both.
 
 ```bash
 python3 living/tools/blender/found/live_face.py \
