@@ -567,6 +567,11 @@ def check_render_selection():
     expect("plan: a camera diff runs the camera half alone", scene_gate.plan_cases(A, [g + "camera.rs"], []) == ([], cam))
     expect("plan: a UI diff runs body-clock alone (no scenes, no genesis)",
            scene_gate.plan_cases(A, [g + "ui/cluster.rs"], []) == ([], ui))
+    for path in (".agents/skills/verify-core/scripts/scenes.py", "living/scripts/skills.rhai",
+                 "living/authority/src/lib.rs", "living/authority/src/act.rs", "living/authority/src/acts.rs"):
+        scenes, _ = scene_gate.plan_cases(A, [path], scene_gate.behavioural([path]))
+        expect(f"plan: {path} runs ground_goto in acting", "ground_goto" in scenes
+               and scene_gate.CASES["ground_goto"]["group"] == "acting", str(scenes))
     scenes, render = scene_gate.plan_cases(A, ["living/authority/src/lib.rs"], ["living/authority/src/lib.rs"])
     expect("plan: a behavioural diff runs the scenes, no render case and no smoke",
            render == [] and "tick" in scenes and not set(scenes) & {"render-smoke", *scene_gate.RENDER_CASES}, str(scenes))

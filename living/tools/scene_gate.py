@@ -15,7 +15,7 @@ touches behaviour, these cases with the fake model only:
                  when a merge touches SPEECH_PATHS, or names speech in a changed hunk of SPEECH_HUNKS),
                  and verify-player speak, told on the same world,
                  flee_wall, pursue_last_seen (the steering group, its own world: STEERING_PATHS),
-                 act_gaps, act_replace, truthful_refusals (the acting group: ACTS_PATHS),
+                 act_gaps, act_replace, truthful_refusals, ground_goto (the acting group),
                  committed, dodge_told, health_seen, seize (the fight group) and outcomes on
                  its own island world (COMBAT_PATHS)
   verify-minds   roundtrip, acts, dealings, conversation (each its own world, the real living-mind)
@@ -198,6 +198,13 @@ STEERING_PATHS = ("living/authority/src/motion.rs", "living/rules/src/steer.rs",
 ACTS_PATHS = ("living/authority/src/acts.rs", "living/rules/src/acts.rs", "living/authority/src/outcomes.rs",
               "living/rules/src/outcome.rs")
 
+# Ground work chains steering into the shared activity timer and the player's act outcomes.
+GROUND_GOTO_PATHS = ACTS_PATHS + STEERING_PATHS + (
+    ".agents/skills/verify-core/scripts/scenes.py", "living/authority/src/act.rs",
+    "living/authority/src/brain.rs", "living/authority/src/lib.rs", "living/authority/src/perception.rs",
+    "living/rules/src/genes.rs", "living/rules/src/script", "living/scripts/skills.rhai",
+)
+
 # The fight group (gate-say-path step 1): verify-core `committed`, `dodge_told`, `health_seen` and
 # `seize` on a fresh default-seed world, and `outcomes` on its own island world (its
 # bows and arrows), for merges that change blows, missiles and their codes.
@@ -259,6 +266,7 @@ CASES = {
                                            "(the world's commit log holds the status and no line); passed alone on retry; cause not "
                                            "established (act::refused news/tell): verify-core validation 2026-11-23 gate-say-path step 1",
                                     "parts": ["say leaf: told 'nobody has spoken to you in the last minute'"]}},
+    "ground_goto":  {"skill": "verify-core", "group": "acting", "paths": GROUND_GOTO_PATHS},
     # Fights (step 1): committed moves, a dodge's told outcome, health as seen, seizing the yielded,
     # and (on its own island world) a blow's or missile's outcome told to its maker.
     "committed":    {"skill": "verify-core", "group": "fight", "paths": COMBAT_PATHS},

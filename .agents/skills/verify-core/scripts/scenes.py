@@ -17,7 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "living/tools"))
 from law_values import own_laws  # noqa: E402
-from verify_credentials import redact  # noqa: E402
+from verify_credentials import private_dir, redact  # noqa: E402
 
 STDB = ROOT / "living/tools/stdb"
 BASE = ROOT / ".local/living/verify"
@@ -74,15 +74,15 @@ class Scene:
             raise RuntimeError(f"{reducer} over HTTP failed: {code} {safe_body[-500:]}")
         return subprocess.CompletedProcess([reducer], 0 if code == 200 else 1, body, "")
 
-    def http_rows(self, query):
-        """Rows over HTTP as the world admin (no CLI process per call: tens of ms, for polling a
+    def http_rows(self, query, *, token=None):
+        """Rows over HTTP as the world admin by default (no CLI process per call: tens of ms, for polling a
         moment such as a windup starting)."""
-        if not getattr(self, "token", None):
+        if token is None and not getattr(self, "token", None):
             out = self.command("login", "show", "--token").stdout
             self.token = next(line.rsplit(" is ", 1)[1].strip() for line in out.splitlines() if "auth token" in line and " is " in line)
         url = os.environ.get("LIVING_STDB_URL", "http://127.0.0.1:3300").rstrip("/")
         req = urllib.request.Request(f"{url}/v1/database/{self.db}/sql", data=query.encode(), method="POST")
-        req.add_header("Authorization", f"Bearer {self.token}")
+        req.add_header("Authorization", f"Bearer {token or self.token}")
         with urllib.request.urlopen(req, timeout=30) as r:
             table = json.loads(r.read().decode())[-1]
         names = [e["name"]["some"] for e in table["schema"]["elements"]]
@@ -9475,7 +9475,7 @@ def ground_goto(s):
         end = time.monotonic() + seconds
         while time.monotonic() < end and any("first" not in p for p in group):
             t_min = min(p["t0"] for p in group)
-            acts = {r["id"]: r for r in s.http_rows("SELECT id, skill FROM activity") if r["id"] in ids}
+            acts = {r["id"]: r for r in s.http_rows("SELECT id, skill, started_ms, ends_ms FROM activity WHERE phase = 1 AND (" + " OR ".join(f"id = {i}" for i in sorted(ids)) + ")")}
             told = s.http_rows(f"SELECT observer, text, at_ms FROM experience WHERE at_ms >= {t_min} AND (" + " OR ".join(f"observer = {i}" for i in sorted(ids)) + ")")
             for p in group:
                 if "first" in p:
@@ -9484,6 +9484,8 @@ def ground_goto(s):
                 a = acts.get(p["actor"])
                 if refused or (a and a["skill"] == p["task"]):
                     p["first"] = "refused" if refused else "under way"
+                    if a and a["skill"] == p["task"]:
+                        p["work_activity"] = a
                     if refused:
                         p["refusal"] = refused[0]["text"]
                     pos, code = under(p["actor"])
@@ -9493,7 +9495,7 @@ def ground_goto(s):
             p.setdefault("first", "not seen")
 
     def settle(group):
-        """After the work's time (12 s clearing, 5 s planting): its effect, and every refusal
+        """After the work ends: its effect, and every terrain refusal
         in the rules' words told since the install."""
         plants = s.http_rows("SELECT a, at_ms FROM chronicle WHERE kind = 'plant'")
         for p in group:
@@ -9520,16 +9522,71 @@ def ground_goto(s):
         else:
             s.call("mind_install", p["actor"], json.dumps(graph), "verify ground_goto", "", 0, 0, GROUND_THOUGHT)
     watch(plan, 45)
-    time.sleep(14)
+    # Graph work has no player outcome. Wait for the observed activity instances to leave.
+    active = {p["actor"]: p["work_activity"] for p in plan if "work_activity" in p}
+    if active:
+        def graphs_finished():
+            for r in s.http_rows("SELECT id, skill, started_ms FROM activity WHERE " + " OR ".join(f"id = {i}" for i in sorted(active))):
+                a = active[r["id"]]
+                if (r["skill"], r["started_ms"]) == (a["skill"], a["started_ms"]):
+                    return False
+            return True
+
+        duration = max(a["ends_ms"] - a["started_ms"] for a in active.values())
+        s.wait(graphs_finished, seconds=duration / 1000 + 5, every=0.2)
     settle(plan)
     for p in plan:
         s.graph(p["actor"], {"wait": 300})
 
     # A player: the goto, then the work once the goto's outcome says it is done.
+    # HTTP does not keep a connection open. The slowest untrained clearing knack can
+    # reach the default 30 s takeover boundary; leave the player in control while waiting.
+    set_law(s, "takeover_s", 120)
     st = json.loads((s.out / "state.json").read_text())
     verify = [str(ROOT / ".agents/skills/verify/scripts/verify.py")]
     me, _viewer, present = _sweep_player(s, "Groundling")
+    player_token = json.loads((private_dir(ROOT) / f"{st['run']}-players.json").read_text())["token"]
     s.call("grant_know_how", me, "planting")
+
+    def player_act(node):
+        r = subprocess.run(["python3", *verify, "player", "--run", st["run"], "act", json.dumps(node)],
+                           check=False, capture_output=True, text=True)
+        return (redact((r.stderr or r.stdout).strip(), (player_token,))
+                or f"player command exited {r.returncode}") if r.returncode else None
+
+    def outcome(skill, since):
+        rows = s.http_rows(f"SELECT * FROM my_act_outcomes WHERE skill = '{skill}' AND at_ms >= {since}",
+                           token=player_token)
+        return min(rows, key=lambda r: r["id"], default=None)
+
+    def await_work(p):
+        task = p["task"]
+        # The start gets its own bound. Once performing, use the actual deadline, which
+        # includes knack, practice and equipment, plus room for tick/SQL scheduling.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            rows = s.http_rows(f"SELECT id, skill, started_ms, ends_ms FROM activity WHERE id = {me} AND phase = 1")
+            a = rows[0] if rows else None
+            if "work_activity" not in p and a and a["skill"] == task and a["started_ms"] >= p["work_since"]:
+                p["work_activity"] = a
+                p["first"] = "under way"
+                pos, code = under(me)
+                p["seen_at"], p["seen_on"] = [round(v, 2) for v in pos], names.get(code, code)
+                deadline = time.monotonic() + (a["ends_ms"] - a["started_ms"]) / 1000 + 5
+            done = outcome(task, p["work_since"])
+            if done:
+                p["work_outcome"] = done
+                p.setdefault("first", "completed before observation" if done["ok"] else "refused")
+                return None if done["ok"] else f'{done["code"]}: {done["why"] or done["what"]}'
+            if "work_activity" in p and (not a or (a["skill"], a["started_ms"]) !=
+                                         (task, p["work_activity"]["started_ms"])):
+                # Activity is read before the outcome, so a committed completion would
+                # already be visible. Replacement can be silent; do not invent a refusal.
+                return "activity ended or was replaced without a player outcome"
+            time.sleep(0.1)
+        p["stop_trials"] = True
+        return "timed out waiting for the activity or its player outcome"
+
     played = []
     for task in tasks:
         for k in player_starts:
@@ -9540,40 +9597,52 @@ def ground_goto(s):
             present()
             time.sleep(1.5)
             placed(p)
-            subprocess.run(["python3", *verify, "player", "--run", st["run"], "act", json.dumps({"do": "goto", "target": {"nearest": tasks[task][0]}})], check=False, capture_output=True)
-            try:
-                p["goto_outcome"] = s.wait(lambda: [r for r in s.http_rows(f"SELECT * FROM act_outcome WHERE observer = {me}") if r["at_ms"] >= p["t0"] and r["skill"] == "goto"], 30, 0.1)[0]
-            except TimeoutError:
-                p["goto_outcome"] = None
-            if p["goto_outcome"] and p["goto_outcome"]["ok"]:
+            p["goto_error"] = player_act({"do": "goto", "target": {"nearest": tasks[task][0]}})
+            if p["goto_error"] is None:
+                try:
+                    p["goto_outcome"] = s.wait(lambda: outcome("goto", p["t0"]), 30, 0.1)
+                except TimeoutError:
+                    p["goto_error"] = "timed out waiting for the goto outcome"
+                    p["stop_trials"] = True
+            if p.get("goto_outcome", {}).get("ok"):
                 pos, code = under(me)
                 p["at_goto_done"], p["on_goto_done"] = [round(v, 2) for v in pos], names.get(code, code)
-                subprocess.run(["python3", *verify, "player", "--run", st["run"], "act", json.dumps({"do": task})], check=False, capture_output=True)
-                watch([p], 10)
-                time.sleep(13 if task == "clear" else 6)
+                p["work_since"] = s.http_rows("SELECT last_ms FROM clock")[0]["last_ms"]
+                p["work_error"] = player_act({"do": task}) or await_work(p)
+                p.setdefault("first", "not seen")
                 settle([p])
             else:
                 p["first"], p["effect"], p["refusals"] = "goto not done", False, 0
             played.append(p)
+            if p.get("stop_trials"):
+                break
+        if played[-1].get("stop_trials"):
+            break
 
     (s.out / f"{s.name}-trials.json").write_text(json.dumps(plan + played, indent=1, default=str) + "\n")
     for p in plan + played:
         extra = f"; the goto done on {p['on_goto_done']}" if p.get("on_goto_done") else ""
+        terminal = p.get("work_error") or p.get("goto_error") or (p.get("goto_outcome") or {}).get("why")
+        if terminal:
+            extra += f"; {terminal}"
         print(f"  {p['path']:12} {p['task']} from {p['d']:.2f} m on {p['placed_on']}{extra}: first seen {p['first']}"
               f"{' on ' + str(p.get('seen_on')) if p.get('seen_on') else ''}; refusals {p['refusals']}; effect {p['effect']}", flush=True)
     for task, (kind, *_rest) in tasks.items():
         for path in ("set_behavior", "mind_install", "human_act"):
             group = [p for p in plan + played if p["task"] == task and p["path"] == path]
-            first = [p for p in group if p["refusals"] == 0 and p["effect"]]
-            s.expect(f"{path}: goto {kind} then {task} succeeds at the first attempt ({len(first)}/{len(group)})",
-                     len(first) == len(group), [(p["d"], p["refusals"], p["effect"]) for p in group], fatal=False)
+            first = [p for p in group if p["refusals"] == 0 and p["effect"]
+                     and (path != "human_act" or p.get("work_outcome", {}).get("ok") and not p.get("work_error"))]
+            expected = len(player_starts) if path == "human_act" else len(starts)
+            s.expect(f"{path}: goto {kind} then {task} succeeds at the first attempt ({len(first)}/{expected})",
+                     len(first) == expected, group, fatal=False)
             seen = [p for p in group if p["first"] == "under way"]
             s.expect(f"{path}: each {task} seen under way stands on {kind} ({sum(p['seen_on'] == kind for p in seen)}/{len(seen)})",
-                     all(p["seen_on"] == kind for p in seen), [(p["d"], p.get("seen_on")) for p in seen], fatal=False)
+                     len(seen) == expected and all(p["seen_on"] == kind for p in seen),
+                     [(p["d"], p.get("seen_on")) for p in group], fatal=False)
             if path == "human_act":
                 done = [p for p in group if p.get("on_goto_done")]
-                s.expect(f"human_act: the goto to {kind} is done only standing on {kind} ({sum(p['on_goto_done'] == kind for p in done)}/{len(group)})",
-                         len(done) == len(group) and all(p["on_goto_done"] == kind for p in done), [(p["d"], p.get("on_goto_done")) for p in group], fatal=False)
+                s.expect(f"human_act: the goto to {kind} is done only standing on {kind} ({sum(p['on_goto_done'] == kind for p in done)}/{expected})",
+                         len(done) == expected and all(p["on_goto_done"] == kind for p in done), [(p["d"], p.get("on_goto_done")) for p in group], fatal=False)
 
 
 def bond_decline(s):
