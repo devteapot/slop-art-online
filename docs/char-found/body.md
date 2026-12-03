@@ -16,7 +16,7 @@ The baseline's five mixes are the hair stage's ten exports, byte for byte; the m
 
 ## Iteration 1
 
-[The figures](body-sheet.png) · [the joins and the motion](body-sheet-joins.png) · [manifest](body-sheet.json) · [lineup](lineup.png) · [checks](evidence/body-session-1.json)
+Scored 84/100 against the baseline's 71 (the sheets as they were are at `10cfd14c3`). [Checks](evidence/body-session-1.json)
 
 What changed against the baseline, all in the generator's parameters:
 
@@ -29,6 +29,28 @@ What changed against the baseline, all in the generator's parameters:
 - **The wrist** ring is slimmer (1.05, was 1.11), for the smaller hand.
 
 The head and hair are the hair stage's; only the neck's rows, the skull's closure low at the back and the hair at the nape moved with the ring. Triangle counts, materials and textures are unchanged.
+
+## Iteration 2
+
+[The figures](body-sheet.png) · [the joins and the motion](body-sheet-joins.png) · [manifest](body-sheet.json) · [lineup](lineup.png) · [checks](evidence/body-session-2.json)
+
+A polish pass on the critic's ranked notes:
+
+- **The elder's upper back.** The stoop moved the whole chest by one step and the shoulders by another, which pressed the chest's top ring up under the shoulders' first: the corner at the shoulder blades. The chest's rings now lean one by one (0.20, 0.40 and 0.58 of the stoop), the back's curve is re-fitted with less depth, the rings across the shoulder blades are rounder at the back (superellipse exponent 2.0 there, 2.5 elsewhere), and the base of the neck and the neck lean a little further forward (1.00 and 1.15, were 0.95 and 1.10).
+- **The man's deltoid.** A new parameter, `delt`, sets the girth of the two deltoid rings apart from the arm's; the man's is 0.90, and his shoulders are 3 mm narrower a side (`sh_w` 0.007). He is still the broadest figure.
+- **Arm length.** Every arm is 2% shorter again (`ARM` 0.91), and the elder's a further 5% (`ELDER_ARM`), the drop the stoop gives the shoulders, so the fingertips clear the shorts' hem.
+- **The hand's size** is hands.py's own default now (0.94); [checks.sh](../../living/tools/blender/found/checks.sh) covers the two builds as well as the five mixes.
+
+The [head](head-sheet.png), [far head](head-sheet-far.png), [hair](hair-sheet.png) and [live face](live-face.png) sheets are re-rendered at this iteration, since the neck's ring moved in iteration 1; their light is still their own stages'.
+
+Checks on all fourteen exports: 87 takes each in Blender, `skeleton_check` 0 bones off, `clips_compare` 1,218 comparisons at 0.00° and 0.0 cm, `hand_check` passed, shoulder strain in walk and run 0.701 to 1.241 (the band is 0.70 to 1.25; the elder in the run is the tightest). Counts, materials and textures are the hair stage's.
+
+Looked into and left:
+
+- **The blotches on the singlet** at the front of the armpits and on the belly are cast shadows in the look-dev light, not the mesh's normals: the noon sun puts the deltoid's shadow on the chest, and the belly's patch has the shadow map's own grid. Lifting the shoulder normals changed nothing. It is a matter for the light's shadow bias.
+- **The elbows bowing out in idle** are the clip's pose on this skeleton; nothing in the mesh moves them. It is a matter for the clip bake.
+- **The woman's largest hand-region strain** (1.66 in run) is the outer elbow's first ring, which her shorter forearm brought inside the fixed radius the hands are measured in; the same edges stretch as much on the baseline.
+- Not attempted: the waviness at the side of the man's nape, the inner elbow thinning on the elder and the slim build in the run, the shin and ankle graze in the sit.
 
 ## Regenerating
 
