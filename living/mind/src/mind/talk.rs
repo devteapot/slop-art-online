@@ -1520,6 +1520,8 @@ impl Minds {
         }
         let earlier = ctx.reopened.map(|(s, why)| format!("Earlier you two settled{} ({}). Now {why}.", if s.outcome.is_empty() { " nothing in particular and parted".to_string() } else { format!(": “{}”", s.outcome) }, fmt(s.at_ms)));
         // What stands between them now: proposals either way (answerable with an act).
+        // Bond and trade offers stay under `prompt_parity`: players see both (`my_bond_offers`,
+        // `my_offers`).
         let mut between = Vec::new();
         for o in self.conn.db.bond_offer().iter().filter(|o| now.saturating_sub(o.at_ms) <= 120_000) {
             if o.from == other && o.to == me {

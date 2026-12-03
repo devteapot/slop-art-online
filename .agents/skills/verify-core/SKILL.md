@@ -50,6 +50,10 @@ python3 "$C/scenes.py" doing --run "$R" > "$E/doing.txt" 2>&1
 python3 "$C/scenes.py" doing_seen --run "$R" > "$E/doing_seen.txt" 2>&1
 # `threatened` from what one perceives under perceived_threat_on: an unseen attacker gives none, the condition and the weight, off as a control (features/perceived-threat.md, about 4 min).
 python3 "$C/scenes.py" perceived_threat --run "$R" > "$E/perceived_threat.txt" 2>&1
+# A store's contents known only as seen inside it under perceived_holds_on: the leak off, unseen contents unknown on, a look beside it, an unseen refill not known (features/perceived-holds.md, about 4 min).
+python3 "$C/scenes.py" perceived_holds --run "$R" > "$E/perceived_holds.txt" 2>&1
+# A commotion only as perceived under perceived_commotion_on: a fight behind a wall draws no one on, through it off (features/perceived-commotion.md, about 3 min).
+python3 "$C/scenes.py" perceived_commotion --run "$R" > "$E/perceived_commotion.txt" 2>&1
 # A continuous activity's row held to its renewal: no blink of doing nothing between two rests, the pacing unchanged, a real change still at once, the renew_in_place law (features/doing.md, about 2 min).
 python3 "$C/scenes.py" doing_renew --run "$R" > "$E/doing_renew.txt" 2>&1
 # Committed moves end early only by a wall or death (features/combat.md, about 30 s).
@@ -60,6 +64,8 @@ python3 "$C/scenes.py" act_replace --run "$R" > "$E/act_replace.txt" 2>&1
 python3 "$C/scenes.py" act_gaps --run "$R" > "$E/act_gaps.txt" 2>&1
 # Truthful refusals: why a target did not resolve, not-acts named, each beside a control (features/acts.md#truthful-refusals, about 1.5 min).
 python3 "$C/scenes.py" truthful_refusals --run "$R" > "$E/truthful_refusals.txt" 2>&1
+# `can` from what one perceives under perceived_can_on: hidden holdings not revealed, an unseen yield not known, off as a control (features/perceived-can.md, about 3 min).
+python3 "$C/scenes.py" perceived_can --run "$R" > "$E/perceived_can.txt" 2>&1
 # A dodge over before the blow came, and a cooldown's refusals told once (features/combat.md, about 20 s).
 # The fast lane's triggers: the repeat at the law's N, never told; unseen moves not counted (features/fast.md, about 2 min).
 python3 "$C/scenes.py" seen_again --run "$R" > "$E/seen_again.txt" 2>&1
@@ -148,6 +154,10 @@ python3 "$C/scenes.py" intents_cost --run "$R" > "$E/intents_cost.txt" 2>&1
 python3 "$C/scenes.py" health_seen --run "$R" > "$E/health_seen.txt" 2>&1
 # Sight that depends on facing, switched by set_world_law (features/fov.md, about 3 min).
 python3 "$C/scenes.py" fov --run "$R" > "$E/fov.txt" 2>&1
+# A sound out of sight under perceived_sound_on: only its compass way and band, as a player hears it; off, exactly where it is (features/perceived-sound.md, about 2 min).
+python3 "$C/scenes.py" perceived_sound --run "$R" > "$E/perceived_sound.txt" 2>&1
+# Facts no player has a view of under perceived_private_on: no "you alone know how to" from a scan of everyone's know-how; off, the feeling (features/perceived-private.md, about 3 min).
+python3 "$C/scenes.py" perceived_private --run "$R" > "$E/perceived_private.txt" 2>&1
 python3 "$C/scenes.py" say --run "$R" > "$E/say.txt" 2>&1
 # A goto to a kind of ground arrives standing on it: goto then clear or plant, graph, mind plan and
 # player (features/steering.md#a-goto-to-a-kind-of-ground, about 3 min; spawns 32 people).

@@ -428,6 +428,18 @@ impl<'a> Ev<'a> {
         self.scene.as_ref().and_then(|s| s.heard.as_deref()).unwrap_or(&[])
     }
 
+    /// Where a creature heard and not seen seems to be: where it is, or under the
+    /// `perceived_sound_on` law (perception parity) only its compass way and distance band from
+    /// here, the two a player's `heard_sounds` row carries (`sight::heard_point`).
+    fn heard_at(&self, c: &NearCreature) -> (f32, f32) {
+        let laws = common::laws(self.ctx);
+        if !laws.perceived_sound_on {
+            return c.pos;
+        }
+        let hearing = common::hearing_for(self.ctx, self.me.id, &self.w, self.now);
+        living_rules::sight::heard_point(self.at, c.pos, laws.heard_near_m, laws.heard_close_m, hearing)
+    }
+
     /// The resources in sight, nearest first (gathered when first asked for).
     fn resources(&mut self) -> &[(ResourceNode, f32)] {
         let (ctx, me, at, now) = (self.ctx, self.me.id, self.at, self.now);
@@ -1178,7 +1190,8 @@ impl<'a> Ev<'a> {
                         if !self.smell {
                             return None;
                         }
-                        self.heard_list().iter().find(|c| c.id == sp).map(|c| Resolved::point(c.pos))
+                        let c = self.heard_list().iter().find(|c| c.id == sp).cloned()?;
+                        Some(Resolved::point(self.heard_at(&c)))
                     })
                 } else {
                     None
@@ -1216,9 +1229,17 @@ impl<'a> Ev<'a> {
                 }
             }
             // Toward the nearest thing heard and not seen (a point: the body does not know who).
-            Target::Sound => self.heard_list().first().map(|c| Resolved::point(c.pos)),
+            Target::Sound => {
+                let c = self.heard_list().first().cloned()?;
+                Some(Resolved::point(self.heard_at(&c)))
+            }
             Target::Commotion => {
                 let sight = common::sight_for(self.ctx, self.me.id, &self.w, now);
+                // Under `perceived_commotion_on`, only a fight or death the character perceives.
+                if common::laws(self.ctx).perceived_commotion_on {
+                    let (ctx, me, at) = (self.ctx, self.me.id, self.at);
+                    return crate::town::commotion_seen(ctx, me, at, sight, self.creatures(), now).map(Resolved::point);
+                }
                 crate::town::commotion(self.ctx, self.at, sight, now).map(Resolved::point)
             }
             Target::Home => {
@@ -1367,7 +1388,7 @@ impl<'a> Ev<'a> {
                     };
                     return Some(Resolved { class: 3, id: c.id as u64, at: c.pos, kind: c.kind.to_string(), name: ch.name });
                 }
-                let scent = if self.smell { common::scent_of(&self.me.kind) } else { None };
+                let scent = if self.smell { common::scent_for(self.ctx, &self.me.kind) } else { None };
                 let scent = scent.filter(|s| s.reaches(&kind, s.radius))?;
                 let id = self.smelled().iter().find(|c| matches(&c.kind) && scent.reaches(&c.kind, c.dist) && ok(c.id)).map(|c| c.id)?;
                 self.smelled_creature(id)
@@ -1387,7 +1408,8 @@ impl<'a> Ev<'a> {
                 let r = sight as i32;
                 let (cx, cy) = (self.at.0.floor() as i32, self.at.1.floor() as i32);
                 let mut best: Option<((f32, f32), f32)> = None;
-                // Grazed-bare ground doesn't count as grass to go to.
+                // Grazed-bare ground doesn't count as grass to go to (a chunk's grass is seen: a
+                // player reads the same rows of the chunks within its sight, `seen_pasture`).
                 let mut bare: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
                 for dy in -r..=r {
                     for dx in -r..=r {
@@ -1409,13 +1431,18 @@ impl<'a> Ev<'a> {
                 best.map(|(p, _)| Resolved { class: 4, id: 0, at: p, kind: f.kind.clone(), name: String::new() })
             }
             living_rules::catalog::KindClass::Structure => {
-                let (me, ctx) = (self.me.id, self.ctx);
-                let holds = |id: u64| f.holds.as_deref().map_or(true, |item| common::inv_count(ctx, STRUCTURE_BIT | id, item) >= 1);
+                let (me, ctx, at, now) = (self.me.id, self.ctx, self.at, self.now);
+                // What it holds: under `perceived_holds_on`, as the character saw inside it
+                // (`stores::holds`); off, its true contents.
+                let seen = common::laws(ctx).perceived_holds_on;
+                let holds = |s: &Structure| {
+                    f.holds.as_deref().map_or(true, |item| if seen { crate::stores::holds(ctx, me, at, s, item, now) } else { common::inv_count(ctx, STRUCTURE_BIT | s.id, item) >= 1 })
+                };
                 // A kind `like` the one asked for counts as it (a world's `store` is a storage).
                 let sc = common::scripts(ctx);
                 self.structures()
                     .iter()
-                    .find(|(s, _)| sc.is_kind(&s.kind, &f.kind) && (!f.mine || s.owner == me) && holds(s.id))
+                    .find(|(s, _)| sc.is_kind(&s.kind, &f.kind) && (!f.mine || s.owner == me) && holds(s))
                     .map(|(s, _)| Resolved { class: 2, id: s.id, at: (s.x, s.y), kind: s.kind.clone(), name: String::new() })
             }
         }
@@ -1443,7 +1470,7 @@ impl<'a> Ev<'a> {
             Cond::Near(n) => self.resolve(&n.target).map_or(false, |p| dist(self.at, p.at) <= n.within),
             // A creature within the body's scent (seen or not); never true without a scent.
             Cond::Smells(t) => {
-                let Some(scent) = common::scent_of(&self.me.kind) else { return false };
+                let Some(scent) = common::scent_for(self.ctx, &self.me.kind) else { return false };
                 let (at, me) = (self.at, self.me.id as u64);
                 self.sensed(t).is_some_and(|r| r.class == 3 && r.id != me && scent.reaches(&r.kind, dist(at, r.at)))
             }
@@ -1451,12 +1478,17 @@ impl<'a> Ev<'a> {
                 let at = self.at;
                 self.creatures();
                 // A throng's numbers are perceived: individuals and throng alike (heed).
+                // Under `outsider_parity`, a relation filter tests only perceived individuals,
+                // never unidentified throng members.
                 let (ind, thr): (&[NearCreature], &[NearCreature]) = match self.scene.as_ref() {
                     Some(s) => (s.creatures.as_deref().unwrap_or(&[]), s.throng.as_slice()),
                     None => (&[], &[]),
                 };
+                let rel_filter = c.of.relation.as_deref().filter(|r| !r.is_empty() && *r != "any");
+                let skip_throng = rel_filter.is_some() && common::laws(self.ctx).outsider_parity;
                 let mut n = 0u32;
-                for x in ind.iter().chain(thr.iter()) {
+                let throng_slice: &[NearCreature] = if skip_throng { &[] } else { thr };
+                for x in ind.iter().chain(throng_slice.iter()) {
                     if c.within.is_some_and(|w| dist(at, x.pos) > w) || (c.of.kind != "creature" && *x.kind != *c.of.kind) {
                         continue;
                     }
@@ -1632,10 +1664,15 @@ impl<'a> Ev<'a> {
             String::new()
         };
         // Knowing something no one else alive knows weighs on a grown person now and then
-        // (checked about once a minute): it dies with them unless they pass it on.
+        // (checked about once a minute): it dies with them unless they pass it on. Under
+        // `perceived_private_on` (perception parity) not at all: whether anyone else alive knows
+        // it is a scan of everyone's know-how, which no one perceives; what one taught and was
+        // taught is the mind's own memory to weigh. Under `prompt_parity`, likewise skip the
+        // world-wide `know_how` scan (no player gets global omniscience).
+        let prompt_parity = common::laws(self.ctx).prompt_parity;
         let mut sole = String::new();
         let (checked, felt) = LEGACY.with(|l| l.borrow().get(&self.me.id).copied().unwrap_or((0, 0)));
-        if self.me.kind == "person" && self.me.stage >= 2 && calm && self.now.saturating_sub(checked) >= 60_000 {
+        if !prompt_parity && self.me.kind == "person" && self.me.stage >= 2 && calm && self.now.saturating_sub(checked) >= 60_000 && !common::laws(self.ctx).perceived_private_on {
             LEGACY.with(|l| l.borrow_mut().insert(self.me.id, (self.now, felt)));
             let me = self.me.id;
             let db = &self.ctx.db;
@@ -1656,8 +1693,9 @@ impl<'a> Ev<'a> {
             self.deliberate(&format!("You feel something: {sole}"));
         }
         // A person's new day begins at its own rising (its rhythm), once a day: its mind is
-        // asked to think about the day ahead, each at their own hour.
-        if self.me.kind == "person" && self.me.stage >= 1 {
+        // asked to think about the day ahead, each at their own hour. Under `prompt_parity`,
+        // private `rhythm` is not read.
+        if !prompt_parity && self.me.kind == "person" && self.me.stage >= 1 {
             if let Some(mut r) = self.ctx.db.rhythm().id().find(self.me.id) {
                 let hour = common::hour(&self.w, self.now);
                 let since = (hour - r.rise_h).rem_euclid(24.0);
@@ -2217,6 +2255,10 @@ impl<'a> Ev<'a> {
         // What it remembers of resources here (talk-places): a look, if one is due.
         let (ctx, id, w) = (self.ctx, self.me.id, &self.w);
         crate::stock::look(ctx, &self.me, at, || common::sight_for(ctx, id, w, now), now);
+        // What it sees inside the stores beside it (perception parity, `perceived_holds_on`).
+        if common::laws(ctx).perceived_holds_on {
+            crate::stores::look(ctx, id, at, now);
+        }
 
         drop(part);
         // Creatures.
@@ -3058,15 +3100,69 @@ pub(crate) fn relation_ok(ctx: &ReducerContext, me: u32, other: u32, want: &str)
         "enemy" => r.is_some() && (trust <= -25.0 || ["enemy", "rival", "threat", "thief"].iter().any(|l| label.contains(l))),
         "family" => ["family", "partner", "kin", "child", "parent", "sibling"].iter().any(|l| label.contains(l)),
         "stranger" => r.is_none() || label.contains("stranger"),
-        // Not of my community (everyone, when I belong to none).
-        "outsider" => match (ctx.db.membership().member().find(me), ctx.db.membership().member().find(other)) {
-            (Some(a), Some(b)) => a.community != b.community,
-            (Some(_), None) | (None, _) => true,
-        },
+        // Not of my community (everyone, when I belong to none). Under `outsider_parity`,
+        // hidden membership does not leak: an unknown stranger is not treated as an outsider
+        // unless visibly different in build/dress or known not to belong.
+        "outsider" => {
+            if common::laws(ctx).outsider_parity {
+                outsider_known_or_visible(ctx, me, other, &label)
+            } else {
+                match (ctx.db.membership().member().find(me), ctx.db.membership().member().find(other)) {
+                    (Some(a), Some(b)) => a.community != b.community,
+                    (Some(_), None) | (None, _) => true,
+                }
+            }
+        }
         "any" | "" => true,
         other => label.contains(&other.to_lowercase()),
     };
     fits || (r.is_none() && stance_fits(ctx, me, other, want))
+}
+
+/// Whether `other` counts as an `"outsider"` to `me` under `outsider_parity`: never an unmade-out
+/// far person, never a fellow member of `me`'s community; otherwise only by explicit `"outsider"`
+/// relation label, visibly differing build/dress (`folk`/`style`), or known non-membership (`me`
+/// belongs to a community and knows who `other` is via `perception::knows_name`).
+pub(crate) fn outsider_fits(
+    far: bool,
+    same_community: bool,
+    my_has_community: bool,
+    label_outsider: bool,
+    known_other: bool,
+    my_dress: (&str, &str),
+    other_dress: (&str, &str),
+) -> bool {
+    if far || same_community {
+        return false;
+    }
+    if label_outsider {
+        return true;
+    }
+    let visible_diff = (!other_dress.0.is_empty() && other_dress.0 != my_dress.0)
+        || (!other_dress.1.is_empty() && !my_dress.1.is_empty() && other_dress.1 != my_dress.1);
+    visible_diff || (my_has_community && known_other)
+}
+
+fn outsider_known_or_visible(ctx: &ReducerContext, me: u32, other: u32, label: &str) -> bool {
+    let (Some(me_ch), Some(other_ch)) = (ctx.db.character().id().find(me), ctx.db.character().id().find(other)) else {
+        return false;
+    };
+    let far = other_ch.kind == "person" && crate::perception::regard(ctx, &me_ch, &other_ch, common::now_ms(ctx)).far;
+    let my_comm = ctx.db.membership().member().find(me).map(|m| m.community);
+    let other_comm = ctx.db.membership().member().find(other).map(|m| m.community);
+    let same_community = my_comm.is_some() && my_comm == other_comm;
+    let known_other = !same_community && my_comm.is_some() && crate::perception::knows_name(ctx, &me_ch, &other_ch);
+    let my_dress = crate::perception::dress(ctx, &me_ch);
+    let other_dress = crate::perception::dress(ctx, &other_ch);
+    outsider_fits(
+        far,
+        same_community,
+        my_comm.is_some(),
+        label.contains("outsider"),
+        known_other,
+        (&my_dress.0, &my_dress.1),
+        (&other_dress.0, &other_dress.1),
+    )
 }
 
 /// How a personal relation decides a fight by its trust and label (relation-fight): clearly
@@ -3183,6 +3279,26 @@ mod tests {
         assert!(!fight_fits("enemy", None, Personal::Neutral, peace));
         // The stance is not asked when something before it decided.
         assert!(fight_fits("enemy", Some("enemy"), Personal::Neutral, || panic!("asked the stance")));
+    }
+
+    #[test]
+    fn outsider_parity_requires_known_or_visible_affiliation() {
+        use super::outsider_fits;
+        // Unknown stranger from another community with same/no dress is NOT an outsider.
+        assert!(!outsider_fits(false, false, true, false, false, ("", ""), ("", "")));
+        assert!(!outsider_fits(false, false, true, false, false, ("", "timber"), ("", "timber")));
+        assert!(!outsider_fits(false, false, false, false, false, ("", ""), ("", "")));
+        // Far unmade-out person is never an outsider even if known or different dress.
+        assert!(!outsider_fits(true, false, true, true, true, ("", "timber"), ("giants", "stone")));
+        // Fellow community member is never an outsider.
+        assert!(!outsider_fits(false, true, true, true, true, ("", "timber"), ("giants", "stone")));
+        // Known non-member of my community IS an outsider.
+        assert!(outsider_fits(false, false, true, false, true, ("", ""), ("", "")));
+        // Visibly different folk or dress style IS an outsider.
+        assert!(outsider_fits(false, false, true, false, false, ("", "timber"), ("", "stone")));
+        assert!(outsider_fits(false, false, true, false, false, ("", ""), ("giants", "")));
+        // Explicitly labelled outsider IS an outsider.
+        assert!(outsider_fits(false, false, false, true, false, ("", ""), ("", "")));
     }
 
     #[test]

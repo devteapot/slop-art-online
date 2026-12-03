@@ -821,7 +821,7 @@ pub fn unnamed(t: &Character, far: bool) -> String {
 }
 
 /// Build and dress as seen: from the settlement round the character's home.
-fn dress(ctx: &ReducerContext, c: &Character) -> (String, String) {
+pub(crate) fn dress(ctx: &ReducerContext, c: &Character) -> (String, String) {
     let key = (c.home_x.to_bits(), c.home_y.to_bits());
     if let Some(d) = DRESS.with(|d| d.borrow().get(&key).cloned()) {
         return d;
@@ -849,7 +849,7 @@ pub fn project(ctx: &ReducerContext, observer: &Character, target: &Character, n
 
 /// A projection's health fields under precision `precision`: the band (255 where the law hides
 /// health), and exact health and its maximum where granted (-1 otherwise).
-fn health_fields(seen: Option<HealthSeen>) -> (u8, f32, f32) {
+pub fn health_fields(seen: Option<HealthSeen>) -> (u8, f32, f32) {
     match seen {
         None => (255, -1.0, -1.0),
         Some(HealthSeen { band, exact: None }) => (band, -1.0, -1.0),
@@ -1457,6 +1457,9 @@ fn sweep_one(ctx: &ReducerContext, id: u32, viewer: Identity, w: &World, map: &M
     drop(hearing);
     // What it remembers of resources here (talk-places): the look a mind takes at its noticing.
     crate::stock::look(ctx, &me, here, || sight, now);
+    if common::laws(ctx).perceived_holds_on {
+        crate::stores::look(ctx, me.id, here, now);
+    }
     let sight_rows = common::detail_span("sweep.rows");
     let rows_out = common::detail_span("rows.out");
     for p in &rows {
@@ -2708,6 +2711,24 @@ pub fn my_senses(ctx: &ViewContext) -> Vec<CharacterSenses> {
     living(ctx).and_then(|c| ctx.db.character_senses().id().find(c.id)).into_iter().collect()
 }
 
+/// The grass of the map chunks round my living character (perception parity: how grazed a
+/// chunk is can be seen, and a graph's `nearest grass` reads it within its sight): the `pasture`
+/// rows of every chunk within its sight (`character_senses`; 16 m without a row) of where its
+/// body is, the chunks a graph's search from there reads. A chunk without a row was never grazed:
+/// it holds `pasture_per_tile` per grass or forest tile the map shows. A client reckons the grass
+/// left now as the authority does (`common::pasture_now`): `amount`, plus `max / pasture_per_tile
+/// × pasture_regen` (the laws in force) per minute of growing time since `at_ms`
+/// (`living_rules::growing_ms`), at most `max`; under 1, grazed bare. Point lookups only (at
+/// most 49 under Cullet's 48 m day sight); it re-runs when my body, my senses or one of those
+/// rows changes.
+#[spacetimedb::view(accessor = seen_pasture, public, primary_key = chunk)]
+pub fn seen_pasture(ctx: &ViewContext) -> Vec<Pasture> {
+    let Some(c) = living(ctx) else { return Vec::new() };
+    let Some(b) = ctx.db.body().id().find(c.id) else { return Vec::new() };
+    let sight = ctx.db.character_senses().id().find(c.id).map_or(living_rules::map::CHUNK as f32, |s| s.sight);
+    living_rules::map::chunks_around(b.x, b.y, sight).into_iter().filter_map(|k| ctx.db.pasture().chunk().find(k)).collect()
+}
+
 /// Whom a line I said now would reach, at each way of speaking (`character_earshot`): the
 /// people my living character perceives, and the same in words. One point lookup; it re-runs
 /// when the row changes (someone steps into or out of a way's reach, a label changes), at most
@@ -2738,6 +2759,13 @@ pub fn my_experience(ctx: &ViewContext) -> Vec<Experience> {
 #[spacetimedb::view(accessor = my_places, public, primary_key = id)]
 pub fn my_places(ctx: &ViewContext) -> Vec<Place> {
     living(ctx).map(|c| ctx.db.place().actor().filter(c.id).collect()).unwrap_or_default()
+}
+
+/// What my living characters saw inside stores (perception parity, `perceived_holds_on`; empty
+/// while the law is off): one point read by actor.
+#[spacetimedb::view(accessor = my_seen_stores, public, primary_key = id)]
+pub fn my_seen_stores(ctx: &ViewContext) -> Vec<SeenStore> {
+    living(ctx).map(|c| ctx.db.seen_store().actor().filter(c.id).collect()).unwrap_or_default()
 }
 
 /// What my living characters carry.

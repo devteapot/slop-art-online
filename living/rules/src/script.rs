@@ -180,6 +180,33 @@ pub struct TargetFacts {
     pub sex: String,
 }
 
+impl TargetFacts {
+    /// Another creature or a thing as an actor perceives it when deciding what it can do
+    /// (perception parity: `can` under the `perceived_can_on` law, and the game client's
+    /// choices, the same rule for both): what it carries or holds is not seen, so it is assumed to
+    /// hold what is asked of it (`item` × `qty`, at least one) and the authority's own check
+    /// refuses truthfully when it does not; what it knows, its body's sex and when it was last
+    /// hurt are not perceived (none, unknown, long ago).
+    pub fn perceived(mut self, item: &str, qty: u32) -> TargetFacts {
+        self.inv.clear();
+        if !item.is_empty() {
+            self.inv.push((item.to_string(), qty.max(1)));
+        }
+        self.knows.clear();
+        self.sex.clear();
+        self.hurt_ago = 1e9;
+        self
+    }
+}
+
+/// How long ago `who` was seen to yield (ms), from the lines one was told (kind, subject, when):
+/// the newest `yield` line whose subject is `who` (a yield is seen by whoever watches, and told
+/// to the one yielded to). `None` when none was seen. The same rule for a mind's character (its
+/// `experience`) and a player's client (`my_experience`).
+pub fn yielded_seen(lines: impl IntoIterator<Item = (String, u32, u64)>, who: u32, now: u64) -> Option<f32> {
+    lines.into_iter().filter(|(k, s, _)| k == "yield" && *s == who).map(|(_, _, at)| at).max().map(|at| now.saturating_sub(at) as f32)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SkillCtx {
     pub gaze_band: crate::sight::GazeBand,
@@ -598,6 +625,9 @@ pub struct Laws {
     /// `far_cap`'s trim) and the rest of its sight is counted in `seen_throng`; its pins and
     /// focus (`human_heed`) weigh in its picks. Off by default, until its own play-test.
     pub heed_players: bool,
+    /// Perception parity for `outsider`, relation-filtered `count`, and `heed` candidate relations
+    /// (off by default).
+    pub outsider_parity: bool,
     /// The learned-body pilot's plumbing (docs/NEURAL_BODY.md, "Built (pilot plumbing)"): off, a
     /// graph's `delegate` leaf is refused at install and nothing about bodies runs. On, a delegated
     /// leaf hands its character's movement and combat inputs to a body controller session (the
@@ -642,6 +672,28 @@ pub struct Laws {
     /// character, or a menace at it, by someone it perceives (`perception::threat_seen` over the
     /// scene's creatures); off, any move aimed at it (`activity.victim`), seen or not.
     pub perceived_threat_on: bool,
+    /// What a graph's `holds` (and a mind's scene) knows of a store's contents (perception
+    /// parity): on, only what the character saw inside it, beside it now or on a visit
+    /// (`seen_store`; never looked into: it may hold anything); off, the store's true contents.
+    pub perceived_holds_on: bool,
+    /// Where a graph's sound is (perception parity): on, a sound heard and not seen (the target
+    /// `sound`, and an unseen speaker turned to) is where a player's `heard_sounds` row says,
+    /// its compass way and distance band (`sight::heard_point`); off, exactly where it is.
+    pub perceived_sound_on: bool,
+    /// Facts a player has no view of (perception parity, docs/PERCEPTION_PARITY_AUDIT.md, the
+    /// private tables): on, no one is told "you alone know how to …" from a scan of everyone's
+    /// know-how, and a person never smells (scent stays an animal's sense, whatever a seed's
+    /// species say). Off, as before.
+    pub perceived_private_on: bool,
+    /// Where a graph's `commotion` (target and weight) is (perception parity): on, a fight or a
+    /// death the character perceives (`town::commotion_seen`: the spot in its sight, field and
+    /// line, or someone in its scene visibly fighting); off, any within its sight radius.
+    pub perceived_commotion_on: bool,
+    /// What a graph's `can` decides on (perception parity): on, the context as the actor
+    /// perceives it (`act::can`: `TargetFacts::perceived`, the band of another's health, a yield
+    /// seen, whoever struck it only in sight; a predator's `dares` counts only the people it
+    /// sees); off, the truth, as `act::begin` reads it.
+    pub perceived_can_on: bool,
     /// Whom one fights (relation-fight, docs/WORLD_RULES.md "Whom one fights"): on, a graph's
     /// `relation: enemy`/`friend` takes what the character said (`relation_fight`), then a clear
     /// personal relation, then the community's stance, and minds are told so; off, any personal
@@ -669,6 +721,12 @@ pub struct Laws {
     /// replayed as N2 ("What just happened is shown beside what you perceive. …", the reason's
     /// section headed "# What just happened" where it stands).
     pub think_framing: bool,
+    /// Perception parity for mind prompts: off, prompts carry the full scene and background as
+    /// before; on, minds' prompts omit or degrade what a player of the same character cannot
+    /// perceive (others' hunger, "about to release" timing, private rhythm/join_request, structure
+    /// contents, others' yielded timer, far kinship, and the global know_how `sole` scan). Bond
+    /// offers stay: a player sees its own both ways (`my_bond_offers`).
+    pub prompt_parity: bool,
     /// A person's scene says whom a line said now would reach, at each way of speaking, among
     /// the people they perceive (earshot, docs/COMMUNICATION.md §17): a mind's deliberation scene
     /// ("who would hear you now") and a player's `my_earshot`. On as shipped (since earshot-on);
@@ -990,6 +1048,11 @@ impl Default for Laws {
             renew_in_place: true,
             stranger_by_name: false,
             perceived_threat_on: false,
+            perceived_holds_on: false,
+            perceived_sound_on: false,
+            perceived_private_on: false,
+            perceived_commotion_on: false,
+            perceived_can_on: false,
             relation_fight_on: true,
             cues_on: false,
             cue_cooldown_s: 600.0,
@@ -999,6 +1062,8 @@ impl Default for Laws {
             first_sight_gap_s: 300.0,
             heard_first_rethinks: false,
             think_framing: false,
+            outsider_parity: false,
+            prompt_parity: false,
             cue_check_s: 1.0,
             witness_wake_ms: 500.0,
             far_cap: 0.0,
@@ -3377,6 +3442,11 @@ impl Scripts {
             renew_in_place: flag("renew_in_place", l.renew_in_place),
             stranger_by_name: flag("stranger_by_name", l.stranger_by_name),
             perceived_threat_on: flag("perceived_threat_on", l.perceived_threat_on),
+            perceived_holds_on: flag("perceived_holds_on", l.perceived_holds_on),
+            perceived_sound_on: flag("perceived_sound_on", l.perceived_sound_on),
+            perceived_private_on: flag("perceived_private_on", l.perceived_private_on),
+            perceived_commotion_on: flag("perceived_commotion_on", l.perceived_commotion_on),
+            perceived_can_on: flag("perceived_can_on", l.perceived_can_on),
             relation_fight_on: flag("relation_fight_on", l.relation_fight_on),
             cues_on: flag("cues_on", l.cues_on),
             cue_cooldown_s: g("cue_cooldown_s", l.cue_cooldown_s).clamp(0.0, 86_400.0),
@@ -3386,6 +3456,8 @@ impl Scripts {
             first_sight_gap_s: g("first_sight_gap_s", l.first_sight_gap_s).clamp(0.0, 3_600.0),
             heard_first_rethinks: flag("heard_first_rethinks", l.heard_first_rethinks),
             think_framing: flag("think_framing", l.think_framing),
+            outsider_parity: flag("outsider_parity", l.outsider_parity),
+            prompt_parity: flag("prompt_parity", l.prompt_parity),
             cue_check_s: g("cue_check_s", l.cue_check_s).clamp(0.1, 60.0),
             witness_wake_ms: g("witness_wake_ms", l.witness_wake_ms).clamp(0.0, 10_000.0),
             far_cap: g("far_cap", l.far_cap).clamp(0.0, 10_000.0),
@@ -4237,6 +4309,28 @@ fn effect(d: Dynamic) -> Result<Effect, String> {
 }
 
 #[cfg(test)]
+mod perceived_tests {
+    use super::{yielded_seen, TargetFacts};
+
+    #[test]
+    fn a_perceived_target_holds_what_is_asked_and_hides_what_it_knows() {
+        let t = TargetFacts { inv: vec![("meat".into(), 3), ("spear".into(), 1)], knows: vec!["fire".into()], sex: "female".into(), hurt_ago: 5.0, hp: 40.0, ..Default::default() };
+        let p = t.clone().perceived("berries", 2);
+        assert_eq!(p.inv, vec![("berries".to_string(), 2)]);
+        assert!(p.knows.is_empty() && p.sex.is_empty() && p.hurt_ago >= 1e9 && p.hp == 40.0);
+        assert_eq!(t.clone().perceived("meat", 0).inv, vec![("meat".to_string(), 1)]);
+        assert!(t.perceived("", 0).inv.is_empty());
+    }
+
+    #[test]
+    fn a_yield_is_seen_by_its_newest_line_about_that_one() {
+        let lines = vec![("yield".to_string(), 7, 1_000), ("attacked".to_string(), 7, 4_000), ("yield".to_string(), 7, 2_500), ("yield".to_string(), 8, 3_000)];
+        assert_eq!(yielded_seen(lines.clone(), 7, 5_000), Some(2_500.0));
+        assert_eq!(yielded_seen(lines, 9, 5_000), None);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -4730,6 +4824,36 @@ mod tests {
         let on = Scripts::new(&with_world_laws(src, &[("think_framing".into(), serde_json::json!(true))])).unwrap();
         on.validate().unwrap();
         assert!(on.laws().think_framing);
+    }
+
+    /// Perception parity for outsider/throng/heed relations: off by default, a world may turn it on.
+    #[test]
+    fn outsider_parity_is_the_world_s_law() {
+        let src = include_str!("../../scripts/skills.rhai");
+        let shipped = Scripts::new(src).unwrap();
+        assert!(!shipped.laws().outsider_parity);
+        let about: std::collections::HashMap<String, String> = shipped.laws_about().into_iter().collect();
+        assert!(about["outsider_parity"].contains("as before"), "{about:?}");
+        let on = Scripts::new(&with_world_laws(src, &[("outsider_parity".into(), serde_json::json!(true))])).unwrap();
+        on.validate().unwrap();
+        assert!(on.laws().outsider_parity);
+        let about_on: std::collections::HashMap<String, String> = on.laws_about().into_iter().collect();
+        assert!(about_on["outsider_parity"].contains("known or visible"), "{about_on:?}");
+    }
+
+    /// Perception parity for mind prompts: off by default, a world may turn it on.
+    #[test]
+    fn prompt_parity_is_the_world_s_law() {
+        let src = include_str!("../../scripts/skills.rhai");
+        let shipped = Scripts::new(src).unwrap();
+        assert!(!shipped.laws().prompt_parity);
+        let about: std::collections::HashMap<String, String> = shipped.laws_about().into_iter().collect();
+        assert!(about["prompt_parity"].contains("as before"), "{about:?}");
+        let on = Scripts::new(&with_world_laws(src, &[("prompt_parity".into(), serde_json::json!(true))])).unwrap();
+        on.validate().unwrap();
+        assert!(on.laws().prompt_parity);
+        let about_on: std::collections::HashMap<String, String> = on.laws_about().into_iter().collect();
+        assert!(about_on["prompt_parity"].contains("player of the same character"), "{about_on:?}");
     }
 
     /// A line overtaken by someone else's (first-sight-crowd): off by default, a world may set it.

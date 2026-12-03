@@ -119,6 +119,21 @@ fn laws() {
         // by someone one perceives (sight, its line, its field), as a player sees it; off, any
         // move aimed at one, seen or not (sight checked only under `fov_on`).
         perceived_threat_on: false,
+        // Perception parity: a store's contents known only as seen inside it.
+        perceived_holds_on: false,
+        // Perception parity: a sound out of sight known only by its way and band, as heard.
+        perceived_sound_on: false,
+        // Perception parity: no fact a player has no view of (being the only one alive who
+        // knows a technique, a person's scent).
+        perceived_private_on: false,
+        // Perception parity: a commotion only as seen, never through walls.
+        perceived_commotion_on: false,
+        // What a graph's `can` decides on (perception parity, docs/PERCEPTION_PARITY_AUDIT.md): on,
+        // the world as the actor perceives it, as a player's client does (another's health by its
+        // band, what it carries assumed to be what is asked, what it knows and its sex unknown, a
+        // yield only when seen, whoever struck one only when seen; a predator counts the people it
+        // sees by its prey); the act itself is still checked on the truth and refused if wrong.
+        perceived_can_on: false,
         // Whom one fights (relation-fight, docs/WORLD_RULES.md "Whom one fights"): a graph's
         // `relation: enemy`/`friend` takes what the character said (`relation_fight`), then a
         // personal relation only when it is clear (trust -25 or less or a hostile word; 25 or more
@@ -276,6 +291,16 @@ fn laws() {
         // thinking now; on, what just happened is shown beside what it perceives, and it thinks
         // about whatever matters to it now (the neutral framing, replayed as N2).
         think_framing: false,
+        // Perception parity for outsider/throng/heed relations (off as shipped): on, `outsider`
+        // requires known or visible affiliation, `count` skips throng on relation filters, and
+        // `heed` gates candidate relations on `made_out`.
+        outsider_parity: false,
+        // Perception parity for mind prompts: off, prompts carry the full scene and background as
+        // before; on, minds' prompts omit or degrade facts a player of the same character cannot
+        // perceive (others' hunger and yielded countdown, sub-windup "about to release" timing,
+        // private rhythm and join_request tables, structure contents, far kinship, and the global
+        // know_how scan behind `sole`; bond offers stay, as players see them in my_bond_offers).
+        prompt_parity: false,
         // Earshot (docs/COMMUNICATION.md §17): a person's scene says whom a line said now would
         // reach, at each way, among the people they perceive, and a player's `my_earshot` the
         // same. On as shipped since earshot-on (2026-11-13); off, neither is told.
@@ -3333,6 +3358,10 @@ fn law_about(l, name) {
         "longing_after_min" => `a grown person longs for a child ${short(l.longing_after_min)} minutes after its own birth or its youngest child's (the most nurturing sooner)`,
         "longing_food" => if l.longing_food > 0.0 { `and only while carrying at least ${short(l.longing_food)} food` } else { "whatever food it carries" },
         "relation_fight_on" => if l.relation_fight_on { "whom one fights: what one said (enemy or spare) first, then a clear feeling about them, then how one's people stand with theirs" } else { "whom one fights: how one feels about someone, if one has any feeling about them, else how one's people stand with theirs" },
+        "perceived_holds_on" => if l.perceived_holds_on { "one knows what a store holds only from looking inside it" } else { "one knows what every store holds" },
+        "perceived_sound_on" => if l.perceived_sound_on { "a sound out of sight is known only by its way and how far, as one hears it" } else { "a sound out of sight is known exactly where it is" },
+        "perceived_private_on" => if l.perceived_private_on { "no one knows whether anyone else alive knows what they know, and people do not smell" } else { "one knows whether anyone else alive knows what one knows" },
+        "perceived_commotion_on" => if l.perceived_commotion_on { "a fight or death draws only those who see it" } else { "a fight or death draws anyone within sight of it, walls or not" },
         "stranger_by_name" => if l.stranger_by_name { "in a routine, a stranger is someone whose name one does not know" } else { "in a routine, a stranger is someone one has no feelings about yet" },
         "cues_on" => if l.cues_on { "what one wrote one would watch for brings one to think when one perceives it" } else { "one thinks when something happens to one, not because one watches for it" },
         "cue_cooldown_s" => `the same thing seen again brings no new thought from what one watches for within ${short(l.cue_cooldown_s)} s`,
@@ -3341,6 +3370,8 @@ fn law_about(l, name) {
         "earshot" => if l.earshot { "one knows whom one's words would reach if one spoke now, among the people one sees" } else { "one judges for oneself whom one's words would reach" },
         "first_sight_gap_s" => `a first sight brings one to think at most once in ${short(l.first_sight_gap_s)} s`,
         "think_framing" => if l.think_framing { "a mind is shown what just happened and thinks about whatever matters to it now" } else { "a mind starts from why one is thinking now" },
+        "outsider_parity" => if l.outsider_parity { "outsider and crowd relation checks use only known or visible affiliation" } else { "outsider checks membership directly as before" },
+        "prompt_parity" => if l.prompt_parity { "a mind's prompts keep to what a player of the same character could perceive" } else { "a mind's prompts carry the full scene and background as before" },
         "heard_first_rethinks" => if l.heard_first_rethinks { "a line you decided to say to someone, when you hear another address them before you speak, waits while you think again" } else { "a line you decided to say is said when it comes due, whoever spoke to them meanwhile" },
         "cue_check_s" => `what one watches for is looked for every ${short(l.cue_check_s)} s`,
         "witness_fold_ms" => if l.witness_fold_ms > 0.0 { `what one watches of others' fights is told together every ${short(l.witness_fold_ms)} ms: every blow seen, who struck whom, how many landed, and who fell` } else { "of others' fights one is told each fight's first blow, at once" },
@@ -3416,6 +3447,7 @@ fn law_about(l, name) {
         "force_outcomes" => if l.force_outcomes { "whoever strikes, shoots or casts learns how it came out, as far as they see" } else { "a blow, shot or bolt tells its maker how it came out only when it fails, or for a few skills" },
         "alert_after_hit_s" => `a body struck within the last ${short(l.alert_after_hit_s)} s cannot fall asleep`,
         "perceived_threat_on" => if l.perceived_threat_on { "one sees a blow or a threat coming only from someone one sees" } else { "one knows of every blow or threat aimed at one, seen or not" },
+        "perceived_can_on" => if l.perceived_can_on { "one judges what one can do to another from what one sees of them" } else { "one judges what one can do to another from what is true of them" },
         "renew_in_place" => if l.renew_in_place { "a rest, a sleep or work is still seen while it is taken up again" } else { "between one rest, sleep or piece of work and the next, nothing is seen for a moment" },
         "alert_while_attacker_near" => if l.alert_while_attacker_near { "nor while the one who struck it is close and the fight is on" } else { "even with the one who struck it close by" },
         "gaze_on" => "whether creatures can change their gaze band",
