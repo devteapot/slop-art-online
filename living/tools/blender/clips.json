@@ -5,6 +5,9 @@
   "neutral": "stand#3@45",
   "gaze_target_deg": 8,
   "gaze_target_about": "The head pitch (degrees above level, + up) that animate.py's gaze levelling sets the neutral stance and every gait to, so idle and walk match; level heads show the crown to the 58° top-down camera. Chosen 8 (Neon critic, 2026-12-03, from stills of 0, 4, 8 and 12 on set 3bc912330cf8; .local/living/clip-gaze/target/CRITIC.md): it lifts idle and talk (+6.5) and walk (+8.0) just enough to keep eyes and expression readable beneath bangs from the 58° Near and Middle cameras, while avoiding the chin-up sky-gaze of 12 and keeping walk_stop peaks (+14.3) within natural posture. Re-check once the Fable heads are drawn in town.",
+  "arm_abduct_deg": 16.5,
+  "arm_twist_deg": 12,
+  "arm_tuck_about": "Upper-arm abduction from straight down (+ outward) and internal twist (+ turns the elbow outward) that animate.py's arm tuck sets the neutral stance to; stand#3@45 abducts +22.5/+21.1° and internally twists +36.8/+59.4°, bowing the elbows out and turning the right palm 43° back. Chosen 16.5/12: idle drops to ~13–14° abduction (matching walk) with elbow bow cut from +3.1/+4.6 cm to ~+0.6/+0.5 cm while keeping both hands' lateral clearance at or above baseline so hands stay clear of hips, coats and flared smocks. Applied only to J_Bip_{L,R}_UpperArm on neutral-anchored clips with a time-smoothed hanging-arm weight (1 when hanging near neutral, fading to 0 as the arm raises or bends) and gait-end fade on starts/stops, so gaits and active hand targets stay untouched.",
   "clips": [
     {"name": "stand", "prompt": "a person stands still in a relaxed neutral pose, arms hanging at the sides", "seconds": 3, "seeds": [0, 1, 2, 3], "kind": "pose"},
 

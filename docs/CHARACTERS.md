@@ -2840,6 +2840,37 @@ The Neck and the Head share the correction, each turned about its own side axis.
 
 **Stills:** residents #2 and #3 standing and talking at Near, Middle and Far, in Classic and Look-dev, with face crops, plus a walk → stop strip for each value (`.local/living/clip-gaze/target/stills/`). They wear the composed looks on the pinned set `3bc912330cf8` (main `434f4f550`). Its character types, pages and look book are byte-identical to `a7c606d204bb`'s. The head-stage heads (`living/tools/blender/found/`) are a generator whose mixes the asset view opens; they are not drawn as town residents yet.
 
+### The hanging arms' tuck
+
+(idle-elbows, laptop, 2026-12-03.) Standing characters bowed their elbows outward on every look (composed residents and all five `char-found` mixes; Neon's body review noted the idle upper arm at 53.8° local rotation from the T-pose at `@0.0 s`).
+
+**Where it came from: the Kimodo takes, not the retarget or the bake.**
+- **The retarget keeps it:** both SOMA (`somaskel77_skeleton.json`) and our skeleton (`own-clips.glb`, all 21 types, all five `found` mixes) have exact horizontal T-pose arms (`0.00°`, identity rest rotations). `Soma.frame` copies each joint's rest-relative rotation directly, and `animate.py` passes the arm chain through untouched.
+- **The neutral stance and every standing seed carry it:** in `UpperChest`'s rest-relative frame (`living/tools/characters/arm_check.py`), `stand#3@45` (the library's neutral pose) abducts the upper arms **+22.5° (L) / +21.1° (R)** from vertical (elbows **+10.7 / +10.0 cm** outside the shoulders on `man`), bends the elbows **34° / 31°**, and internally twists the upper arms **+36.8° (L) / +59.4° (R)** — turning the palms backward (−16° L / −43° R) so the bent forearms angle inward and the elbows bow **+5.1 / +6.2 cm** laterally outward from the shoulder-to-hand line. Every seed of `idle` (`s0..s3`: +19.5..+20.6° L, +18.8..+19.7° R) and `talk` (+18.3..+23.2°) inherits it; `walk` sits tighter at +15.7° / +14.4° (bow +2.4 / +2.8 cm).
+- **Pure upper-arm adduction fails:** rotating `UpperArm` inward alone leaves the elbow bow unchanged (+4.7 / +5.7 cm) and drives the hands into the thighs on all five `found` mixes (even at 4°: `woman` −4.2 / −5.1 cm at `@0 s`, `base` −1.3 / −1.6 cm).
+
+**The fix: `animate.py` tucks the neutral stance's upper arms** (`arm_plan`, `arm_measure`, `tuck_arms`, applied to `neutral` and in `library_clip` before `ease_to`). It brings `stand#3@45`'s upper-arm abduction and internal twist down to `clips.json`'s `arm_abduct_deg` (**16.5°**) and `arm_twist_deg` (**12°**; `--arm-abduct-deg` and `--arm-twist-deg` override), modifying only `J_Bip_{L,R}_UpperArm`:
+- **Combined adduction + external untwist** moves the elbows inward while rotating the bent forearms forward so the palms face inward (+11° / +9°) and both hands keep their lateral clearance from hips, coats and flared smocks.
+- **Time-smoothed hanging-arm mask** (`smooth_weights`, `r = 8` frames): weight is 1 while an arm hangs near neutral (upper arm within 26° of straight down, elbow bent under 36°), fading smoothly to 0 as the arm lifts (60°) or bends (70°), and fading to 0 at gait ends on starts/stops (`walk_start`, `walk_stop`, `run_start`, `run_stop`). So all 39 gaits (`walk`, `run`, `sneak`, directional/speed variants), `attack`, `jump_forward*`, `sit_idle`, `sit_ground` and active hand targets (`eat`, `work`, `bow_shoot`, `talk` gestures) stay untouched (worst angular-jerk delta across all 44 neutral-tied clips is +0.6°). Entries with `"arms": "keep"` stay untouched.
+
+**Measured on `man`** (`arm_check.py BEFORE --against AFTER`, 87 clips, laptop full library; `.local/living/idle-elbows/arm-before-after.{txt,json}`):
+
+| Clip | Abduction L/R (before → after) | Elbow-from-shoulder cm L/R | Bow cm L/R (before → after) |
+|---|---|---|---|
+| `idle` | +19.5/+18.8° → +13.5/+14.3° | +9.3/+9.0 → +6.5/+6.9 | +3.1/+4.6 → +0.8/+0.6 |
+| `nod` / `shake_head` | +22.5/+21.1° → +16.5/+16.5° | +10.7/+10.0 → +7.9/+7.9 | +5.1/+6.2 → +2.3/+2.0 |
+| `idle_look` | +21.1/+77.0° → +15.2/+75.2° | +10.0/+15.0 → +7.3/+14.1 | +2.0/+14.0 → +0.2/+12.6 |
+| `talk` | +20.9/+21.4° → +18.2/+19.3° | +9.8/+10.1 → +8.6/+9.1 | +3.2/+7.4 → +2.0/+5.3 |
+| `listen` | +17.9/+37.5° → +11.9/+35.9° | +8.6/+12.9 → +5.8/+12.1 | +2.7/+10.9 → −0.1/+9.3 |
+| `wave` | +19.6/+50.8° → +13.7/+48.4° | +9.4/+17.7 → +6.6/+16.7 | +2.3/+7.6 → +0.2/+5.4 |
+| `walk_start` | +18.0/+18.7° → +15.0/+16.4° | +8.5/+8.8 → +7.1/+7.7 | +3.1/+3.9 → +1.8/+1.8 |
+| `walk_stop` | +20.6/+19.4° → +17.6/+17.1° | +9.8/+9.0 → +8.4/+8.0 | +3.1/+4.4 → +1.9/+2.5 |
+| `walk` / `run` (all 39 gaits) | unchanged (0.00°) | unchanged | unchanged |
+
+- **Only `J_Bip_L_UpperArm` and `J_Bip_R_UpperArm` change:** `clips_compare.py` reports 0.00° on every other bone and 0.0 cm on `J_Bip_C_Hips` across all 87 clips (and 0.00° on all 39 gaits). `marker_check.py` is line-for-line identical (39 gaits, 0 errors, 35 warnings), `gaze_check.py` is unchanged, and `foot_slide.py` on the look-dev ramp (0 → 4.5 m/s, 2 runs an arm interleaved) agrees within run-to-run spread.
+- **On screen:** composed residents (coats and flared smocks, pinned set `967595453195`) and `char-found` characters (`found-play-28f6e7c5.tar.gz`, `LIVING_GAME_FOUND=me=woman,residents=3`) standing and talking at Near and Middle (`.local/living/idle-elbows/stills/`, `.agents/skills/verify-ui/references/validation/2026-12-03-0945-idle-elbows.md`). `check.py look-walk seat`: 120/120 passed.
+- **For the render asset set:** `animate.py` and `clips.json` are generator inputs, so dev-box must rebuild and pin the render set after merge.
+
 ## KTX2 pictures in the client (looks-tex-1-client, 2026-11-12)
 
 The client half of [Pictures as KTX2](#pictures-as-ktx2) (that section's "What the client needs" is the spec; the bundle side is dev-box's `looks-tex-1`). A PNG bundle (`pictures: png`, or any bundle before it) loads exactly as before.

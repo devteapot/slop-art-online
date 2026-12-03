@@ -61,6 +61,7 @@ characters/skeleton_check.py
 characters/pictures_selftest.py
 characters/ortho_selftest.py
 # characters: measurements, comparisons and check pages
+characters/arm_check.py
 characters/bone_reach.py
 characters/cage_accept.py
 characters/cage_accept_selftest.py
