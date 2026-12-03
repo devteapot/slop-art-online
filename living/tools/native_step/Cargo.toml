@@ -16,6 +16,8 @@ spacetimedb = { version = "=2.14.1", features = ["unstable", "test-utils"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
+anyhow = "1"
+blake3 = "1"
 # Pin icu_* to 2.1.1 because spacetimedb-core 2.14.1 -> v8 145 -> temporal_rs 0.1.2
 # enables icu_calendar's `unstable` feature, which had breaking API changes in 2.2/2.3.
 icu_calendar = "=2.1.1"

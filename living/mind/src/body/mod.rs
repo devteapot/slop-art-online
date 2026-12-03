@@ -30,7 +30,7 @@ pub mod net;
 pub mod policy;
 
 use anyhow::{anyhow, Context, Result};
-use encode::{BodyRow, BriefView, CueRow, FighterRow, Observation, SeenRow, SkillRow, SlotView, VitalsRow};
+use encode::{BodyRow, BriefView, CueRow, FighterRow, InventoryRow, Observation, SeenRow, SkillRow, SlotView, VitalsRow};
 use living_bindings::*;
 use policy::{Intent, Memory, Policy};
 use serde_json::json;
@@ -124,8 +124,12 @@ pub async fn main(server: String, db: String, token: String) -> Result<()> {
     if let Some(c) = capture.as_mut() {
         c.write("layout", json!({
             "encoded": encode::LEN,
+            "global_len": encode::GLOBAL_LEN,
+            "entity_dim": encode::ENTITY_DIM,
             "own": encode::OWN,
             "own_fields": encode::OWN_FIELDS,
+            "item_stats": encode::ITEM_STATS,
+            "item_stat_fields": encode::ITEM_STAT_FIELDS,
             "slot": encode::SLOT,
             "others": encode::OTHERS,
             "cue": encode::CUE,
@@ -319,6 +323,7 @@ async fn open(server: &str, db: &str, control: &DbConnection, actor: u32, record
                 "SELECT * FROM my_body",
                 "SELECT * FROM my_fighter",
                 "SELECT * FROM my_vitals",
+                "SELECT * FROM my_inventory",
                 "SELECT * FROM my_readiness",
                 "SELECT * FROM my_skill_uses",
                 "SELECT * FROM my_combat",
@@ -423,6 +428,12 @@ fn observe(control: &DbConnection, actor: u32, s: &Session, now: u64) -> Observa
             aim: k.aim.clone(),
         })
         .collect();
+    let inventory: Vec<InventoryRow> = c
+        .db
+        .my_inventory()
+        .iter()
+        .map(|inv| InventoryRow { owner: inv.owner, item: inv.item.clone(), qty: inv.qty })
+        .collect();
     Observation {
         now_ms: now,
         me: actor,
@@ -430,6 +441,8 @@ fn observe(control: &DbConnection, actor: u32, s: &Session, now: u64) -> Observa
         body: me.as_ref().map(moving_row),
         own_fighter: c.db.my_fighter().iter().next().map(|f| fighter_row(&f)),
         vitals,
+        inventory,
+        item_defs: Vec::new(),
         busy_until: readiness.as_ref().map_or(0, |r| r.busy_until),
         others: others.into_values().collect(),
         seen: seen.into_values().collect(),
@@ -728,11 +741,12 @@ pub async fn observe_main(server: String, db: String, token: String, manifest_pa
                 // delivered perceived scene. Pair the pre-action self state (`prev.encoded[..OWN]`)
                 // with `v[OWN..]` so the observation reflects what a player-path controller perceives
                 // right before pressing or releasing.
+                let target_off = encode::OWN + encode::ITEM_STATS;
                 let mut obs_vec = prev.encoded.clone();
                 let mut same_tick_cue = false;
                 if let Some((sk, ..)) = &intent.press {
-                    if (sk == "dodge" || sk == "block") && obs_vec[encode::OWN + 8] <= 0.0 && v[encode::OWN + 8] > 0.0 && v[encode::OWN + 10] > 0.5 {
-                        obs_vec[encode::OWN..].copy_from_slice(&v[encode::OWN..]);
+                    if (sk == "dodge" || sk == "block") && obs_vec[target_off + 8] <= 0.0 && v[target_off + 8] > 0.0 && v[target_off + 10] > 0.5 {
+                        obs_vec[target_off..].copy_from_slice(&v[target_off..]);
                         same_tick_cue = true;
                     }
                 }
@@ -740,9 +754,9 @@ pub async fn observe_main(server: String, db: String, token: String, manifest_pa
                     // Guard just dropped between `prev` and `now` (e.g., right after the foe's
                     // blow landed at 750 ms while the foe's Fighter row is still in 300 ms
                     // recovery). Pair pre-drop own guard state (advancing `guard_elapsed_s` to the
-                    // drop instant) with `v[OWN..]` (carrying the post-impact RELEASE/GUARDED cue)
+                    // drop instant) with `v[target_off..]` (carrying the post-impact RELEASE/GUARDED cue)
                     // so the clone never learns to release 1 tick (~67 ms) before impact!
-                    obs_vec[encode::OWN..].copy_from_slice(&v[encode::OWN..]);
+                    obs_vec[target_off..].copy_from_slice(&v[target_off..]);
                     obs_vec[10] = (obs_vec[10] + now.saturating_sub(prev.now_ms) as f32 / 1000.0).min(10.0);
                     same_tick_cue = true;
                 }
@@ -762,10 +776,10 @@ pub async fn observe_main(server: String, db: String, token: String, manifest_pa
                         "encoded": obs_vec, "len": encode::LEN, "memory": before, "memory_after": ob.memory.flat(), "flat": flat,
                         "intent_encoded": encoded_intent,
                         "audit": {
-                            "target_delivered": obs_vec[encode::OWN] > 0.5,
-                            "target_act": obs_vec[encode::OWN + 8],
-                            "target_elapsed_s": obs_vec[encode::OWN + 9],
-                            "target_at_me": obs_vec[encode::OWN + 10] > 0.5,
+                            "target_delivered": obs_vec[target_off] > 0.5,
+                            "target_act": obs_vec[target_off + 8],
+                            "target_elapsed_s": obs_vec[target_off + 9],
+                            "target_at_me": obs_vec[target_off + 10] > 0.5,
                             "guard_active": obs_vec[9] > 0.5,
                             "guard_elapsed_s": obs_vec[10],
                             "stamina_frac": obs_vec[6],

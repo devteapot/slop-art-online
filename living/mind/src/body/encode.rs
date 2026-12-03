@@ -1,10 +1,10 @@
-//! What a body controller observes and how it is encoded (docs/NEURAL_BODY.md §1, "Built (pilot
-//! plumbing)").
+//! What a body controller observes and how it is encoded (docs/NEURAL_BODY.md §1,
+//! docs/NEURAL_BODY_ROUND2.md §2).
 //!
 //! [`Observation`] is built only from the rows a player's client is delivered for its own character:
-//! `my_body`, `my_fighter`, `my_vitals`, `my_readiness`, `seen_bodies`, `seen_characters`,
-//! `seen_fighters`, `my_combat` and the public `skill_card`. The encoder reads nothing else, and
-//! drops on purpose:
+//! `my_body`, `my_fighter`, `my_vitals`, `my_readiness`, `my_inventory`, `seen_bodies`,
+//! `seen_characters`, `seen_fighters`, `my_combat` and the public `skill_card`. The encoder reads
+//! nothing else, and drops on purpose:
 //! - creatures not in the delivered scene (`seen_bodies`): a fighter, a projection or a cue naming
 //!   someone without a delivered body contributes no live features;
 //! - other creatures' `vitals` or `own_fighter` rows: only `id == o.me` is read (defence in depth;
@@ -12,21 +12,47 @@
 //! - other creatures' `release_ms` (a future time from the authority's schedule): only how long a
 //!   visible move has been under way (`now - act_ms`) and what it is;
 //! - raw identity: ids and names only match the delegated target, never enter the vector;
-//! - feed rows addressed to another viewer (defence in depth; the view already filters them).
+//! - feed rows addressed to another viewer (defence in depth; the view already filters them);
+//! - raw item IDs: carried items from `my_inventory` are projected through a numeric stat table
+//!   derived from `skills.rhai` `items()` (weapon damage/reach/windup, ranged readiness, ammo,
+//!   food nutrition, armor/garment, fuel/utility) rather than one-hot item IDs.
 //!
-//! Slots are bounded: the character itself, the target, [`OTHERS`] nearest others, [`CUES`] recent
-//! cues and the brief's typed values, in a fixed-length vector ([`LEN`]).
+//! Round 2 encodes:
+//! - `global`: fixed-length self + item-stat + cue + brief vector ([`GLOBAL_LEN`] = 68);
+//! - `entities`: variable-length list of all perceived entities (`ENTITY_DIM` = 13 each), fed
+//!   through a permutation-invariant shared per-entity MLP + max-pool in `RoleNet`;
+//! - `mask`: [`ActionMask`] computed strictly from player-delivered `my_vitals`, `my_readiness`,
+//!   `my_fighter` and `skill_card`.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Nearest others encoded beside the target.
+/// Nearest others encoded in the legacy flat vector (`encode()`).
 pub const OTHERS: usize = 3;
 /// Recent cues from the combat feed.
 pub const CUES: usize = 4;
 /// Skills in the delegated scope whose readiness and affordability are encoded.
 pub const SKILLS: usize = 4;
-/// A creature slot's features.
+/// Categorical skill head classes: `[none, slot_0, slot_1, slot_2, slot_3, release_block]`.
+pub const SKILL_CLASSES: usize = 6;
+/// A creature slot's legacy features (for flat capture summaries).
 pub const SLOT: usize = 12;
+/// A perceived entity's per-entity feature vector for the shared MLP + max-pool:
+/// `[present, is_target, dx, dy, dist, vx, vy, facing_me, health, act, act_elapsed_s, at_me, age_s]`.
+pub const ENTITY_DIM: usize = 13;
+/// Numeric item-stat features projected from `my_inventory` + `skills.rhai` `items()`.
+pub const ITEM_STATS: usize = 8;
+/// Names of the item-stat features.
+pub const ITEM_STAT_FIELDS: [&str; ITEM_STATS] = [
+    "melee_dmg_norm",
+    "melee_reach_norm",
+    "melee_windup_norm",
+    "ranged_ready",
+    "ammo_norm",
+    "food_nutrition_norm",
+    "armor_garment",
+    "utility_fuel_norm",
+];
 /// The character's own features: hp, vx, vy, own_act, own_release_rem_s, busy_rem_s,
 /// stamina_frac, stamina_rate_norm, focus_frac, guard_active, guard_elapsed_s,
 /// skill_ready_rem_s[SKILLS], skill_usable[SKILLS].
@@ -58,12 +84,17 @@ pub const CUE: usize = 6;
 /// The brief's features: goal (3), stance (3), risk, style, present, then its traits (the
 /// character's individuality; `living_rules::body::MAX_TRAITS`, zero-padded).
 pub const BRIEF: usize = 9 + living_rules::body::MAX_TRAITS;
-/// The vector's length.
-pub const LEN: usize = OWN + SLOT * (1 + OTHERS) + CUE * CUES + BRIEF;
+/// Fixed-length global vector (everything except the variable-size perceived entity set):
+/// `OWN` (19) + `ITEM_STATS` (8) + `CUE * CUES` (24) + `BRIEF` (17) = 68.
+pub const GLOBAL_LEN: usize = OWN + ITEM_STATS + CUE * CUES + BRIEF;
+/// Legacy flat vector length (for flat capture records / backward-compatible inspection).
+pub const LEN: usize = OWN + ITEM_STATS + SLOT * (1 + OTHERS) + CUE * CUES + BRIEF;
 /// Distances are told in units of this many metres.
 const METRES: f32 = 10.0;
 /// Reference stamina refill rate (points/s) for normalizing `stamina_rate`.
 const STAMINA_RATE_REF: f32 = 25.0;
+/// Shipped `stamina_resume` threshold from `skills.rhai` (minimum stamina to start/resume a run).
+pub const STAMINA_RESUME: f32 = 30.0;
 
 /// One creature's body as delivered (`Moving`).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -127,6 +158,111 @@ pub struct SkillRow {
     pub pool: String,
     /// How the skill is aimed (`skill_card.aim`: `"facing"` for a held guard, `"dash"`, ...).
     pub aim: String,
+}
+
+/// One row of the character's own inventory (`my_inventory`). Only `owner == o.me` is read.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct InventoryRow {
+    pub owner: u64,
+    pub item: String,
+    pub qty: u32,
+}
+
+/// Numeric item properties from a world's `skills.rhai` `items()` / combat rules, allowing zero-shot
+/// transfer to unseen item names without one-hot item IDs.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ItemDef {
+    pub name: String,
+    pub melee_dmg: f32,
+    pub melee_reach: f32,
+    pub melee_windup_s: f32,
+    pub is_bow: bool,
+    pub is_ammo: bool,
+    pub food_nutrition: f32,
+    pub armor_rating: f32,
+    pub utility_fuel: f32,
+}
+
+/// Lookup shipped `skills.rhai` item stats by item name (with optional world overrides in `defs`).
+pub fn item_stat_of(name: &str, defs: &[ItemDef]) -> ItemDef {
+    if let Some(d) = defs.iter().find(|d| d.name == name) {
+        return d.clone();
+    }
+    match name {
+        // Weapons (`skills.rhai` `dmg_spear: 9.0`, `dmg_strike_spear: 8.0`, spear reach 2.3 m, windup 750 ms)
+        "spear" => ItemDef { name: name.into(), melee_dmg: 9.0, melee_reach: 2.3, melee_windup_s: 0.75, ..Default::default() },
+        "bow" => ItemDef { name: name.into(), is_bow: true, ..Default::default() },
+        "arrow" => ItemDef { name: name.into(), is_ammo: true, ..Default::default() },
+        // Foods (`skills.rhai` `items()` group: "food")
+        "berries" => ItemDef { name: name.into(), food_nutrition: 15.0, ..Default::default() },
+        "fish" | "meat" => ItemDef { name: name.into(), food_nutrition: 25.0, ..Default::default() },
+        "cooked_fish" | "cooked_meat" => ItemDef { name: name.into(), food_nutrition: 40.0, ..Default::default() },
+        "smoked_fish" | "smoked_meat" => ItemDef { name: name.into(), food_nutrition: 45.0, ..Default::default() },
+        // Garments / armor
+        "armor" => ItemDef { name: name.into(), armor_rating: 1.0, ..Default::default() },
+        "cloak" => ItemDef { name: name.into(), armor_rating: 0.4, ..Default::default() },
+        // Fuel & utility tools
+        "wood" => ItemDef { name: name.into(), utility_fuel: 1.0, ..Default::default() },
+        "salve" => ItemDef { name: name.into(), utility_fuel: 2.0, ..Default::default() },
+        "torch" => ItemDef { name: name.into(), utility_fuel: 1.0, ..Default::default() },
+        "axe" => ItemDef { name: name.into(), melee_dmg: 5.5, melee_reach: 1.8, melee_windup_s: 0.70, utility_fuel: 0.5, ..Default::default() },
+        "pick" => ItemDef { name: name.into(), melee_dmg: 5.0, melee_reach: 1.8, melee_windup_s: 0.70, utility_fuel: 0.5, ..Default::default() },
+        _ => ItemDef { name: name.into(), ..Default::default() },
+    }
+}
+
+/// Project the character's own inventory rows into [`ITEM_STATS`] bounded numeric features.
+/// Ignores any inventory row whose `owner != o.me` (defence in depth).
+pub fn encode_item_stats(o: &Observation) -> [f32; ITEM_STATS] {
+    // Bare-handed baseline (`blow_person: 4.0`, bare reach 1.6 m, bare heavy windup 650 ms).
+    let mut best_dmg = 4.0f32;
+    let mut best_reach = 1.6f32;
+    let mut best_windup = 0.65f32;
+    let mut has_bow = false;
+    let mut ammo = 0.0f32;
+    let mut food = 0.0f32;
+    let mut armor = 0.0f32;
+    let mut utility = 0.0f32;
+
+    for row in &o.inventory {
+        if row.owner != o.me as u64 || row.qty == 0 {
+            continue;
+        }
+        let d = item_stat_of(&row.item, &o.item_defs);
+        if d.melee_dmg > best_dmg || (d.melee_dmg == best_dmg && d.melee_reach > best_reach) {
+            best_dmg = d.melee_dmg;
+            best_reach = d.melee_reach.max(best_reach);
+            if d.melee_windup_s > 0.0 {
+                best_windup = d.melee_windup_s;
+            }
+        }
+        if d.is_bow {
+            has_bow = true;
+        }
+        if d.is_ammo {
+            ammo += row.qty as f32;
+        }
+        if d.food_nutrition > 0.0 {
+            food += d.food_nutrition * row.qty as f32;
+        }
+        if d.armor_rating > armor {
+            armor = d.armor_rating;
+        }
+        if d.utility_fuel > 0.0 {
+            utility += d.utility_fuel * row.qty as f32;
+        }
+    }
+
+    [
+        (best_dmg / 15.0).clamp(0.0, 2.0),
+        (best_reach / 3.0).clamp(0.0, 2.0),
+        best_windup.clamp(0.0, 2.0),
+        if has_bow && ammo >= 1.0 { 1.0 } else { 0.0 },
+        (ammo / 30.0).clamp(0.0, 1.0),
+        (food / 100.0).clamp(0.0, 1.0),
+        armor.clamp(0.0, 1.0),
+        (utility / 10.0).clamp(0.0, 1.0),
+    ]
 }
 
 /// The character's own vitals as delivered (`my_vitals`). Only the row with `id == o.me` is read.
@@ -195,6 +331,71 @@ pub struct SlotView {
     pub skills: Vec<String>,
 }
 
+/// Player-equivalent action mask derived strictly from `my_vitals`, `my_readiness`, `my_fighter`
+/// and `skill_card` (never from hidden or other-creature state).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActionMask {
+    /// `[none, slot_0, slot_1, slot_2, slot_3, release_block]`.
+    pub skill_allowed: [bool; SKILL_CLASSES],
+    /// True when stamina >= `stamina_resume` (or vitals absent), false when too low to start/resume running.
+    pub run_allowed: bool,
+}
+
+impl Default for ActionMask {
+    fn default() -> Self {
+        Self {
+            skill_allowed: [true, true, true, true, true, true],
+            run_allowed: true,
+        }
+    }
+}
+
+impl ActionMask {
+    /// Compute the strict player-equivalent action mask from `o` and `slot`.
+    pub fn from_obs(o: &Observation, slot: &SlotView) -> Self {
+        let own_vitals = o.vitals.iter().find(|v| v.id == o.me);
+        let stamina_now = own_vitals.map(|v| v.stamina_at(o.now_ms));
+        let focus_now = own_vitals.map(|v| v.focus_at(o.now_ms));
+        let own = o.own_fighter.as_ref().filter(|f| f.id == o.me && f.act != 0 && f.until_ms > o.now_ms);
+        let is_guard = own.is_some_and(|f| o.skills.iter().any(|k| k.code == f.act && k.aim == "facing"));
+
+        let mut skill_allowed = [false; SKILL_CLASSES];
+        skill_allowed[0] = true; // "none" is always legal
+        for i in 0..SKILLS {
+            let Some(skill_name) = slot.skills.get(i) else {
+                continue;
+            };
+            let Some(k) = o.skills.iter().find(|r| &r.skill == skill_name) else {
+                continue;
+            };
+            let ready = k.ready_ms <= o.now_ms;
+            let not_busy = o.busy_until <= o.now_ms || k.aim == "dash";
+            let affordable = match (own_vitals, k.pool.as_str()) {
+                (Some(_), "focus") => focus_now.unwrap_or(0.0) >= k.cost,
+                (Some(_), _) => stamina_now.unwrap_or(0.0) >= k.cost,
+                (None, _) => true,
+            };
+            // Don't re-press a held guard (`block`) while already actively guarding.
+            let not_redundant_guard = !(k.aim == "facing" && is_guard);
+            skill_allowed[1 + i] = ready && not_busy && affordable && not_redundant_guard;
+        }
+        // `release_block` is legal only while actively holding guard and "block" is in scope.
+        skill_allowed[5] = is_guard && slot.skills.iter().any(|s| s == "block");
+
+        let run_allowed = stamina_now.is_none_or(|s| s >= STAMINA_RESUME);
+        Self { skill_allowed, run_allowed }
+    }
+}
+
+/// Structured observation encoding for `RoleNet` v2: fixed global vector + variable-length
+/// perceived entity set + player-equivalent action mask.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EncodedObs {
+    pub global: Vec<f32>,
+    pub entities: Vec<[f32; ENTITY_DIM]>,
+    pub mask: ActionMask,
+}
+
 /// One decision's inputs, from the delivered rows only.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Observation {
@@ -206,6 +407,10 @@ pub struct Observation {
     pub own_fighter: Option<FighterRow>,
     /// Delivered `my_vitals` rows (only `id == me` is ever read).
     pub vitals: Vec<VitalsRow>,
+    /// Delivered `my_inventory` rows (only `owner == me` is ever read).
+    pub inventory: Vec<InventoryRow>,
+    /// Optional world-script item stat overrides (`skills.rhai` `items()`).
+    pub item_defs: Vec<ItemDef>,
     pub busy_until: u64,
     pub others: Vec<BodyRow>,
     pub seen: Vec<SeenRow>,
@@ -238,47 +443,62 @@ fn one_hot(out: &mut Vec<f32>, words: &[&str], w: &str) {
     }
 }
 
-/// A creature slot: present, where it is relative to me (units of 10 m), how it moves, whether it
-/// faces me, its health as I can tell it, what visible move it is in and for how long, whether that
-/// move is aimed at me, and how old its delivered row is.
-fn creature(out: &mut Vec<f32>, o: &Observation, b: Option<&BodyRow>, seen: &HashMap<u32, &SeenRow>, fighters: &HashMap<u32, &FighterRow>) {
-    let start = out.len();
-    let (Some(b), Some(here)) = (b, o.here()) else {
-        out.extend(std::iter::repeat_n(0.0, SLOT));
-        return;
-    };
+fn sanitize(v: &mut [f32]) {
+    for x in v.iter_mut() {
+        if !x.is_finite() {
+            *x = 0.0;
+        }
+    }
+}
+
+/// Encode one perceived entity into [`ENTITY_DIM`] features for the shared per-entity MLP.
+fn entity_vec(
+    o: &Observation,
+    here: (f32, f32),
+    b: &BodyRow,
+    is_target: bool,
+    seen: &HashMap<u32, &SeenRow>,
+    fighters: &HashMap<u32, &FighterRow>,
+) -> [f32; ENTITY_DIM] {
     let at = Observation::at(b, o.now_ms);
     let (dx, dy) = (at.0 - here.0, at.1 - here.1);
     let dist = dx.hypot(dy).max(1e-3);
-    out.push(1.0);
-    out.push(dx / METRES);
-    out.push(dy / METRES);
-    out.push(dist / METRES);
-    out.push(b.vx / METRES);
-    out.push(b.vy / METRES);
-    // Facing me: the cosine between its heading and the way to me.
-    out.push((b.heading.cos() * -dx + b.heading.sin() * -dy) / dist);
-    let health = seen.get(&b.id).filter(|s| s.band != 255 && s.max_hp > 0.0).map_or(-1.0, |s| (s.hp / s.max_hp).clamp(0.0, 1.0));
-    out.push(health);
+    let facing_me = (b.heading.cos() * -dx + b.heading.sin() * -dy) / dist;
+    let health = seen
+        .get(&b.id)
+        .filter(|s| s.band != 255 && s.max_hp > 0.0)
+        .map_or(-1.0, |s| (s.hp / s.max_hp).clamp(0.0, 1.0));
     let f = fighters.get(&b.id).filter(|f| f.act != 0 && f.until_ms > o.now_ms);
-    out.push(f.map_or(0.0, |f| f.act as f32 / 16.0));
-    // How long its visible move has been under way: never when it will be released.
-    out.push(f.map_or(0.0, |f| o.now_ms.saturating_sub(f.act_ms) as f32 / 1000.0));
-    out.push(f.map_or(0.0, |f| if f.target == o.me { 1.0 } else { 0.0 }));
-    out.push((o.now_ms.saturating_sub(b.t_ms) as f32 / 1000.0).min(10.0));
-    debug_assert_eq!(out.len() - start, SLOT);
+    let mut e = [
+        1.0,
+        if is_target { 1.0 } else { 0.0 },
+        dx / METRES,
+        dy / METRES,
+        dist / METRES,
+        b.vx / METRES,
+        b.vy / METRES,
+        facing_me,
+        health,
+        f.map_or(0.0, |f| f.act as f32 / 16.0),
+        // How long its visible move has been under way: never when it will be released.
+        f.map_or(0.0, |f| o.now_ms.saturating_sub(f.act_ms) as f32 / 1000.0),
+        f.map_or(0.0, |f| if f.target == o.me { 1.0 } else { 0.0 }),
+        (o.now_ms.saturating_sub(b.t_ms) as f32 / 1000.0).min(10.0),
+    ];
+    sanitize(&mut e);
+    e
 }
 
-/// The observation as the fixed-length vector a policy reads ([`LEN`] values, all finite).
-pub fn encode(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> Vec<f32> {
-    let mut out = Vec::with_capacity(LEN);
-    // Only creatures delivered in the scene, never the character itself among the others.
+/// Encode `own` (`OWN` floats), `item_stats` (`ITEM_STATS` floats), `cues` (`CUES * CUE`), and
+/// `brief` (`BRIEF` floats) into `global` (`GLOBAL_LEN` floats), plus all perceived entities and
+/// the player-equivalent [`ActionMask`].
+pub fn encode_structured(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> EncodedObs {
+    let mut global = Vec::with_capacity(GLOBAL_LEN);
     let delivered: HashMap<u32, &BodyRow> = o.others.iter().filter(|b| b.id != o.me).map(|b| (b.id, b)).collect();
     let seen: HashMap<u32, &SeenRow> = o.seen.iter().filter(|s| delivered.contains_key(&s.id) || s.id == o.me).map(|s| (s.id, s)).collect();
     let fighters: HashMap<u32, &FighterRow> = o.fighters.iter().filter(|f| delivered.contains_key(&f.id)).map(|f| (f.id, f)).collect();
-    // Own: health, motion, own move and windup release (0 for a held guard, which has no scheduled
-    // release), recovery busy time, own vitals (`my_vitals`, filtered to `id == o.me`), guard hold
-    // state & elapsed duration, and per-skill cooldown + readiness/affordability.
+
+    // 1. Own features (`OWN` = 19)
     let own_vitals = o.vitals.iter().find(|v| v.id == o.me);
     let own_seen = o.seen.iter().find(|s| s.id == o.me);
     let hp_frac = own_vitals
@@ -286,24 +506,24 @@ pub fn encode(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> Ve
         .map(|v| (v.hp / v.max_hp).clamp(0.0, 1.0))
         .or_else(|| own_seen.filter(|s| s.max_hp > 0.0).map(|s| (s.hp / s.max_hp).clamp(0.0, 1.0)))
         .unwrap_or(-1.0);
-    out.push(hp_frac);
-    out.push(o.body.as_ref().map_or(0.0, |b| b.vx / METRES));
-    out.push(o.body.as_ref().map_or(0.0, |b| b.vy / METRES));
+    global.push(hp_frac);
+    global.push(o.body.as_ref().map_or(0.0, |b| b.vx / METRES));
+    global.push(o.body.as_ref().map_or(0.0, |b| b.vy / METRES));
     let own = o.own_fighter.as_ref().filter(|f| f.id == o.me && f.act != 0 && f.until_ms > o.now_ms);
     let is_guard = own.is_some_and(|f| o.skills.iter().any(|k| k.code == f.act && k.aim == "facing"));
-    out.push(own.map_or(0.0, |f| f.act as f32 / 16.0));
-    out.push(if is_guard { 0.0 } else { own.map_or(0.0, |f| f.release_ms.saturating_sub(o.now_ms) as f32 / 1000.0) });
-    out.push(o.busy_until.saturating_sub(o.now_ms) as f32 / 1000.0);
+    global.push(own.map_or(0.0, |f| f.act as f32 / 16.0));
+    global.push(if is_guard { 0.0 } else { own.map_or(0.0, |f| f.release_ms.saturating_sub(o.now_ms) as f32 / 1000.0) });
+    global.push(o.busy_until.saturating_sub(o.now_ms) as f32 / 1000.0);
     let stamina_now = own_vitals.map(|v| v.stamina_at(o.now_ms));
     let focus_now = own_vitals.map(|v| v.focus_at(o.now_ms));
-    out.push(own_vitals.filter(|v| v.stamina_max > 0.0).map_or(-1.0, |v| (stamina_now.unwrap_or(0.0) / v.stamina_max).clamp(0.0, 1.0)));
-    out.push(own_vitals.map_or(0.0, |v| (v.effective_stamina_rate(o.now_ms) / STAMINA_RATE_REF).clamp(-1.0, 1.0)));
-    out.push(own_vitals.filter(|v| v.focus_max > 0.0).map_or(-1.0, |v| (focus_now.unwrap_or(0.0) / v.focus_max).clamp(0.0, 1.0)));
-    out.push(if is_guard { 1.0 } else { 0.0 });
-    out.push(if is_guard { own.map_or(0.0, |f| (o.now_ms.saturating_sub(f.act_ms) as f32 / 1000.0).min(10.0)) } else { 0.0 });
+    global.push(own_vitals.filter(|v| v.stamina_max > 0.0).map_or(-1.0, |v| (stamina_now.unwrap_or(0.0) / v.stamina_max).clamp(0.0, 1.0)));
+    global.push(own_vitals.map_or(0.0, |v| (v.effective_stamina_rate(o.now_ms) / STAMINA_RATE_REF).clamp(-1.0, 1.0)));
+    global.push(own_vitals.filter(|v| v.focus_max > 0.0).map_or(-1.0, |v| (focus_now.unwrap_or(0.0) / v.focus_max).clamp(0.0, 1.0)));
+    global.push(if is_guard { 1.0 } else { 0.0 });
+    global.push(if is_guard { own.map_or(0.0, |f| (o.now_ms.saturating_sub(f.act_ms) as f32 / 1000.0).min(10.0)) } else { 0.0 });
     for i in 0..SKILLS {
         let k = slot.skills.get(i).and_then(|s| o.skills.iter().find(|r| &r.skill == s));
-        out.push(k.map_or(-1.0, |k| k.ready_ms.saturating_sub(o.now_ms) as f32 / 1000.0));
+        global.push(k.map_or(-1.0, |k| k.ready_ms.saturating_sub(o.now_ms) as f32 / 1000.0));
     }
     for i in 0..SKILLS {
         let k = slot.skills.get(i).and_then(|s| o.skills.iter().find(|r| &r.skill == s));
@@ -317,12 +537,82 @@ pub fn encode(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> Ve
             };
             if ready && not_busy && affordable { 1.0 } else { 0.0 }
         });
-        out.push(usable);
+        global.push(usable);
     }
-    // The target: the delegated leaf's, else the brief's.
+
+    // 2. Item stat table features (`ITEM_STATS` = 8, from `my_inventory` only)
+    global.extend_from_slice(&encode_item_stats(o));
+
+    // 3. Recent cues addressed to me (`CUES * CUE` = 24)
+    let mut cues: Vec<&CueRow> = o.cues.iter().filter(|c| c.viewer == o.viewer && c.at_ms <= o.now_ms).collect();
+    cues.sort_by_key(|c| std::cmp::Reverse(c.at_ms));
+    for i in 0..CUES {
+        match cues.get(i) {
+            Some(c) => {
+                global.push(1.0);
+                global.push(c.kind as f32 / 16.0);
+                global.push(if c.actor == o.me { 1.0 } else if c.target == o.me { -1.0 } else { 0.0 });
+                global.push(c.skill as f32 / 16.0);
+                global.push(c.amount.clamp(-100.0, 100.0) / 100.0);
+                global.push((o.now_ms - c.at_ms) as f32 / 1000.0);
+            }
+            None => global.extend(std::iter::repeat_n(0.0, CUE)),
+        }
+    }
+
+    // 4. The brief's typed values (`BRIEF` = 17; an expired brief is none)
+    let b = brief.filter(|b| !b.goal.is_empty() && b.expires_ms > o.now_ms);
+    one_hot(&mut global, living_rules::graph::DELEGATE_GOALS, b.map_or(slot.goal.as_str(), |b| b.goal.as_str()));
+    one_hot(&mut global, living_rules::body::STANCES, b.map_or("", |b| b.stance.as_str()));
+    global.push(b.map_or(0.5, |b| b.risk));
+    global.push(b.map_or(0.5, |b| b.style));
+    global.push(if b.is_some() { 1.0 } else { 0.0 });
+    for i in 0..living_rules::body::MAX_TRAITS {
+        global.push(b.and_then(|b| b.traits.get(i).copied()).unwrap_or(0.0).clamp(-1.0, 1.0));
+    }
+    debug_assert_eq!(global.len(), GLOBAL_LEN);
+    sanitize(&mut global);
+
+    // 5. All delivered perceived entities (unbounded crowd size; order-invariant after max-pool)
+    let target = if slot.target != 0 { slot.target } else { brief.map_or(0, |b| b.target) };
+    let mut entities = Vec::with_capacity(o.others.len());
+    if let Some(here) = o.here() {
+        for other in &o.others {
+            if other.id == o.me {
+                continue;
+            }
+            entities.push(entity_vec(o, here, other, other.id == target, &seen, &fighters));
+        }
+    }
+
+    let mask = ActionMask::from_obs(o, slot);
+    EncodedObs { global, entities, mask }
+}
+
+/// A creature slot in the legacy flat encoding (`SLOT` = 12 floats).
+fn creature(out: &mut Vec<f32>, o: &Observation, b: Option<&BodyRow>, seen: &HashMap<u32, &SeenRow>, fighters: &HashMap<u32, &FighterRow>) {
+    let start = out.len();
+    let (Some(b), Some(here)) = (b, o.here()) else {
+        out.extend(std::iter::repeat_n(0.0, SLOT));
+        return;
+    };
+    let e = entity_vec(o, here, b, false, seen, fighters);
+    out.push(e[0]);
+    out.extend_from_slice(&e[2..]);
+    debug_assert_eq!(out.len() - start, SLOT);
+}
+
+/// The observation as a flat fixed-length vector ([`LEN`] values, all finite) for capture logs
+/// and inspection. `RoleNet` uses [`encode_structured`] directly (permutation-invariant max-pool).
+pub fn encode(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> Vec<f32> {
+    let s = encode_structured(o, brief, slot);
+    let mut out = Vec::with_capacity(LEN);
+    out.extend_from_slice(&s.global[..OWN + ITEM_STATS]);
+    let delivered: HashMap<u32, &BodyRow> = o.others.iter().filter(|b| b.id != o.me).map(|b| (b.id, b)).collect();
+    let seen: HashMap<u32, &SeenRow> = o.seen.iter().filter(|s| delivered.contains_key(&s.id) || s.id == o.me).map(|s| (s.id, s)).collect();
+    let fighters: HashMap<u32, &FighterRow> = o.fighters.iter().filter(|f| delivered.contains_key(&f.id)).map(|f| (f.id, f)).collect();
     let target = if slot.target != 0 { slot.target } else { brief.map_or(0, |b| b.target) };
     creature(&mut out, o, delivered.get(&target).copied(), &seen, &fighters);
-    // The nearest others (by distance now; ties by delivery order, never by id).
     let mut rest: Vec<&BodyRow> = o.others.iter().filter(|b| b.id != o.me && b.id != target).collect();
     if let Some(here) = o.here() {
         rest.sort_by(|a, b| {
@@ -333,39 +623,9 @@ pub fn encode(o: &Observation, brief: Option<&BriefView>, slot: &SlotView) -> Ve
     for i in 0..OTHERS {
         creature(&mut out, o, rest.get(i).copied(), &seen, &fighters);
     }
-    // Recent cues addressed to me: what kind, whether I was its actor or target, its skill, its size
-    // and its age. A party not delivered is told only as "someone".
-    let mut cues: Vec<&CueRow> = o.cues.iter().filter(|c| c.viewer == o.viewer && c.at_ms <= o.now_ms).collect();
-    cues.sort_by_key(|c| std::cmp::Reverse(c.at_ms));
-    for i in 0..CUES {
-        match cues.get(i) {
-            Some(c) => {
-                out.push(1.0);
-                out.push(c.kind as f32 / 16.0);
-                out.push(if c.actor == o.me { 1.0 } else if c.target == o.me { -1.0 } else { 0.0 });
-                out.push(c.skill as f32 / 16.0);
-                out.push(c.amount.clamp(-100.0, 100.0) / 100.0);
-                out.push((o.now_ms - c.at_ms) as f32 / 1000.0);
-            }
-            None => out.extend(std::iter::repeat_n(0.0, CUE)),
-        }
-    }
-    // The brief's typed values (an expired brief is none).
-    let b = brief.filter(|b| !b.goal.is_empty() && b.expires_ms > o.now_ms);
-    one_hot(&mut out, living_rules::graph::DELEGATE_GOALS, b.map_or(slot.goal.as_str(), |b| b.goal.as_str()));
-    one_hot(&mut out, living_rules::body::STANCES, b.map_or("", |b| b.stance.as_str()));
-    out.push(b.map_or(0.5, |b| b.risk));
-    out.push(b.map_or(0.5, |b| b.style));
-    out.push(if b.is_some() { 1.0 } else { 0.0 });
-    for i in 0..living_rules::body::MAX_TRAITS {
-        out.push(b.and_then(|b| b.traits.get(i).copied()).unwrap_or(0.0).clamp(-1.0, 1.0));
-    }
+    out.extend_from_slice(&s.global[OWN + ITEM_STATS..]);
     debug_assert_eq!(out.len(), LEN);
-    for v in out.iter_mut() {
-        if !v.is_finite() {
-            *v = 0.0;
-        }
-    }
+    sanitize(&mut out);
     out
 }
 
@@ -397,6 +657,13 @@ mod tests {
                 focus_from_ms: 9_800,
                 at_ms: 9_600,
             }],
+            inventory: vec![
+                InventoryRow { owner: ME as u64, item: "spear".into(), qty: 1 },
+                InventoryRow { owner: ME as u64, item: "bow".into(), qty: 1 },
+                InventoryRow { owner: ME as u64, item: "arrow".into(), qty: 15 },
+                InventoryRow { owner: ME as u64, item: "berries".into(), qty: 4 },
+            ],
+            item_defs: vec![],
             busy_until: 0,
             others: vec![BodyRow { id: 21, x: 12.0, y: 10.0, t_ms: 9_950, heading: std::f32::consts::PI, ..Default::default() }, BodyRow { id: 30, x: 20.0, y: 4.0, t_ms: 9_900, ..Default::default() }],
             seen: vec![
@@ -408,13 +675,14 @@ mod tests {
             cues: vec![CueRow { viewer: VIEWER, at_ms: 9_700, kind: 1, actor: 21, target: ME, skill: 3, amount: 0.0 }],
             skills: vec![
                 SkillRow { skill: "strike".into(), code: 1, reach: 1.6, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "creature".into() },
+                SkillRow { skill: "dodge".into(), code: 2, reach: 0.0, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "dash".into() },
                 SkillRow { skill: "block".into(), code: 4, reach: 0.0, ready_ms: 0, cost: 5.0, pool: "stamina".into(), aim: "facing".into() },
             ],
         }
     }
 
     fn slot() -> SlotView {
-        SlotView { revision: 3, node: 2, goal: "engage".into(), target: 21, skills: vec!["strike".into(), "block".into()] }
+        SlotView { revision: 3, node: 2, goal: "engage".into(), target: 21, skills: vec!["strike".into(), "dodge".into(), "block".into()] }
     }
 
     #[test]
@@ -422,44 +690,42 @@ mod tests {
         let v = encode(&base(), None, &slot());
         assert_eq!(v.len(), LEN);
         assert!(v.iter().all(|x| x.is_finite()));
-        // The target slot is present and holds the windup's elapsed time, aimed at me.
-        let t = &v[OWN..OWN + SLOT];
+        let t = &v[OWN + ITEM_STATS..OWN + ITEM_STATS + SLOT];
         assert_eq!(t[0], 1.0);
         assert!((t[9] - 0.3).abs() < 1e-4, "elapsed {}", t[9]);
         assert_eq!(t[10], 1.0);
+        let s = encode_structured(&base(), None, &slot());
+        assert_eq!(s.global.len(), GLOBAL_LEN);
+        assert_eq!(s.entities.len(), 2);
+        assert_eq!(s.entities[0][1], 1.0); // target
+        assert_eq!(s.entities[1][1], 0.0); // non-target
     }
 
     #[test]
     fn another_creatures_release_time_never_reaches_the_vector() {
-        // The authority's schedule for someone else's blow: any future release reads the same.
-        let a = encode(&base(), None, &slot());
+        let a = encode_structured(&base(), None, &slot());
         let mut o = base();
         o.fighters[0].release_ms = 99_999;
-        assert_eq!(a, encode(&o, None, &slot()));
+        assert_eq!(a, encode_structured(&o, None, &slot()));
         o.fighters[0].release_ms = 10_001;
-        assert_eq!(a, encode(&o, None, &slot()));
+        assert_eq!(a, encode_structured(&o, None, &slot()));
     }
 
     #[test]
     fn someone_not_delivered_in_the_scene_contributes_nothing() {
-        // A hidden creature (#44): a fighter row, a projection and a cue naming it, but no delivered
-        // body. The vector is the one without any of them.
-        let a = encode(&base(), None, &slot());
+        let a = encode_structured(&base(), None, &slot());
         let mut o = base();
         o.fighters.push(FighterRow { id: 44, act: 3, act_ms: 9_900, release_ms: 10_200, until_ms: 12_000, target: ME });
         o.seen.push(SeenRow { id: 44, kind: "person".into(), own: false, band: 0, hp: 5.0, max_hp: 100.0 });
-        assert_eq!(a, encode(&o, None, &slot()));
-        // As the delegated target, a hidden creature is an empty slot, not a live one.
+        assert_eq!(a, encode_structured(&o, None, &slot()));
         let hidden = SlotView { target: 44, ..slot() };
-        let v = encode(&o, None, &hidden);
-        assert!(v[OWN..OWN + SLOT].iter().all(|x| *x == 0.0));
+        let s = encode_structured(&o, None, &hidden);
+        assert!(s.entities.iter().all(|e| e[1] == 0.0), "hidden target must not appear");
     }
 
     #[test]
-    fn another_creatures_vitals_and_fighter_never_reach_the_vector() {
-        // Another creature's vitals row (e.g. target #21 or hidden #44) and another creature's
-        // fighter row in `own_fighter` never alter any feature of the encoded vector.
-        let a = encode(&base(), None, &slot());
+    fn another_creatures_vitals_inventory_and_fighter_never_reach_the_vector() {
+        let a = encode_structured(&base(), None, &slot());
         let mut o = base();
         o.vitals.push(VitalsRow {
             id: 21,
@@ -476,11 +742,12 @@ mod tests {
             at_ms: 9_000,
         });
         o.vitals.push(VitalsRow { id: 44, hp: 50.0, max_hp: 50.0, stamina: 10.0, stamina_max: 100.0, at_ms: 9_900, ..Default::default() });
+        o.inventory.push(InventoryRow { owner: 21, item: "armor".into(), qty: 5 });
+        o.inventory.push(InventoryRow { owner: 44, item: "salve".into(), qty: 9 });
         o.own_fighter = Some(FighterRow { id: 21, act: 4, act_ms: 9_500, release_ms: 17_500, until_ms: 17_500, target: 0 });
-        assert_eq!(a, encode(&o, None, &slot()));
+        assert_eq!(a, encode_structured(&o, None, &slot()));
 
-        // Own vitals and own guard state DO reach the vector cleanly, and a held guard never
-        // encodes `release_ms` (so graph `qty=800` and player `hold_ms=8000` encode identically).
+        // Held guard never encodes `release_ms`.
         let mut g_short = base();
         g_short.vitals[0].stamina = 15.0;
         g_short.vitals[0].stamina_rate = -4.0;
@@ -490,33 +757,101 @@ mod tests {
         let mut g_long = g_short.clone();
         g_long.own_fighter.as_mut().unwrap().release_ms = 17_500;
         g_long.own_fighter.as_mut().unwrap().until_ms = 17_500;
-        let vs = encode(&g_short, None, &slot());
-        let vl = encode(&g_long, None, &slot());
+        let vs = encode_structured(&g_short, None, &slot());
+        let vl = encode_structured(&g_long, None, &slot());
         assert_eq!(vs, vl, "held guard must not depend on release_ms ceiling");
-        // Projected stamina: 15 - 4 * 0.5 = 13 -> 0.13; draining -> -4/25 = -0.16; guard active=1, elapsed=0.5s.
-        assert!((vs[6] - 0.13).abs() < 1e-4, "stamina_frac {}", vs[6]);
-        assert!((vs[7] - (-4.0 / 25.0)).abs() < 1e-4, "stamina_rate_norm {}", vs[7]);
-        assert_eq!(vs[4], 0.0, "held guard release_rem must be 0");
-        assert_eq!(vs[9], 1.0, "guard_active");
-        assert!((vs[10] - 0.5).abs() < 1e-4, "guard_elapsed_s {}", vs[10]);
-        // At 13 stamina: strike (cost 20) is NOT usable (0.0), block (cost 5) IS usable (1.0).
-        assert_eq!(vs[15], 0.0, "strike unusable at 13 stamina");
-        assert_eq!(vs[16], 1.0, "block usable at 13 stamina");
+        assert!((vs.global[6] - 0.13).abs() < 1e-4, "stamina_frac {}", vs.global[6]);
+        assert!((vs.global[7] - (-4.0 / 25.0)).abs() < 1e-4, "stamina_rate_norm {}", vs.global[7]);
+        assert_eq!(vs.global[4], 0.0, "held guard release_rem must be 0");
+        assert_eq!(vs.global[9], 1.0, "guard_active");
+        assert!((vs.global[10] - 0.5).abs() < 1e-4, "guard_elapsed_s {}", vs.global[10]);
+        assert_eq!(vs.global[15], 0.0, "strike unusable at 13 stamina");
+        assert_eq!(vs.global[17], 1.0, "block usable at 13 stamina");
+    }
+
+    #[test]
+    fn item_stat_table_projects_numerics_and_transfers_to_unseen_items() {
+        let mut spear_obs = base();
+        spear_obs.inventory = vec![InventoryRow { owner: ME as u64, item: "spear".into(), qty: 1 }];
+        let mut unseen_obs = base();
+        unseen_obs.inventory = vec![InventoryRow { owner: ME as u64, item: "halberd".into(), qty: 1 }];
+        unseen_obs.item_defs = vec![ItemDef {
+            name: "halberd".into(),
+            melee_dmg: 9.0,
+            melee_reach: 2.3,
+            melee_windup_s: 0.75,
+            ..Default::default()
+        }];
+        assert_eq!(
+            encode_item_stats(&spear_obs),
+            encode_item_stats(&unseen_obs),
+            "unseen item with identical stats must encode bit-identically (no one-hot IDs)"
+        );
+        let mut empty_obs = base();
+        empty_obs.inventory.clear();
+        let st_empty = encode_item_stats(&empty_obs);
+        let st_spear = encode_item_stats(&spear_obs);
+        assert!(st_spear[0] > st_empty[0] && st_spear[1] > st_empty[1]);
+        let st_base = encode_item_stats(&base());
+        assert_eq!(st_base[3], 1.0, "bow+arrows -> ranged_ready");
+        assert!((st_base[4] - 0.5).abs() < 1e-5, "15/30 arrows");
+        assert!((st_base[5] - 0.6).abs() < 1e-5, "4*15/100 berries");
+    }
+
+    #[test]
+    fn action_mask_uses_only_player_delivered_rows_and_blocks_impossible_actions() {
+        // Normal rested state: strike, dodge, block allowed; slot 3 out of scope -> false;
+        // release_block when !guard_active -> false; run allowed (stamina 70 >= 30).
+        let o = base();
+        let m = ActionMask::from_obs(&o, &slot());
+        assert_eq!(m.skill_allowed, [true, true, true, true, false, false]);
+        assert!(m.run_allowed);
+
+        // Low stamina (12.0 < 20.0 strike/dodge, >= 5.0 block, < 30.0 run):
+        let mut low = base();
+        low.vitals[0].stamina = 12.0;
+        low.vitals[0].stamina_rate = 0.0;
+        let ml = ActionMask::from_obs(&low, &slot());
+        assert_eq!(ml.skill_allowed, [true, false, false, true, false, false]);
+        assert!(!ml.run_allowed);
+
+        // Holding guard at 12 stamina: block re-press masked false, release_block allowed!
+        low.own_fighter = Some(FighterRow { id: ME, act: 4, act_ms: 9_800, release_ms: 17_800, until_ms: 17_800, target: 0 });
+        let mg = ActionMask::from_obs(&low, &slot());
+        assert_eq!(mg.skill_allowed, [true, false, false, false, false, true]);
+
+        // Below 5 stamina and not guarding: all skills except none masked false!
+        let mut dry = base();
+        dry.vitals[0].stamina = 3.0;
+        dry.vitals[0].stamina_rate = 0.0;
+        let md = ActionMask::from_obs(&dry, &slot());
+        assert_eq!(md.skill_allowed, [true, false, false, false, false, false]);
+        assert!(!md.run_allowed);
+
+        // Busy in recovery: strike/block masked false, dash (dodge) still allowed if affordable.
+        let mut busy = base();
+        busy.busy_until = 10_300;
+        let mb = ActionMask::from_obs(&busy, &slot());
+        assert_eq!(mb.skill_allowed, [true, false, true, false, false, false]);
+
+        // Another creature's vitals/fighter never change my ActionMask!
+        let mut polluted = dry.clone();
+        polluted.vitals.push(VitalsRow { id: 21, hp: 100.0, max_hp: 100.0, stamina: 100.0, stamina_max: 100.0, at_ms: 10_000, ..Default::default() });
+        polluted.own_fighter = Some(FighterRow { id: 21, act: 4, act_ms: 9_800, release_ms: 17_800, until_ms: 17_800, target: 0 });
+        assert_eq!(md, ActionMask::from_obs(&polluted, &slot()));
     }
 
     #[test]
     fn rows_for_another_viewer_are_dropped() {
-        // Another character's feed row (another viewer's identity) changes nothing.
-        let a = encode(&base(), None, &slot());
+        let a = encode_structured(&base(), None, &slot());
         let mut o = base();
         o.cues.push(CueRow { viewer: [9; 32], at_ms: 9_990, kind: 2, actor: 30, target: 21, skill: 1, amount: 12.0 });
-        assert_eq!(a, encode(&o, None, &slot()));
+        assert_eq!(a, encode_structured(&o, None, &slot()));
     }
 
     #[test]
     fn identities_are_not_features() {
-        // Renaming every other creature consistently (ids) changes nothing.
-        let a = encode(&base(), None, &slot());
+        let a = encode_structured(&base(), None, &slot());
         let mut o = base();
         let map = |id: u32| match id {
             21 => 1021,
@@ -535,16 +870,16 @@ mod tests {
         for c in o.cues.iter_mut() {
             c.actor = map(c.actor);
         }
-        assert_eq!(a, encode(&o, None, &SlotView { target: 1021, ..slot() }));
+        assert_eq!(a, encode_structured(&o, None, &SlotView { target: 1021, ..slot() }));
     }
 
     #[test]
     fn the_brief_conditions_by_typed_values_and_an_expired_one_is_none() {
         let b = BriefView { revision: 2, goal: "withdraw".into(), target: 0, stance: "guarded".into(), risk: 0.2, style: 0.9, traits: vec![0.5, -1.0], expires_ms: 20_000 };
-        let with = encode(&base(), Some(&b), &slot());
-        let tail = &with[LEN - BRIEF..];
+        let with = encode_structured(&base(), Some(&b), &slot());
+        let tail = &with.global[GLOBAL_LEN - BRIEF..];
         assert_eq!(tail, &[0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.2, 0.9, 1.0, 0.5, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         let expired = BriefView { expires_ms: 9_000, ..b };
-        assert_eq!(encode(&base(), Some(&expired), &slot()), encode(&base(), None, &slot()));
+        assert_eq!(encode_structured(&base(), Some(&expired), &slot()), encode_structured(&base(), None, &slot()));
     }
 }

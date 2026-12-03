@@ -1,21 +1,23 @@
-//! Compact CPU recurrent policy (`RoleNet`, ~24.2k parameters) and pure-Rust imitation trainer
-//! for the §7 neural-body pilot (docs/NEURAL_BODY.md "Pilot run").
+//! Compact CPU recurrent policy (`RoleNet` v2, ~25.3k parameters) and pure-Rust imitation trainer
+//! for Round 2 (docs/NEURAL_BODY_ROUND2.md §2).
 //!
-//! - Input: `flat` = `encoded` (`encode::LEN` = 108) || `memory.state` (16) || `memory.history` (32) = 156 floats.
-//! - Hidden 1: Linear(156 -> 96) + tanh (15,072 params).
+//! Architecture:
+//! - Shared per-entity encoder $\phi_{\text{ent}}$: Linear(`ENTITY_DIM`=13 -> `ENT_DIM`=24) + tanh
+//!   (336 params), applied to every perceived entity and aggregated via strictly permutation-invariant
+//!   element-wise max-pool into `pool_target` (24) and `pool_other` (24). Scales to 0..200+ entities
+//!   with zero slot-order dependence.
+//! - Trunk input (`IN_DIM` = 164): `global` (`GLOBAL_LEN` = 68: own vitals/guard/skills + 8 numeric
+//!   item stats + 4 cues + brief) || `pool_target` (24) || `pool_other` (24) || `memory.state` (16)
+//!   || `memory.history` (32).
+//! - Hidden 1: Linear(164 -> 96) + tanh (15,840 params).
 //! - Hidden 2: Linear(96 -> 64) + tanh (6,208 params).
 //! - Gated recurrent state update: `z = sigmoid(W_z h2 + b_z)`, `c = tanh(W_c h2 + b_c)`,
 //!   `state' = (1 - z) * state + z * c` (2,080 params).
-//! - Action head: Linear(64 -> 13) (845 params):
-//!   - 0: move logit (sigmoid > move_thresh -> move, else stop)
-//!   - 1..3: move direction (dx, dy), normalized
-//!   - 3: run logit (sigmoid > 0.5 -> run)
-//!   - 4..6: face direction (dx, dy), normalized
-//!   - 6..12: skill categorical logits `[none, slot_0, slot_1, slot_2, slot_3, release_block]`
-//!   - 12: reserved auxiliary scalar (0)
-//! - Total parameters: 24,205 (~96.8 KB FP32). CPU only, no CUDA, deterministic weights hash.
+//! - Action head: Linear(64 -> 13) (845 params) with player-equivalent `ActionMask` applied to
+//!   skill logits `[none, slot_0, slot_1, slot_2, slot_3, release_block]` and `run` flag.
+//! - Total parameters: 25,309 (~101 KB FP32). CPU only, no CUDA, deterministic weights hash.
 
-use super::encode::{self, BriefView, Observation, SlotView};
+use super::encode::{self, ActionMask, BriefView, Observation, SlotView, ENTITY_DIM, GLOBAL_LEN, SKILL_CLASSES};
 use super::policy::{self, Intent, Memory, Policy, STATE};
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -24,29 +26,40 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Instant;
 
-pub const IN_DIM: usize = encode::LEN + policy::MEMORY; // 108 + 48 = 156
+pub const ENT_DIM: usize = 24;
+pub const POOL_DIM: usize = 2 * ENT_DIM; // 48: pool_target(24) || pool_other(24)
+pub const STATE_OFFSET: usize = GLOBAL_LEN + POOL_DIM; // 68 + 48 = 116
+pub const HIST_OFFSET: usize = STATE_OFFSET + STATE; // 116 + 16 = 132
+pub const IN_DIM: usize = GLOBAL_LEN + POOL_DIM + policy::MEMORY; // 68 + 48 + 48 = 164
 pub const H1: usize = 96;
 pub const H2: usize = 64;
 pub const OUT_DIM: usize = 13;
-pub const SKILL_CLASSES: usize = 6; // 0=none, 1..=4=slot 0..3, 5=release
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RoleNetWeights {
     pub version: String,
     pub role: String,
+    pub entity_dim: usize,
+    pub ent_dim: usize,
+    pub global_len: usize,
     pub in_dim: usize,
     pub h1: usize,
     pub h2: usize,
     pub state_dim: usize,
     pub out_dim: usize,
     pub param_count: usize,
-    /// Per-feature mean/std for `flat` (state dims 99..115 use mean=0, std=1).
+    /// Per-feature mean/std for entity vectors (`ENTITY_DIM`).
+    pub ent_mean: Vec<f32>,
+    pub ent_std: Vec<f32>,
+    /// Per-feature mean/std for `flat` (`IN_DIM`; pooled & state dims use mean=0, std=1).
     pub norm_mean: Vec<f32>,
     pub norm_std: Vec<f32>,
     /// Skill press probability threshold (tuned on validation split; default 0.5).
     pub skill_thresh: f32,
     /// Minimum ms between consecutive presses of the same skill (0 = disabled; pure net output).
     pub press_cooldown_ms: u64,
+    pub w_ent: Vec<f32>,
+    pub b_ent: Vec<f32>,
     pub w1: Vec<f32>,
     pub b1: Vec<f32>,
     pub w2: Vec<f32>,
@@ -61,7 +74,18 @@ pub struct RoleNetWeights {
 
 impl RoleNetWeights {
     pub fn param_count_expected() -> usize {
-        IN_DIM * H1 + H1 + H1 * H2 + H2 + H2 * STATE + STATE + H2 * STATE + STATE + H2 * OUT_DIM + OUT_DIM
+        ENTITY_DIM * ENT_DIM
+            + ENT_DIM
+            + IN_DIM * H1
+            + H1
+            + H1 * H2
+            + H2
+            + H2 * STATE
+            + STATE
+            + H2 * STATE
+            + STATE
+            + H2 * OUT_DIM
+            + OUT_DIM
     }
 
     pub fn seeded_init(role: &str, seed: u64) -> Self {
@@ -73,22 +97,29 @@ impl RoleNetWeights {
         let mut w = Self {
             version: String::new(),
             role: role.to_string(),
+            entity_dim: ENTITY_DIM,
+            ent_dim: ENT_DIM,
+            global_len: GLOBAL_LEN,
             in_dim: IN_DIM,
             h1: H1,
             h2: H2,
             state_dim: STATE,
             out_dim: OUT_DIM,
             param_count: Self::param_count_expected(),
+            ent_mean: vec![0.0; ENTITY_DIM],
+            ent_std: vec![1.0; ENTITY_DIM],
             norm_mean: vec![0.0; IN_DIM],
             norm_std: vec![1.0; IN_DIM],
             skill_thresh: 0.5,
             press_cooldown_ms: 0,
+            w_ent: xavier(&mut rng, ENTITY_DIM, ENT_DIM),
+            b_ent: vec![0.0; ENT_DIM],
             w1: xavier(&mut rng, IN_DIM, H1),
             b1: vec![0.0; H1],
             w2: xavier(&mut rng, H1, H2),
             b2: vec![0.0; H2],
             wz: xavier(&mut rng, H2, STATE),
-            bz: vec![-1.0; STATE], // start with conservative state update gate
+            bz: vec![-1.0; STATE],
             wc: xavier(&mut rng, H2, STATE),
             bc: vec![0.0; STATE],
             wo: xavier(&mut rng, H2, OUT_DIM),
@@ -100,13 +131,26 @@ impl RoleNetWeights {
 
     pub fn rehash(&mut self) {
         let mut h = blake3::Hasher::new();
-        for slice in [&self.w1, &self.b1, &self.w2, &self.b2, &self.wz, &self.bz, &self.wc, &self.bc, &self.wo, &self.bo] {
+        for slice in [
+            &self.w_ent,
+            &self.b_ent,
+            &self.w1,
+            &self.b1,
+            &self.w2,
+            &self.b2,
+            &self.wz,
+            &self.bz,
+            &self.wc,
+            &self.bc,
+            &self.wo,
+            &self.bo,
+        ] {
             for &x in slice {
                 h.update(&x.to_le_bytes());
             }
         }
         let hex = h.finalize().to_hex();
-        self.version = format!("rolenet-{}", &hex[..12]);
+        self.version = format!("rolenet2-{}", &hex[..12]);
     }
 }
 
@@ -114,12 +158,50 @@ pub struct RoleNet {
     pub w: RoleNetWeights,
 }
 
+struct ForwardCache {
+    ent_x: Vec<[f32; ENTITY_DIM]>,
+    pool_target: [f32; ENT_DIM],
+    pool_other: [f32; ENT_DIM],
+    arg_target: [Option<usize>; ENT_DIM],
+    arg_other: [Option<usize>; ENT_DIM],
+    x: [f32; IN_DIM],
+    h1: [f32; H1],
+    h2: [f32; H2],
+    z: [f32; STATE],
+    c: [f32; STATE],
+    prev_s: [f32; STATE],
+    out: [f32; OUT_DIM],
+}
+
 impl RoleNet {
     pub fn new(w: RoleNetWeights) -> Result<Self> {
-        if w.in_dim != IN_DIM || w.h1 != H1 || w.h2 != H2 || w.state_dim != STATE || w.out_dim != OUT_DIM {
+        if w.entity_dim != ENTITY_DIM
+            || w.ent_dim != ENT_DIM
+            || w.global_len != GLOBAL_LEN
+            || w.in_dim != IN_DIM
+            || w.h1 != H1
+            || w.h2 != H2
+            || w.state_dim != STATE
+            || w.out_dim != OUT_DIM
+        {
             return Err(anyhow!(
-                "RoleNet shape mismatch: got ({},{},{},{},{}) expected ({},{},{},{},{})",
-                w.in_dim, w.h1, w.h2, w.state_dim, w.out_dim, IN_DIM, H1, H2, STATE, OUT_DIM
+                "RoleNet v2 shape mismatch: got (ent={}/{}, glob={}, in={}, h1={}, h2={}, s={}, out={}) expected ({}/{}, {}, {}, {}, {}, {}, {})",
+                w.entity_dim,
+                w.ent_dim,
+                w.global_len,
+                w.in_dim,
+                w.h1,
+                w.h2,
+                w.state_dim,
+                w.out_dim,
+                ENTITY_DIM,
+                ENT_DIM,
+                GLOBAL_LEN,
+                IN_DIM,
+                H1,
+                H2,
+                STATE,
+                OUT_DIM
             ));
         }
         Ok(Self { w })
@@ -140,14 +222,70 @@ impl RoleNet {
         Ok(())
     }
 
-    /// Forward pass: returns `(out[13], next_state[16], h1[96], h2[64], z[16], c[16], x_norm[147])`.
-    #[inline]
-    pub fn forward_full(&self, flat: &[f32; IN_DIM]) -> ([f32; OUT_DIM], [f32; STATE], [f32; H1], [f32; H2], [f32; STATE], [f32; STATE], [f32; IN_DIM]) {
+    /// Permutation-invariant forward pass over `global`, arbitrary-length `entities`, recurrent
+    /// `state` and `history`.
+    fn forward_cached(
+        &self,
+        global: &[f32],
+        entities: &[[f32; ENTITY_DIM]],
+        prev_s: &[f32; STATE],
+        history: &[f32],
+    ) -> ([f32; OUT_DIM], [f32; STATE], ForwardCache) {
+        let mut ent_x = Vec::with_capacity(entities.len());
+        let mut pool_target = [f32::NEG_INFINITY; ENT_DIM];
+        let mut pool_other = [f32::NEG_INFINITY; ENT_DIM];
+        let mut arg_target: [Option<usize>; ENT_DIM] = [None; ENT_DIM];
+        let mut arg_other: [Option<usize>; ENT_DIM] = [None; ENT_DIM];
+
+        for (idx, e) in entities.iter().enumerate() {
+            let mut ex = [0.0f32; ENTITY_DIM];
+            for j in 0..ENTITY_DIM {
+                let v = if e[j].is_finite() { e[j] } else { 0.0 };
+                ex[j] = ((v - self.w.ent_mean[j]) / self.w.ent_std[j]).clamp(-10.0, 10.0);
+            }
+            let is_target = e[1] > 0.5;
+            for c in 0..ENT_DIM {
+                let mut sum = self.w.b_ent[c];
+                let row = &self.w.w_ent[c * ENTITY_DIM..(c + 1) * ENTITY_DIM];
+                for j in 0..ENTITY_DIM {
+                    sum += row[j] * ex[j];
+                }
+                let act = sum.tanh();
+                if is_target {
+                    if act > pool_target[c] {
+                        pool_target[c] = act;
+                        arg_target[c] = Some(idx);
+                    }
+                } else if act > pool_other[c] {
+                    pool_other[c] = act;
+                    arg_other[c] = Some(idx);
+                }
+            }
+            ent_x.push(ex);
+        }
+        for c in 0..ENT_DIM {
+            if arg_target[c].is_none() {
+                pool_target[c] = 0.0;
+            }
+            if arg_other[c].is_none() {
+                pool_other[c] = 0.0;
+            }
+        }
+
         let mut x = [0.0f32; IN_DIM];
-        for i in 0..IN_DIM {
-            let v = if flat[i].is_finite() { flat[i] } else { 0.0 };
+        for i in 0..GLOBAL_LEN {
+            let v = if i < global.len() && global[i].is_finite() { global[i] } else { 0.0 };
             x[i] = ((v - self.w.norm_mean[i]) / self.w.norm_std[i]).clamp(-10.0, 10.0);
         }
+        x[GLOBAL_LEN..GLOBAL_LEN + ENT_DIM].copy_from_slice(&pool_target);
+        x[GLOBAL_LEN + ENT_DIM..STATE_OFFSET].copy_from_slice(&pool_other);
+        x[STATE_OFFSET..HIST_OFFSET].copy_from_slice(prev_s);
+        for i in 0..(policy::HISTORY * policy::INTENT) {
+            let idx = HIST_OFFSET + i;
+            let v = if i < history.len() && history[i].is_finite() { history[i] } else { 0.0 };
+            x[idx] = ((v - self.w.norm_mean[idx]) / self.w.norm_std[idx]).clamp(-10.0, 10.0);
+        }
+
         let mut h1 = [0.0f32; H1];
         for o in 0..H1 {
             let mut sum = self.w.b1[o];
@@ -180,8 +318,7 @@ impl RoleNet {
             }
             z[s] = sigmoid(sz);
             c[s] = sc.tanh();
-            let prev_s = flat[encode::LEN + s];
-            next_state[s] = (1.0 - z[s]) * prev_s + z[s] * c[s];
+            next_state[s] = (1.0 - z[s]) * prev_s[s] + z[s] * c[s];
         }
         let mut out = [0.0f32; OUT_DIM];
         for o in 0..OUT_DIM {
@@ -192,11 +329,31 @@ impl RoleNet {
             }
             out[o] = sum;
         }
-        (out, next_state, h1, h2, z, c, x)
+        let cache = ForwardCache {
+            ent_x,
+            pool_target,
+            pool_other,
+            arg_target,
+            arg_other,
+            x,
+            h1,
+            h2,
+            z,
+            c,
+            prev_s: *prev_s,
+            out,
+        };
+        (out, next_state, cache)
     }
 
-    pub fn forward(&self, flat: &[f32; IN_DIM]) -> ([f32; OUT_DIM], [f32; STATE]) {
-        let (out, next_state, ..) = self.forward_full(flat);
+    pub fn forward(
+        &self,
+        global: &[f32],
+        entities: &[[f32; ENTITY_DIM]],
+        prev_s: &[f32; STATE],
+        history: &[f32],
+    ) -> ([f32; OUT_DIM], [f32; STATE]) {
+        let (out, next_state, _) = self.forward_cached(global, entities, prev_s, history);
         (out, next_state)
     }
 }
@@ -210,24 +367,20 @@ impl Policy for RoleNet {
         self.w.version.clone()
     }
 
-    fn decide(&self, o: &Observation, encoded: &[f32], m: &mut Memory, brief: Option<&BriefView>, slot: &SlotView) -> Intent {
+    fn decide(&self, o: &Observation, _encoded: &[f32], m: &mut Memory, brief: Option<&BriefView>, slot: &SlotView) -> Intent {
         let mut out = Intent::default();
         let Some(here) = o.here() else { return out };
-        if encoded.len() != encode::LEN {
-            return out;
-        }
-        let mut flat = [0.0f32; IN_DIM];
-        flat[..encode::LEN].copy_from_slice(encoded);
+        let enc = encode::encode_structured(o, brief, slot);
         let mem = m.flat();
-        flat[encode::LEN..].copy_from_slice(&mem);
-        let (raw, next_state) = self.forward(&flat);
+        let history = &mem[STATE..];
+        let (raw, next_state) = self.forward(&enc.global, &enc.entities, &m.state, history);
         m.state = next_state;
 
-        // Movement head.
+        // Movement head (player-equivalent run mask: never run below `stamina_resume`).
         let move_p = sigmoid(raw[0]);
         let (mx, my) = (raw[1], raw[2]);
         let mn = mx.hypot(my);
-        let run = sigmoid(raw[3]) > 0.5;
+        let run = enc.mask.run_allowed && sigmoid(raw[3]) > 0.5;
         if move_p > 0.5 && mn > 0.15 {
             out.moving = Some((mx / mn, my / mn, run));
         } else {
@@ -241,36 +394,16 @@ impl Policy for RoleNet {
             out.face = Some((fx / fn_, fy / fn_));
         }
 
-        // Skill head: softmax over [none, slot_0, slot_1, slot_2, slot_3, release].
-        let probs = softmax6(&raw[6..12]);
-        let mut best_cls = 0usize;
-        let mut best_p = probs[0];
-        for i in 1..SKILL_CLASSES {
-            if probs[i] > best_p {
-                best_p = probs[i];
-                best_cls = i;
-            }
-        }
-        // Also allow selecting top non-none skill if its probability exceeds skill_thresh.
-        if best_cls == 0 {
-            let mut top_act = 1usize;
-            for i in 2..SKILL_CLASSES {
-                if probs[i] > probs[top_act] {
-                    top_act = i;
-                }
-            }
-            if probs[top_act] >= self.w.skill_thresh {
-                best_cls = top_act;
-            }
-        }
+        // Skill head: player-equivalent ActionMask applied to logits before softmax6.
+        let probs = masked_softmax6(&raw[6..12], &enc.mask.skill_allowed);
+        let best_cls = select_skill_class(&probs, &enc.mask.skill_allowed, self.w.skill_thresh);
 
         let target_id = if slot.target != 0 { slot.target } else { brief.map_or(0, |b| b.target) };
         if best_cls == 5 {
-            // Release held guard.
-            if slot.skills.iter().any(|s| s == "block") {
+            if enc.mask.skill_allowed[5] && slot.skills.iter().any(|s| s == "block") {
                 out.release = Some("block".into());
             }
-        } else if (1..=4).contains(&best_cls) {
+        } else if (1..=4).contains(&best_cls) && enc.mask.skill_allowed[best_cls] {
             if let Some(skill) = slot.skills.get(best_cls - 1) {
                 let (ax, ay) = match skill.as_str() {
                     "dodge" | "jump" => {
@@ -310,23 +443,56 @@ fn sigmoid(x: f32) -> f32 {
 }
 
 #[inline]
-fn softmax6(logits: &[f32]) -> [f32; SKILL_CLASSES] {
+pub fn masked_softmax6(logits: &[f32], allowed: &[bool; SKILL_CLASSES]) -> [f32; SKILL_CLASSES] {
     let mut m = f32::NEG_INFINITY;
-    for &x in logits.iter().take(SKILL_CLASSES) {
-        if x > m {
-            m = x;
+    for i in 0..SKILL_CLASSES {
+        if allowed[i] && logits[i] > m {
+            m = logits[i];
         }
+    }
+    if !m.is_finite() {
+        let mut p = [0.0f32; SKILL_CLASSES];
+        p[0] = 1.0;
+        return p;
     }
     let mut ex = [0.0f32; SKILL_CLASSES];
     let mut sum = 0.0f32;
     for i in 0..SKILL_CLASSES {
-        ex[i] = (logits[i] - m).exp();
-        sum += ex[i];
+        if allowed[i] {
+            ex[i] = (logits[i] - m).exp();
+            sum += ex[i];
+        }
     }
     for e in &mut ex {
         *e /= sum.max(1e-12);
     }
     ex
+}
+
+#[inline]
+fn select_skill_class(probs: &[f32; SKILL_CLASSES], allowed: &[bool; SKILL_CLASSES], skill_thresh: f32) -> usize {
+    let mut best_cls = 0usize;
+    let mut best_p = if allowed[0] { probs[0] } else { -1.0 };
+    for i in 1..SKILL_CLASSES {
+        if allowed[i] && probs[i] > best_p {
+            best_p = probs[i];
+            best_cls = i;
+        }
+    }
+    if best_cls == 0 {
+        let mut top_act = 0usize;
+        let mut top_p = -1.0f32;
+        for i in 1..SKILL_CLASSES {
+            if allowed[i] && probs[i] > top_p {
+                top_p = probs[i];
+                top_act = i;
+            }
+        }
+        if top_act != 0 && top_p >= skill_thresh {
+            best_cls = top_act;
+        }
+    }
+    best_cls
 }
 
 struct Rng64(u64);
@@ -357,11 +523,14 @@ impl Rng64 {
 
 // ---- Pure-Rust CPU imitation trainer (BPTT + AdamW + exact 2D rotation augmentation) ----
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TrainSample {
     pub episode: String,
     pub split: String, // "train" | "val" | "test"
-    pub encoded: Vec<f32>,
+    pub global: Vec<f32>,
+    pub entities: Vec<[f32; ENTITY_DIM]>,
+    #[serde(default)]
+    pub mask: ActionMask,
     pub history: Vec<f32>, // 32 floats
     pub move_active: f32,  // 0.0 or 1.0
     pub move_dx: f32,
@@ -407,23 +576,22 @@ pub struct EvalMetrics {
     pub per_class_fn: [u64; SKILL_CLASSES],
 }
 
-/// Exact 2D rotation of all relative/velocity `(x, y)` pairs in `encoded`, `history`, and labels.
+/// Exact 2D rotation of all relative/velocity `(x, y)` pairs in `global`, `entities`, `history`, and labels.
 fn rotate_sample(s: &TrainSample, cos_t: f32, sin_t: f32) -> TrainSample {
     let rot = |x: f32, y: f32| (x * cos_t - y * sin_t, x * sin_t + y * cos_t);
     let mut out = s.clone();
-    // Self velocity: encoded[1, 2].
-    let (vx, vy) = rot(out.encoded[1], out.encoded[2]);
-    out.encoded[1] = vx;
-    out.encoded[2] = vy;
-    // Target + 3 others slots (each 12 floats starting at OWN=10): (+1,+2) dx,dy; (+4,+5) vx,vy.
-    for k in 0..(1 + encode::OTHERS) {
-        let base = encode::OWN + k * encode::SLOT;
-        let (dx, dy) = rot(out.encoded[base + 1], out.encoded[base + 2]);
-        out.encoded[base + 1] = dx;
-        out.encoded[base + 2] = dy;
-        let (ovx, ovy) = rot(out.encoded[base + 4], out.encoded[base + 5]);
-        out.encoded[base + 4] = ovx;
-        out.encoded[base + 5] = ovy;
+    // Self velocity: global[1, 2].
+    let (vx, vy) = rot(out.global[1], out.global[2]);
+    out.global[1] = vx;
+    out.global[2] = vy;
+    // Every perceived entity: (+2,+3) dx,dy; (+5,+6) vx,vy.
+    for e in &mut out.entities {
+        let (dx, dy) = rot(e[2], e[3]);
+        e[2] = dx;
+        e[3] = dy;
+        let (ovx, ovy) = rot(e[5], e[6]);
+        e[5] = ovx;
+        e[6] = ovy;
     }
     // Intent history (4 x 8 floats): (+1, +2) move unit vector.
     for h in 0..policy::HISTORY {
@@ -442,6 +610,8 @@ fn rotate_sample(s: &TrainSample, cos_t: f32, sin_t: f32) -> TrainSample {
 }
 
 struct Grads {
+    w_ent: Vec<f32>,
+    b_ent: Vec<f32>,
     w1: Vec<f32>,
     b1: Vec<f32>,
     w2: Vec<f32>,
@@ -457,6 +627,8 @@ struct Grads {
 impl Grads {
     fn zeros() -> Self {
         Self {
+            w_ent: vec![0.0; ENTITY_DIM * ENT_DIM],
+            b_ent: vec![0.0; ENT_DIM],
             w1: vec![0.0; IN_DIM * H1],
             b1: vec![0.0; H1],
             w2: vec![0.0; H1 * H2],
@@ -470,13 +642,39 @@ impl Grads {
         }
     }
     fn clear(&mut self) {
-        for v in [&mut self.w1, &mut self.b1, &mut self.w2, &mut self.b2, &mut self.wz, &mut self.bz, &mut self.wc, &mut self.bc, &mut self.wo, &mut self.bo] {
+        for v in [
+            &mut self.w_ent,
+            &mut self.b_ent,
+            &mut self.w1,
+            &mut self.b1,
+            &mut self.w2,
+            &mut self.b2,
+            &mut self.wz,
+            &mut self.bz,
+            &mut self.wc,
+            &mut self.bc,
+            &mut self.wo,
+            &mut self.bo,
+        ] {
             v.fill(0.0);
         }
     }
     fn scale_and_clip(&mut self, inv_n: f32, max_norm: f32) {
         let mut sq = 0.0f64;
-        for v in [&mut self.w1, &mut self.b1, &mut self.w2, &mut self.b2, &mut self.wz, &mut self.bz, &mut self.wc, &mut self.bc, &mut self.wo, &mut self.bo] {
+        for v in [
+            &mut self.w_ent,
+            &mut self.b_ent,
+            &mut self.w1,
+            &mut self.b1,
+            &mut self.w2,
+            &mut self.b2,
+            &mut self.wz,
+            &mut self.bz,
+            &mut self.wc,
+            &mut self.bc,
+            &mut self.wo,
+            &mut self.bo,
+        ] {
             for x in v.iter_mut() {
                 *x *= inv_n;
                 sq += (*x as f64) * (*x as f64);
@@ -485,7 +683,20 @@ impl Grads {
         let norm = sq.sqrt() as f32;
         if norm > max_norm && norm.is_finite() {
             let s = max_norm / norm;
-            for v in [&mut self.w1, &mut self.b1, &mut self.w2, &mut self.b2, &mut self.wz, &mut self.bz, &mut self.wc, &mut self.bc, &mut self.wo, &mut self.bo] {
+            for v in [
+                &mut self.w_ent,
+                &mut self.b_ent,
+                &mut self.w1,
+                &mut self.b1,
+                &mut self.w2,
+                &mut self.b2,
+                &mut self.wz,
+                &mut self.bz,
+                &mut self.wc,
+                &mut self.bc,
+                &mut self.wo,
+                &mut self.bo,
+            ] {
                 for x in v.iter_mut() {
                     *x *= s;
                 }
@@ -521,6 +732,8 @@ impl AdamW {
                 p[i] = p[i] * (1.0 - lr * decay) - lr * mh / (vh.sqrt() + eps);
             }
         };
+        apply(&mut w.w_ent, &g.w_ent, &mut self.m.w_ent, &mut self.v.w_ent, wd);
+        apply(&mut w.b_ent, &g.b_ent, &mut self.m.b_ent, &mut self.v.b_ent, 0.0);
         apply(&mut w.w1, &g.w1, &mut self.m.w1, &mut self.v.w1, wd);
         apply(&mut w.b1, &g.b1, &mut self.m.b1, &mut self.v.b1, 0.0);
         apply(&mut w.w2, &g.w2, &mut self.m.w2, &mut self.v.w2, wd);
@@ -534,33 +747,23 @@ impl AdamW {
     }
 }
 
-/// Forward + truncated BPTT backward over one sequence chunk (same episode), accumulating into `grads`.
-fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], class_w: &[f32; SKILL_CLASSES], grads: &mut Grads) -> (f32, [f32; STATE]) {
+/// Forward + truncated BPTT backward over one sequence chunk (same episode), including exact
+/// gradients through element-wise max-pool and shared per-entity MLP `phi_ent`.
+fn bptt_chunk(
+    net: &RoleNet,
+    chunk: &[TrainSample],
+    init_state: [f32; STATE],
+    class_w: &[f32; SKILL_CLASSES],
+    grads: &mut Grads,
+) -> (f32, [f32; STATE]) {
     let t_len = chunk.len();
-    let mut cache_x = Vec::with_capacity(t_len);
-    let mut cache_h1 = Vec::with_capacity(t_len);
-    let mut cache_h2 = Vec::with_capacity(t_len);
-    let mut cache_z = Vec::with_capacity(t_len);
-    let mut cache_c = Vec::with_capacity(t_len);
-    let mut cache_prev_s = Vec::with_capacity(t_len);
-    let mut cache_out = Vec::with_capacity(t_len);
-
+    let mut caches = Vec::with_capacity(t_len);
     let mut state = init_state;
     let mut total_loss = 0.0f32;
 
     for s in chunk {
-        let mut flat = [0.0f32; IN_DIM];
-        flat[..encode::LEN].copy_from_slice(&s.encoded);
-        flat[encode::LEN..encode::LEN + STATE].copy_from_slice(&state);
-        flat[encode::LEN + STATE..].copy_from_slice(&s.history);
-        let (out, next_state, h1, h2, z, c, x) = net.forward_full(&flat);
-        cache_prev_s.push(state);
-        cache_x.push(x);
-        cache_h1.push(h1);
-        cache_h2.push(h2);
-        cache_z.push(z);
-        cache_c.push(c);
-        cache_out.push(out);
+        let (_, next_state, cache) = net.forward_cached(&s.global, &s.entities, &state, &s.history);
+        caches.push(cache);
         state = next_state;
     }
 
@@ -568,7 +771,8 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
 
     for t in (0..t_len).rev() {
         let s = &chunk[t];
-        let out = &cache_out[t];
+        let cache = &caches[t];
+        let out = &cache.out;
         let mut d_out = [0.0f32; OUT_DIM];
 
         // 1. Movement & run losses (masked when rooted in a windup/dash).
@@ -585,10 +789,12 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
                 d_out[1] = 3.0 * ex;
                 d_out[2] = 3.0 * ey;
 
-                let rp = sigmoid(out[3]);
-                let y_r = s.run;
-                total_loss += 0.5 * -(y_r * rp.max(1e-7).ln() + (1.0 - y_r) * (1.0 - rp).max(1e-7).ln());
-                d_out[3] = 0.5 * (rp - y_r);
+                if s.mask.run_allowed {
+                    let rp = sigmoid(out[3]);
+                    let y_r = s.run;
+                    total_loss += 0.5 * -(y_r * rp.max(1e-7).ln() + (1.0 - y_r) * (1.0 - rp).max(1e-7).ln());
+                    d_out[3] = 0.5 * (rp - y_r);
+                }
             }
         }
 
@@ -601,18 +807,22 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
             d_out[5] = ey;
         }
 
-        // 3. Skill categorical cross-entropy (class-weighted).
-        let probs = softmax6(&out[6..12]);
+        // 3. Masked skill categorical cross-entropy (class-weighted).
         let cls = s.skill_class.min(SKILL_CLASSES - 1);
+        let mut eff_mask = s.mask.skill_allowed;
+        eff_mask[cls] = true; // guard against 1-tick observation skew on teacher label
+        let probs = masked_softmax6(&out[6..12], &eff_mask);
         let cw = class_w[cls];
         total_loss += 2.0 * cw * -probs[cls].max(1e-7).ln();
         for i in 0..SKILL_CLASSES {
-            let target = if i == cls { 1.0 } else { 0.0 };
-            d_out[6 + i] = 2.0 * cw * (probs[i] - target);
+            if eff_mask[i] {
+                let target = if i == cls { 1.0 } else { 0.0 };
+                d_out[6 + i] = 2.0 * cw * (probs[i] - target);
+            }
         }
 
         // Backprop through output head -> d_h2.
-        let h2 = &cache_h2[t];
+        let h2 = &cache.h2;
         let mut d_h2 = [0.0f32; H2];
         for o in 0..OUT_DIM {
             let go = d_out[o];
@@ -626,9 +836,9 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
         }
 
         // Backprop through gated recurrent state: next_s = (1 - z) * prev_s + z * c.
-        let z = &cache_z[t];
-        let c = &cache_c[t];
-        let prev_s = &cache_prev_s[t];
+        let z = &cache.z;
+        let c = &cache.c;
+        let prev_s = &cache.prev_s;
         let mut d_prev_s = [0.0f32; STATE];
         for k in 0..STATE {
             let ds = d_next_state[k];
@@ -649,7 +859,7 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
         }
 
         // Backprop through Layer 2 (tanh).
-        let h1 = &cache_h1[t];
+        let h1 = &cache.h1;
         let mut d_h1 = [0.0f32; H1];
         for o in 0..H2 {
             let pre = d_h2[o] * (1.0 - h2[o] * h2[o]);
@@ -662,8 +872,10 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
             }
         }
 
-        // Backprop through Layer 1 (tanh) -> d_x (for state slice encode::LEN..encode::LEN+STATE).
-        let x = &cache_x[t];
+        // Backprop through Layer 1 (tanh) -> d_pool_target, d_pool_other, d_prev_s.
+        let x = &cache.x;
+        let mut d_pool_target = [0.0f32; ENT_DIM];
+        let mut d_pool_other = [0.0f32; ENT_DIM];
         for o in 0..H1 {
             let pre = d_h1[o] * (1.0 - h1[o] * h1[o]);
             grads.b1[o] += pre;
@@ -672,11 +884,38 @@ fn bptt_chunk(net: &RoleNet, chunk: &[TrainSample], init_state: [f32; STATE], cl
             for i in 0..IN_DIM {
                 row_g[i] += pre * x[i];
             }
+            for ch in 0..ENT_DIM {
+                d_pool_target[ch] += pre * row_w[GLOBAL_LEN + ch];
+                d_pool_other[ch] += pre * row_w[GLOBAL_LEN + ENT_DIM + ch];
+            }
             for k in 0..STATE {
-                let idx = encode::LEN + k;
-                d_prev_s[k] += pre * row_w[idx] / net.w.norm_std[idx];
+                d_prev_s[k] += pre * row_w[STATE_OFFSET + k];
             }
         }
+
+        // Backprop through max-pool -> shared per-entity MLP `phi_ent` (tanh).
+        for ch in 0..ENT_DIM {
+            let row_g = &mut grads.w_ent[ch * ENTITY_DIM..(ch + 1) * ENTITY_DIM];
+            if let Some(idx) = cache.arg_target[ch] {
+                let pt = cache.pool_target[ch];
+                let pre = d_pool_target[ch] * (1.0 - pt * pt);
+                grads.b_ent[ch] += pre;
+                let ex = &cache.ent_x[idx];
+                for j in 0..ENTITY_DIM {
+                    row_g[j] += pre * ex[j];
+                }
+            }
+            if let Some(idx) = cache.arg_other[ch] {
+                let po = cache.pool_other[ch];
+                let pre = d_pool_other[ch] * (1.0 - po * po);
+                grads.b_ent[ch] += pre;
+                let ex = &cache.ent_x[idx];
+                for j in 0..ENTITY_DIM {
+                    row_g[j] += pre * ex[j];
+                }
+            }
+        }
+
         d_next_state = d_prev_s;
     }
 
@@ -699,11 +938,7 @@ fn evaluate(net: &RoleNet, episodes: &[Vec<TrainSample>], class_w: &[f32; SKILL_
     for ep in episodes {
         let mut state = [0.0f32; STATE];
         for s in ep {
-            let mut flat = [0.0f32; IN_DIM];
-            flat[..encode::LEN].copy_from_slice(&s.encoded);
-            flat[encode::LEN..encode::LEN + STATE].copy_from_slice(&state);
-            flat[encode::LEN + STATE..].copy_from_slice(&s.history);
-            let (out, next_s) = net.forward(&flat);
+            let (out, next_s) = net.forward(&s.global, &s.entities, &state, &s.history);
             state = next_s;
             n_total += 1;
 
@@ -722,8 +957,11 @@ fn evaluate(net: &RoleNet, episodes: &[Vec<TrainSample>], class_w: &[f32; SKILL_
                     move_cos_sum += ((out[1] * s.move_dx + out[2] * s.move_dy) / n) as f64;
                     n_move_dir += 1;
                     let rp = sigmoid(out[3]);
-                    loss_sum += 0.5 * -(s.run * rp.max(1e-7).ln() + (1.0 - s.run) * (1.0 - rp).max(1e-7).ln()) as f64;
-                    if (rp > 0.5) == (s.run > 0.5) {
+                    let pred_run = s.mask.run_allowed && rp > 0.5;
+                    if s.mask.run_allowed {
+                        loss_sum += 0.5 * -(s.run * rp.max(1e-7).ln() + (1.0 - s.run) * (1.0 - rp).max(1e-7).ln()) as f64;
+                    }
+                    if pred_run == (s.run > 0.5) {
                         run_ok += 1;
                     }
                 }
@@ -736,28 +974,14 @@ fn evaluate(net: &RoleNet, episodes: &[Vec<TrainSample>], class_w: &[f32; SKILL_
                 face_cos_sum += ((out[4] * s.face_dx + out[5] * s.face_dy) / n) as f64;
                 n_face += 1;
             }
-            let probs = softmax6(&out[6..12]);
             let cls = s.skill_class.min(SKILL_CLASSES - 1);
+            let mut eff_mask = s.mask.skill_allowed;
+            eff_mask[cls] = true;
+            let probs = masked_softmax6(&out[6..12], &eff_mask);
             loss_sum += (2.0 * class_w[cls] * -probs[cls].max(1e-7).ln()) as f64;
-            let mut pred = 0usize;
-            let mut best = probs[0];
-            for i in 1..SKILL_CLASSES {
-                if probs[i] > best {
-                    best = probs[i];
-                    pred = i;
-                }
-            }
-            if pred == 0 {
-                let mut top = 1usize;
-                for i in 2..SKILL_CLASSES {
-                    if probs[i] > probs[top] {
-                        top = i;
-                    }
-                }
-                if probs[top] >= skill_thresh {
-                    pred = top;
-                }
-            }
+
+            let pred_probs = masked_softmax6(&out[6..12], &s.mask.skill_allowed);
+            let pred = select_skill_class(&pred_probs, &s.mask.skill_allowed, skill_thresh);
             if pred == cls {
                 skill_ok += 1;
                 m.per_class_tp[cls] += 1;
@@ -791,13 +1015,23 @@ fn evaluate(net: &RoleNet, episodes: &[Vec<TrainSample>], class_w: &[f32; SKILL_
 pub fn replay_hash(net: &RoleNet) -> String {
     let mut h = blake3::Hasher::new();
     let mut state = [0.0f32; STATE];
+    let hist = [0.0f32; policy::HISTORY * policy::INTENT];
     for step in 0..32u32 {
-        let mut flat = [0.0f32; IN_DIM];
-        for i in 0..encode::LEN {
-            flat[i] = ((step as f32 * 0.13 + i as f32 * 0.07).sin()) * 0.5;
+        let mut global = [0.0f32; GLOBAL_LEN];
+        for i in 0..GLOBAL_LEN {
+            global[i] = ((step as f32 * 0.13 + i as f32 * 0.07).sin()) * 0.5;
         }
-        flat[encode::LEN..encode::LEN + STATE].copy_from_slice(&state);
-        let (out, next_s) = net.forward(&flat);
+        let mut ents = Vec::with_capacity(3);
+        for k in 0..3usize {
+            let mut e = [0.0f32; ENTITY_DIM];
+            e[0] = 1.0;
+            e[1] = if k == 0 { 1.0 } else { 0.0 };
+            for j in 2..ENTITY_DIM {
+                e[j] = ((step as f32 * 0.17 + k as f32 * 1.1 + j as f32 * 0.23).cos()) * 0.5;
+            }
+            ents.push(e);
+        }
+        let (out, next_s) = net.forward(&global, &ents, &state, &hist);
         state = next_s;
         for &v in &out {
             h.update(&v.to_le_bytes());
@@ -813,7 +1047,7 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
     let mut data_path = None::<String>;
     let mut out_weights = None::<String>;
     let mut out_report = None::<String>;
-    let mut epochs: usize = 25;
+    let mut epochs: usize = 30;
     let mut lr: f32 = 2e-3;
     let mut seed: u64 = 42;
     let mut chunk_len: usize = 16;
@@ -835,7 +1069,7 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
             }
             "--epochs" => {
                 i += 1;
-                epochs = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(25);
+                epochs = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(30);
             }
             "--lr" => {
                 i += 1;
@@ -863,7 +1097,6 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
     let out_weights = out_weights.ok_or_else(|| anyhow!("--out <weights.json> required"))?;
     let t0 = Instant::now();
 
-    // Load episode-ordered samples.
     let f = File::open(&data_path).with_context(|| format!("open {data_path}"))?;
     let mut train_map: std::collections::BTreeMap<String, Vec<TrainSample>> = Default::default();
     let mut val_map: std::collections::BTreeMap<String, Vec<TrainSample>> = Default::default();
@@ -873,7 +1106,7 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
             continue;
         }
         let s: TrainSample = serde_json::from_str(&line)?;
-        if s.encoded.len() != encode::LEN || s.history.len() != policy::HISTORY * policy::INTENT {
+        if s.global.len() != GLOBAL_LEN || s.history.len() != policy::HISTORY * policy::INTENT {
             continue;
         }
         match s.split.as_str() {
@@ -890,67 +1123,86 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
         return Err(anyhow!("empty split: train={train_n}, val={val_n}"));
     }
 
-    // Compute per-feature normalization on train split ONLY (state dims left identity).
+    // Per-feature normalization on train split ONLY.
     let mut mean = vec![0.0f64; IN_DIM];
     let mut m2 = vec![0.0f64; IN_DIM];
+    let mut ent_mean = [0.0f64; ENTITY_DIM];
+    let mut ent_m2 = [0.0f64; ENTITY_DIM];
+    let mut ent_n = 0u64;
     let mut counts = [0u64; SKILL_CLASSES];
+
     for ep in &train_eps {
         for s in ep {
             counts[s.skill_class.min(SKILL_CLASSES - 1)] += 1;
-            for j in 0..encode::LEN {
-                mean[j] += s.encoded[j] as f64;
+            for j in 0..GLOBAL_LEN {
+                mean[j] += s.global[j] as f64;
             }
             for j in 0..(policy::HISTORY * policy::INTENT) {
-                mean[encode::LEN + STATE + j] += s.history[j] as f64;
+                mean[HIST_OFFSET + j] += s.history[j] as f64;
+            }
+            for e in &s.entities {
+                ent_n += 1;
+                for j in 0..ENTITY_DIM {
+                    ent_mean[j] += e[j] as f64;
+                }
             }
         }
     }
     for j in 0..IN_DIM {
-        if (encode::LEN..encode::LEN + STATE).contains(&j) {
+        if (GLOBAL_LEN..HIST_OFFSET).contains(&j) {
             mean[j] = 0.0;
         } else {
             mean[j] /= train_n as f64;
         }
     }
+    if ent_n > 0 {
+        for j in 0..ENTITY_DIM {
+            ent_mean[j] /= ent_n as f64;
+        }
+    }
     for ep in &train_eps {
         for s in ep {
-            for j in 0..encode::LEN {
-                let d = s.encoded[j] as f64 - mean[j];
+            for j in 0..GLOBAL_LEN {
+                let d = s.global[j] as f64 - mean[j];
                 m2[j] += d * d;
             }
             for j in 0..(policy::HISTORY * policy::INTENT) {
-                let idx = encode::LEN + STATE + j;
+                let idx = HIST_OFFSET + j;
                 let d = s.history[j] as f64 - mean[idx];
                 m2[idx] += d * d;
             }
+            for e in &s.entities {
+                for j in 0..ENTITY_DIM {
+                    let d = e[j] as f64 - ent_mean[j];
+                    ent_m2[j] += d * d;
+                }
+            }
         }
     }
+
     let mut w = RoleNetWeights::seeded_init("person", seed);
     for j in 0..IN_DIM {
-        if (encode::LEN..encode::LEN + STATE).contains(&j) {
+        if (GLOBAL_LEN..HIST_OFFSET).contains(&j) {
             w.norm_mean[j] = 0.0;
             w.norm_std[j] = 1.0;
         } else {
-            // Keep directional (x,y) features zero-mean so exact 2D rotation augmentation is centered.
             w.norm_mean[j] = mean[j] as f32;
             w.norm_std[j] = ((m2[j] / train_n as f64).sqrt() as f32).max(0.05);
         }
     }
-    // Zero-center 2D vector slots when rot_aug is enabled so rotated vectors share identical scale/mean.
+    for j in 0..ENTITY_DIM {
+        if ent_n > 0 {
+            w.ent_mean[j] = ent_mean[j] as f32;
+            w.ent_std[j] = ((ent_m2[j] / ent_n as f64).sqrt() as f32).max(0.05);
+        }
+    }
+    // Zero-center 2D vector slots for exact 2D rotation augmentation.
     if rot_aug {
-        let vec_pairs: Vec<(usize, usize)> = {
-            let mut v = vec![(1, 2)];
-            for k in 0..(1 + encode::OTHERS) {
-                let b = encode::OWN + k * encode::SLOT;
-                v.push((b + 1, b + 2));
-                v.push((b + 4, b + 5));
-            }
-            for h in 0..policy::HISTORY {
-                let b = encode::LEN + STATE + h * policy::INTENT;
-                v.push((b + 1, b + 2));
-            }
-            v
-        };
+        let mut vec_pairs = vec![(1, 2)];
+        for h in 0..policy::HISTORY {
+            let b = HIST_OFFSET + h * policy::INTENT;
+            vec_pairs.push((b + 1, b + 2));
+        }
         for (ix, iy) in vec_pairs {
             w.norm_mean[ix] = 0.0;
             w.norm_mean[iy] = 0.0;
@@ -958,10 +1210,16 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
             w.norm_std[ix] = std;
             w.norm_std[iy] = std;
         }
+        for (ix, iy) in [(2, 3), (5, 6)] {
+            w.ent_mean[ix] = 0.0;
+            w.ent_mean[iy] = 0.0;
+            let std = w.ent_std[ix].max(w.ent_std[iy]);
+            w.ent_std[ix] = std;
+            w.ent_std[iy] = std;
+        }
     }
 
-    // Class weights: gently tempered inverse frequency so rare skills learn without triggering
-    // premature guard releases (`release_block` capped at 3.0 against ~7:1 hold:release ratio).
+    // Class weights: tempered inverse frequency (same discipline as Round 1 Rerun).
     let mut class_w = [1.0f32; SKILL_CLASSES];
     let c0 = counts[0].max(1) as f32;
     for i in 1..SKILL_CLASSES {
@@ -970,7 +1228,12 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
             class_w[i] = (c0 / counts[i] as f32).powf(0.40).clamp(1.0, cap);
         }
     }
-    log::info!("body-train: train={train_n} ({} eps), val={val_n} ({} eps), params={}, skill_counts={counts:?}, class_w={class_w:?}", train_eps.len(), val_eps.len(), w.param_count);
+    log::info!(
+        "body-train v2: train={train_n} ({} eps), val={val_n} ({} eps), params={}, skill_counts={counts:?}, class_w={class_w:?}",
+        train_eps.len(),
+        val_eps.len(),
+        w.param_count
+    );
 
     let mut net = RoleNet::new(w)?;
     let mut opt = AdamW::new();
@@ -983,7 +1246,6 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
     let batch_chunks = 8usize;
 
     for ep_idx in 1..=epochs {
-        // Cosine LR schedule.
         let frac = (ep_idx - 1) as f32 / epochs.max(1) as f32;
         let cur_lr = lr * (0.05 + 0.95 * 0.5 * (1.0 + (std::f32::consts::PI * frac).cos()));
 
@@ -1003,10 +1265,7 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
             let mut pos = 0usize;
             while pos < raw_ep.len() {
                 let end = (pos + chunk_len).min(raw_ep.len());
-                // Causal-confusion regularization (De Haan et al. 2019): drop autoregressive
-                // self-velocity (`encoded[1..3]`) and past-intent history (`history`) on 85% of
-                // training chunks (and replace with random directions on 10%) so the policy cannot
-                // lock onto its own prior velocity/rest state and must steer from target + brief.
+                // Causal-confusion regularization: drop/perturb autoregressive self-velocity and history.
                 let drop_mode = rng.f32();
                 let (rand_x, rand_y) = {
                     let a = rng.uniform(0.0, std::f32::consts::TAU);
@@ -1017,14 +1276,12 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
                     .map(|s| {
                         let mut x = if rot_aug { rotate_sample(s, ct, st) } else { s.clone() };
                         if drop_mode < 0.75 {
-                            x.encoded[1] = 0.0;
-                            x.encoded[2] = 0.0;
+                            x.global[1] = 0.0;
+                            x.global[2] = 0.0;
                             x.history.fill(0.0);
                         } else if drop_mode < 0.90 {
-                            // Perturb self-velocity and move history to a random direction so the net
-                            // learns to override mismatched inertia (e.g. returning after a dodge!).
-                            x.encoded[1] = rand_x * 0.3;
-                            x.encoded[2] = rand_y * 0.3;
+                            x.global[1] = rand_x * 0.3;
+                            x.global[2] = rand_y * 0.3;
                             for h in 0..policy::HISTORY {
                                 let b = h * policy::INTENT;
                                 x.history[b] = 1.0;
@@ -1069,7 +1326,7 @@ pub fn train_main(args: Vec<String>) -> Result<()> {
         }
     }
 
-    // Tune skill_thresh on val split ONLY (pick threshold maximizing macro F1 over [0.30..0.75]).
+    // Tune skill_thresh on val split ONLY.
     best_weights.rehash();
     let mut best_net = RoleNet::new(best_weights)?;
     let mut best_th = 0.5f32;
@@ -1135,15 +1392,18 @@ pub fn bench_main(args: Vec<String>) -> Result<()> {
     if h1 != h2 {
         return Err(anyhow!("STOP_REPLAY_DIVERGENCE: {h1} != {h2}"));
     }
-    let mut flat = [0.0f32; IN_DIM];
-    for i in 0..IN_DIM {
-        flat[i] = (i as f32 * 0.1).sin();
+    let mut global = [0.0f32; GLOBAL_LEN];
+    for i in 0..GLOBAL_LEN {
+        global[i] = (i as f32 * 0.1).sin();
     }
+    let ents = [[1.0f32, 1.0, 0.2, 0.0, 0.2, 0.0, 0.0, 1.0, 0.8, 0.2, 0.3, 1.0, 0.05]; 4];
+    let hist = [0.0f32; policy::HISTORY * policy::INTENT];
+    let mut state = [0.0f32; STATE];
     let t0 = Instant::now();
     let mut acc = 0.0f32;
     for _ in 0..iters {
-        let (out, next_s) = net.forward(&flat);
-        flat[encode::LEN..encode::LEN + STATE].copy_from_slice(&next_s);
+        let (out, next_s) = net.forward(&global, &ents, &state, &hist);
+        state = next_s;
         acc += out[0];
     }
     let dt = t0.elapsed().as_secs_f64();
@@ -1170,7 +1430,7 @@ mod tests {
     #[test]
     fn rolenet_param_count_is_in_20k_to_30k_and_deterministic() {
         let w = RoleNetWeights::seeded_init("person", 7);
-        assert_eq!(w.param_count, 24_205);
+        assert_eq!(w.param_count, 25_309);
         assert!((20_000..=30_000).contains(&w.param_count));
         let net = RoleNet::new(w).unwrap();
         assert_eq!(replay_hash(&net), replay_hash(&net));
@@ -1194,5 +1454,125 @@ mod tests {
         assert!(mem.state.iter().any(|&v| v != 0.0));
         assert!(mem.state.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
         assert!(intent.moving.is_some());
+    }
+
+    #[test]
+    fn rolenet_is_permutation_invariant_and_scales_to_200_entities() {
+        let net = RoleNet::new(RoleNetWeights::seeded_init("person", 123)).unwrap();
+        let slot = SlotView { revision: 1, node: 1, goal: "engage".into(), target: 50, skills: vec!["strike".into(), "dodge".into(), "block".into()] };
+
+        // 1. 200-entity crowd in ascending order vs reversed vs strided permutation -> BIT-IDENTICAL.
+        let mut others_asc = Vec::with_capacity(200);
+        for i in 0..200u32 {
+            let id = 10 + i;
+            let ang = i as f32 * 0.37;
+            let r = 1.5 + (i % 15) as f32 * 0.6;
+            others_asc.push(encode::BodyRow {
+                id,
+                x: r * ang.cos(),
+                y: r * ang.sin(),
+                t_ms: 9_900 + (i as u64 % 50),
+                vx: (i % 3) as f32 * 0.5 - 0.5,
+                vy: (i % 5) as f32 * 0.3 - 0.6,
+                heading: ang,
+            });
+        }
+        let mut others_rev = others_asc.clone();
+        others_rev.reverse();
+        let mut others_stride = Vec::with_capacity(200);
+        for k in 0..200usize {
+            others_stride.push(others_asc[(k * 73 + 19) % 200].clone());
+        }
+
+        let make_obs = |others: Vec<encode::BodyRow>| Observation {
+            now_ms: 10_000,
+            me: 1,
+            body: Some(encode::BodyRow { id: 1, x: 0.0, y: 0.0, t_ms: 10_000, ..Default::default() }),
+            others,
+            fighters: vec![
+                encode::FighterRow { id: 50, act: 3, act_ms: 9_700, release_ms: 10_450, until_ms: 11_000, target: 1 },
+                encode::FighterRow { id: 142, act: 1, act_ms: 9_850, release_ms: 10_200, until_ms: 10_600, target: 1 },
+            ],
+            skills: vec![
+                encode::SkillRow { skill: "strike".into(), code: 1, reach: 1.6, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "creature".into() },
+                encode::SkillRow { skill: "dodge".into(), code: 2, reach: 0.0, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "dash".into() },
+                encode::SkillRow { skill: "block".into(), code: 4, reach: 0.0, ready_ms: 0, cost: 5.0, pool: "stamina".into(), aim: "facing".into() },
+            ],
+            ..Default::default()
+        };
+
+        let run = |others: Vec<encode::BodyRow>| {
+            let o = make_obs(others);
+            let mut m = Memory::new(1, 0);
+            let intent = net.decide(&o, &[], &mut m, None, &slot);
+            (intent, m.state)
+        };
+        let (i_asc, s_asc) = run(others_asc);
+        let (i_rev, s_rev) = run(others_rev);
+        let (i_str, s_str) = run(others_stride);
+        assert_eq!(i_asc, i_rev, "reversed 200-entity crowd must yield identical intent");
+        assert_eq!(s_asc, s_rev, "reversed 200-entity crowd must yield identical recurrent state");
+        assert_eq!(i_asc, i_str, "strided 200-entity crowd must yield identical intent");
+        assert_eq!(s_asc, s_str, "strided 200-entity crowd must yield identical recurrent state");
+    }
+
+    #[test]
+    fn rolenet_action_mask_blocks_impossible_presses_and_low_stamina_run() {
+        let mut w = RoleNetWeights::seeded_init("person", 77);
+        // Bias logits strongly toward move=1, run=1, strike=slot0(+20), release_block(+25), slot3(+30).
+        w.bo[0] = 20.0;
+        w.bo[1] = 10.0;
+        w.bo[2] = 0.0;
+        w.bo[3] = 20.0; // run logit strongly positive
+        w.bo[6] = -10.0; // none strongly negative
+        w.bo[7] = 20.0; // slot 0 (strike)
+        w.bo[8] = -5.0; // slot 1 (dodge)
+        w.bo[9] = -5.0; // slot 2 (block)
+        w.bo[10] = 30.0; // slot 3 (out of scope!)
+        w.bo[11] = 25.0; // release_block (illegal when not guarding!)
+        let net = RoleNet::new(w).unwrap();
+
+        // Stamina = 10 (< 20 strike/dodge, >= 5 block, < 30 run), not guarding.
+        let o = Observation {
+            now_ms: 10_000,
+            me: 1,
+            body: Some(encode::BodyRow { id: 1, x: 0.0, y: 0.0, t_ms: 10_000, ..Default::default() }),
+            vitals: vec![encode::VitalsRow {
+                id: 1,
+                hp: 100.0,
+                max_hp: 100.0,
+                stamina: 10.0,
+                stamina_max: 100.0,
+                stamina_rate: 0.0,
+                at_ms: 10_000,
+                ..Default::default()
+            }],
+            others: vec![encode::BodyRow { id: 2, x: 2.0, y: 0.0, t_ms: 10_000, ..Default::default() }],
+            skills: vec![
+                encode::SkillRow { skill: "strike".into(), code: 1, reach: 1.6, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "creature".into() },
+                encode::SkillRow { skill: "dodge".into(), code: 2, reach: 0.0, ready_ms: 0, cost: 20.0, pool: "stamina".into(), aim: "dash".into() },
+                encode::SkillRow { skill: "block".into(), code: 4, reach: 0.0, ready_ms: 0, cost: 5.0, pool: "stamina".into(), aim: "facing".into() },
+            ],
+            ..Default::default()
+        };
+        let slot = SlotView { revision: 1, node: 1, goal: "engage".into(), target: 2, skills: vec!["strike".into(), "dodge".into(), "block".into()] };
+        let mut mem = Memory::new(1, 0);
+        let intent = net.decide(&o, &[], &mut mem, None, &slot);
+        // Run MUST be masked false (stamina 10 < 30)!
+        assert_eq!(intent.moving.unwrap().2, false, "run must be masked below stamina_resume");
+        // Release MUST be None (not guarding), strike/slot3 masked -> only legal press is block (or none).
+        assert!(intent.release.is_none(), "release_block must be masked when not guarding");
+        assert!(
+            intent.press.as_ref().is_none_or(|p| p.0 == "block"),
+            "impossible strike/out-of-scope must never fire: {:?}",
+            intent.press
+        );
+
+        // Now drop stamina to 3.0 (< 5.0 block): NO skill press or release may fire!
+        let mut dry = o.clone();
+        dry.vitals[0].stamina = 3.0;
+        let intent_dry = net.decide(&dry, &[], &mut mem, None, &slot);
+        assert!(intent_dry.press.is_none(), "no skill press legal at 3 stamina: {:?}", intent_dry.press);
+        assert!(intent_dry.release.is_none(), "no release legal when not guarding");
     }
 }

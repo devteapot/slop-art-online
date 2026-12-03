@@ -1053,12 +1053,18 @@ fn cue(ctx: &ReducerContext, who: Identity, body: u32, bits: u8, now: u64) -> u8
     let mut sent = 0;
     if bits & MOTION != 0 {
         if let Some(m) = motion_now(ctx, body) {
-            ctx.db.seen_body_cue().insert(SeenBodyCue { viewer: who, at_ms: now, motion: m });
+            let ev = SeenBodyCue { viewer: who, at_ms: now, motion: m };
+            #[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+            crate::native_step::record_body_cue(&ev);
+            ctx.db.seen_body_cue().insert(ev);
             sent |= MOTION;
         }
     }
     if bits & FIGHTER != 0 {
-        ctx.db.seen_fighter_cue().insert(SeenFighterCue { viewer: who, at_ms: now, body, fighter: fighter_cue(ctx, who, body, now) });
+        let ev = SeenFighterCue { viewer: who, at_ms: now, body, fighter: fighter_cue(ctx, who, body, now) };
+        #[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+        crate::native_step::record_fighter_cue(&ev);
+        ctx.db.seen_fighter_cue().insert(ev);
         sent |= FIGHTER;
     }
     if bits & DOING != 0 {

@@ -149,7 +149,10 @@ pub fn feed_row(ctx: &ReducerContext, viewer: Identity, now: u64, ev: &Seen, amo
     });
     // Views step 2: the same row as an event for its viewer alone, while the law is on.
     if common::laws(ctx).combat_feed_on {
-        ctx.db.combat_feed().insert(CombatFeed::of(&row));
+        let cf = CombatFeed::of(&row);
+        #[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+        crate::native_step::record_combat_feed(&cf);
+        ctx.db.combat_feed().insert(cf);
     }
     row.id
 }
@@ -515,6 +518,8 @@ const IN_FLIGHT: &str = "in flight";
 
 /// Send a `skill_use` row's state to exporters (`skill_use_event`).
 pub fn sent(ctx: &ReducerContext, why: &str, u: SkillUse, now: u64) {
+    #[cfg(all(feature = "native-step", not(target_arch = "wasm32")))]
+    crate::native_step::record_skill_use_event(why, now, &u);
     ctx.db.skill_use_event().insert(SkillUseEvent { why: why.into(), sent_ms: now, skill_use: u });
 }
 

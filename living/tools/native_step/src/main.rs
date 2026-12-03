@@ -1,3 +1,7 @@
+#[path = "body.rs"]
+pub mod mind_body;
+mod r2;
+
 use living_authority::native_step as auth;
 use living_authority::native_step::genesis;
 use living_authority::native_step::tables::{
@@ -747,8 +751,16 @@ fn main() {
             cmd_bench(threads, pairs, warmup, ticks, delegated);
         }
         Some("self-test") => cmd_self_test(),
+        Some("r2-collect") => {
+            let cfg = PathBuf::from(args.get(2).expect("usage: native-step r2-collect <config.json>"));
+            r2::cmd_r2_collect(&cfg);
+        }
+        Some("r2-eval") => {
+            let cfg = PathBuf::from(args.get(2).expect("usage: native-step r2-eval <config.json>"));
+            r2::cmd_r2_eval(&cfg);
+        }
         _ => {
-            eprintln!("usage: native-step <float-probe | det-run <cfg.json> | bench [--threads N] [--pairs P] [--warmup W] [--ticks T] [--graph-only] | self-test>");
+            eprintln!("usage: native-step <float-probe | det-run <cfg.json> | bench [...] | self-test | r2-collect <cfg.json> | r2-eval <cfg.json>>");
             std::process::exit(1);
         }
     }
