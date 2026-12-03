@@ -47,7 +47,7 @@ Checks on all fourteen exports: 87 takes each in Blender, `skeleton_check` 0 bon
 
 Looked into and left:
 
-- **The blotches on the singlet** at the front of the armpits and on the belly are cast shadows in the look-dev light, not the mesh's normals: the noon sun puts the deltoid's shadow on the chest, and the belly's patch has the shadow map's own grid. Lifting the shoulder normals changed nothing. It is a matter for the light's shadow bias.
+- **The blotches on the singlet** at the front of the armpits and on the belly are cast shadows in the look-dev light, not the mesh's normals: the noon sun puts the deltoid's shadow on the chest, and the belly's patch has the shadow map's own grid. Lifting the shoulder normals changed nothing. It is a matter for the light's shadow bias. *Since shadow-bias:* with Look-dev a character looks its own shadow up 6× further out along its normal (`toon.wesl` `LD_CHAR_SHADOW_NORMAL`; [light.md](../../.agents/skills/verify-ui/features/light.md)), so the arms and shoulders no longer blotch the singlet; composed townspeople had the same blotches. The sun's biases, the ground's shadows and Classic are unchanged.
 - **The elbows bowing out in idle** are the clip's pose on this skeleton; nothing in the mesh moves them. It is a matter for the clip bake.
 - **The woman's largest hand-region strain** (1.66 in run) is the outer elbow's first ring, which her shorter forearm brought inside the fixed radius the hands are measured in; the same edges stretch as much on the baseline.
 - Not attempted: the waviness at the side of the man's nape, the inner elbow thinning on the elder and the slim build in the run, the shin and ankle graze in the sit.

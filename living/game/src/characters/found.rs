@@ -250,7 +250,7 @@ impl Session {
     }
 }
 
-fn found_recipe(mix: &'static str, height: f32) -> Recipe {
+pub(crate) fn found_recipe(mix: &'static str, height: f32) -> Recipe {
     Recipe {
         name: format!("found:{mix}"),
         base: file_for(mix),

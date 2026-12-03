@@ -359,6 +359,12 @@ struct HandHair {
 // `ink_px` is the line's width there.
 const INK_NEAR_M_PX: f32 = 0.00805;
 
+// How many times the sun's normal bias (Bevy's 1.8 texels) a character's own shadow lookup takes
+// with the look-dev light (below, `shadow_normal`): 10.8 texels of its cascade, about 15 cm at
+// the Near and Middle stops and in close-ups (cascade 0, 1.4 cm texels at High's 2048 px) and
+// 33 cm at Far (cascade 1). 4 left the arms' blotches on the belly at dusk, 7 matched no shadows.
+const LD_CHAR_SHADOW_NORMAL: f32 = 6.0;
+
 // How much of the pixel an ink line covers (docs/HANDMADE_INK.md, "What the client computes";
 // the hair's v1.1 lines and every v1.2 ink). `g` is the distance field (G, the distance over
 // `range`), `r` the stroke's width (R); `mode` 1 "px" (full width), 2 "px" with taper (R the
@@ -493,7 +499,17 @@ fn fragment(
         // bangs then cast no blotches across it, while a roof or a wall still shades the whole
         // face. Eyes keep the plain lookup; their normals point into the head.
         let lift = select(0.0, 0.12, is_kind(2.0));
-        let shadow = sun_shadow(vec4<f32>(p.xyz + N * lift, p.w), pbr_input.world_normal, view_z, in.position.xy);
+        var shadow_normal = pbr_input.world_normal;
+@if(LOOKDEV) {
+        // With the look-dev light a character looks its shadow up further out along its normal
+        // (Bevy scales the sun's normal bias by this normal's length and the cascade's texel):
+        // its own arms and shoulders then cast no soft blotches on the singlet, chest and belly,
+        // which the look-dev light's deeper cloth shadows made plain, while a wall, a roof or
+        // another person still shades it. The ground's lookup is unchanged, so feet stay
+        // grounded.
+        shadow_normal = shadow_normal * select(1.0, LD_CHAR_SHADOW_NORMAL, toon.character.x > 0.5);
+}
+        let shadow = sun_shadow(vec4<f32>(p.xyz + N * lift, p.w), shadow_normal, view_z, in.position.xy);
         let sun = sun_color();
         // The look-dev light (style.rs `Look`, shader def LOOKDEV; `toon_light.wesl` `ld_*`):
         // characters' own ramp, its shadow depth and hemisphere fill, the character rim, less rim

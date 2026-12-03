@@ -15,6 +15,8 @@
 //! - `shadowmap=N`, `cascades=N`, `firstcascade=M`, `shadowfar=M`: the sun's shadow map size,
 //!   cascade count, first cascade's far edge and reach; `sunstep=D`: how far (degrees) the sun
 //!   moves before its shadow light turns (`world::SHADOWS`; 0 turns it every frame);
+//! - `sunbias=D`, `sunnormal=N`: the sun's shadow depth bias (m) and normal bias (texels of its
+//!   cascade), over Bevy's defaults (0.02, 1.8); for every receiver, the ground too;
 //! - `people=K`: K times the island's people per settlement;
 //! - `nodetail`: no painted detail on scenery models (style.rs); `detailonly=bark+leaves` keeps
 //!   it on only the surfaces named;
@@ -123,6 +125,15 @@ pub fn apply(
             if s.shadow_maps_enabled {
                 s.shadow_maps_enabled = false;
             }
+        }
+    }
+    // `sunbias=D`, `sunnormal=N`: the sun's shadow depth bias (m) and normal bias (texels).
+    for mut s in &mut suns {
+        if let Some(d) = value("sunbias").filter(|d| *d != s.shadow_depth_bias) {
+            s.shadow_depth_bias = d;
+        }
+        if let Some(n) = value("sunnormal").filter(|n| *n != s.shadow_normal_bias) {
+            s.shadow_normal_bias = n;
         }
     }
     for (e, prepass, bloom) in &cams {
