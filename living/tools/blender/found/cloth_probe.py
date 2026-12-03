@@ -195,9 +195,15 @@ def bare_contacts(source):
     return at_pose
 
 
-def probe(source, control=None):
+def probe(source, control=None, clips=None):
     doc, get, cloth_ids, skin_ids, points, faces, mats, indices, ws, ibm, nodes, skin, posed, owners = load_surface(source)
     control_pose = bare_contacts(control) if control else None
+    animation_doc = doc
+    animation_get = get
+    if clips:
+        animation_doc, animation_buffer = read_glb(clips)
+        animation_get = lambda i: read_accessor_np(animation_doc, animation_buffer, i)
+    target_index = {node.get("name"): i for i, node in enumerate(nodes)}
     band = faces[mats == 5]
     # Keep each connected trim island whole and identify the region by the
     # dominant skin joint. The clasp and both faces of each lined panel count.
@@ -269,12 +275,13 @@ def probe(source, control=None):
         if clip == "two_arm_reach":
             samples.append((1.0, {(i, "rotation"): q for i, q in overhead(doc).items()}))
         else:
-            anim = next(a for a in doc["animations"] if a["name"] == clip)
+            anim = next(a for a in animation_doc["animations"] if a["name"] == clip)
             channels = []
             for ch in anim["channels"]:
                 s = anim["samplers"][ch["sampler"]]
                 channels.append(
-                    ((ch["target"]["node"], ch["target"]["path"]), get(s["input"]), get(s["output"]))
+                    ((target_index[animation_doc["nodes"][ch["target"]["node"]]["name"]], ch["target"]["path"]),
+                     animation_get(s["input"]), animation_get(s["output"]))
                 )
             for t in np.linspace(0, max(ts[-1] for _, ts, _ in channels), 13):
                 samples.append((float(t), {k: v[np.abs(ts - t).argmin()] for k, ts, v in channels}))
@@ -323,4 +330,12 @@ if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1 :]
     selftest()
     if args:
-        Path(args[1]).write_text(json.dumps(probe(args[0], args[2] if len(args) > 2 else None), indent=2) + "\n")
+        import argparse
+
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("source", type=Path)
+        parser.add_argument("output", type=Path)
+        parser.add_argument("control", type=Path, nargs="?")
+        parser.add_argument("--clips", type=Path, help="sample this clip library by joint name on both existing exports")
+        a = parser.parse_args(args)
+        a.output.write_text(json.dumps(probe(a.source, a.control, a.clips), indent=2) + "\n")
