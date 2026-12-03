@@ -151,9 +151,9 @@ impl Default for Motion {
 pub const SHARED_CLIPS: &str = "lookdev/anim/own-clips.glb";
 
 /// The file a character file's clips come from (paths under the asset folder): the shared
-/// clip file for a generated person (an `own-*` file, or a character type under
-/// `lookdev/types/`, docs/CHARACTERS.md "The client format") when it exists and
-/// `LIVING_GAME_SHARED_CLIPS` is not `0`, else the file itself.
+/// clip file for a generated person (an `own-*` file, a character type under `lookdev/types/`,
+/// or a char-found mix under `lookdev/found/`, docs/CHARACTERS.md "The client format") when it
+/// exists and `LIVING_GAME_SHARED_CLIPS` is not `0`, else the file itself.
 pub fn clip_file(file: &str) -> String {
     use std::sync::OnceLock;
     static SHARED: OnceLock<bool> = OnceLock::new();
@@ -165,7 +165,13 @@ pub fn clip_file(file: &str) -> String {
         }
         on && there
     });
-    let own = file.starts_with("lookdev/types/") || std::path::Path::new(file).file_name().is_some_and(|n| n.to_string_lossy().starts_with("own-"));
+    clip_file_with(file, shared)
+}
+
+pub(crate) fn clip_file_with(file: &str, shared: bool) -> String {
+    let own = file.starts_with("lookdev/types/")
+        || file.starts_with("lookdev/found/")
+        || std::path::Path::new(file).file_name().is_some_and(|n| n.to_string_lossy().starts_with("own-"));
     if shared && own && file != SHARED_CLIPS {
         SHARED_CLIPS.to_string()
     } else {
@@ -1178,5 +1184,16 @@ mod tests {
         assert_eq!(a.onces[0].clip, "stand_up_ground", "the logical name stays");
         assert!((a.onces[0].t - 1.5).abs() < 1e-5, "not cut at the original's 1 s: {}", a.onces[0].t);
         assert_eq!(a.ground_share(), a.onces[0].w, "the ground share keys off the logical clip");
+    }
+
+    #[test]
+    fn clip_file_binds_found_mixes_to_shared_clips() {
+        assert_eq!(clip_file_with("lookdev/found/woman.glb", true), SHARED_CLIPS);
+        assert_eq!(clip_file_with("lookdev/found/child.glb", true), SHARED_CLIPS);
+        assert_eq!(clip_file_with("lookdev/types/adult-f-a.glb", true), SHARED_CLIPS);
+        assert_eq!(clip_file_with("lookdev/anim/own-woman.glb", true), SHARED_CLIPS);
+        assert_eq!(clip_file_with("lookdev/vroid-Sendagaya_Shino.glb", true), "lookdev/vroid-Sendagaya_Shino.glb");
+        assert_eq!(clip_file_with(SHARED_CLIPS, true), SHARED_CLIPS);
+        assert_eq!(clip_file_with("lookdev/found/woman.glb", false), "lookdev/found/woman.glb");
     }
 }

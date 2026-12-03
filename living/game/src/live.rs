@@ -371,6 +371,8 @@ pub struct Live {
     churn: Churn,
     /// The world's look generation has been checked against the book (one warning at connect).
     looks_checked: bool,
+    /// Stable per-session resident selection for `LIVING_GAME_FOUND`.
+    found: crate::characters::found::Session,
 }
 
 impl Live {
@@ -587,6 +589,10 @@ fn swap_look(commands: &mut Commands, assets: &AssetServer, live: &mut Live, q: 
     if recipe.person.is_none() {
         recipe.height *= stage_scale(c.stage);
     }
+    if let Some(found) = crate::characters::found::apply(&live.found, id, mine, &recipe) {
+        info!("found: #{id} redrawn from {} ({:.2} m)", found.base, found.height);
+        recipe = found;
+    }
     let new = crate::characters::spawn(commands, assets, &recipe, tf.translation, 0.0);
     commands.entity(new).insert((tf, motion, crate::fade::Fade::appearing()));
     if mine {
@@ -798,6 +804,19 @@ fn bodies(
     }
     let mut my_face = None;
     let cursor_facing = prefs.facing() == crate::controls::Facing::Cursor;
+    if let Some(spec) = crate::characters::found::spec().filter(|s| live.found.need_more(s)) {
+        let book = crate::characters::book::book();
+        let chars = crate::net::characters(conn);
+        let candidates: Vec<(u32, Option<&str>, u8)> = chars
+            .iter()
+            .filter(|c| c.kind == "person" && Some(c.id) != me)
+            .map(|c| {
+                let kind = book.and_then(|b| b.lines.get(&c.look)).map(|l| l.person.kind.as_str());
+                (c.id, kind, c.stage)
+            })
+            .collect();
+        live.found.select_residents(spec, &candidates);
+    }
     for (&id, &(p, heading)) in &scene.shown {
         let ground = island.height(p.x, p.y);
         let at = Vec3::new(p.x, ground, p.y);
@@ -846,6 +865,10 @@ fn bodies(
                 // A line carries its own height; a VRoid recipe is scaled by life stage.
                 if recipe.person.is_none() {
                     recipe.height *= stage_scale(c.stage);
+                }
+                if let Some(found) = crate::characters::found::apply(&live.found, id, mine, &recipe) {
+                    info!("found: #{id} drawn from {} ({:.2} m)", found.base, found.height);
+                    recipe = found;
                 }
                 composed = recipe.person.is_some();
                 let e = crate::characters::spawn(&mut commands, &assets, &recipe, at, yaw_of(Vec2::new(h.cos(), h.sin())));

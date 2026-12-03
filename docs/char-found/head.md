@@ -81,3 +81,23 @@ The head joint's own turn is more than 10° up in 75 of the 87 takes, with a med
 - The top of the neck shows as a soft step under the man's chin in profile. The body's neck ring sits close behind the chin, which is the body stage's to change.
 - The jaw's corners still show beside the neck from behind.
 - The brows and lashes are flat shapes just off the skin; their tails now lie about 0.3 to 0.4 mm off it.
+
+## Play-test 12 checklist (`LIVING_GAME_FOUND`)
+
+There is no separate play-test 12 checklist document under `docs/`; this section holds the checklist steps for judging the head stage in live play alongside composed townspeople (`found-play`, presentation-only, off by default).
+
+1. **Unpack the packed mixes** into the play client's `living/game/assets/` folder (do not touch the pinned render set):
+   ```bash
+   tar -xzf found-play-<sha8>.tar.gz -C living/game/assets/
+   ```
+   Confirm `living/game/assets/lookdev/found/{base,woman,man,elder,child}.{glb,face.png}` exist alongside `lookdev/anim/own-clips.{glb,clips.json}`.
+2. **Launch with the opt-in switch** (unset keeps normal composed characters everywhere):
+   ```bash
+   LIVING_GAME_FOUND=me=woman,residents=3 ...
+   ```
+   Grammar: comma-separated `me=<mix>`, `residents=<n>` (first `n` perceived residents in ascending entity-id order, stable for the session), and `<entity id>=<mix>`. Mixes: `base`, `woman`, `man`, `elder`, `child`. Malformed tokens or missing files warn once and fall back to the normal recipe.
+3. **Check in Cullet's plaza** (Near and Middle camera distances):
+   - Your character and the matched residents draw as char-found mixes beside composed townspeople, with shared clips (idle, walk, run, turns, sit) and facial animation (blinking and mouth movement while speaking).
+   - Stranger labels, colour chips and `sex_seen` still come from the untouched look book (`looks.rs`), not the temporary singlet/shorts swap.
+   - Note the honest current-stage mismatches expected before clothing and springs land: flat singlet and shorts, stiffer hair (no spring chains yet), and outline floors.
+   - Check the client log for zero `ERROR`, clip-binding or shader warnings.

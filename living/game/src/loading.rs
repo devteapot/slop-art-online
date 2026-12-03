@@ -290,6 +290,10 @@ fn prewarm(mut commands: Commands, assets: Res<AssetServer>, island: Option<Res<
         _ => (Vec::new(), 0),
     };
     let n_looks = looks.len();
+    let mut looks = looks;
+    let found = crate::characters::found::prewarm_recipes();
+    let n_found = found.len();
+    looks.extend(found);
     // Connected, every person who comes into sight fades in (`live.rs`): their meshes carry the
     // dither (`fade.rs`), pipelines of their own. The island's background people don't. So the
     // composed lines are drawn both ways (the braid's cloth came in a fading fighter's dither
@@ -314,7 +318,8 @@ fn prewarm(mut commands: Commands, assets: Res<AssetServer>, island: Option<Res<
             e
         })
         .collect::<Vec<_>>();
-    info!("loading: {} prewarm characters ({n_looks} composed, every type and style file of the {} looks perceived and {n_kinds} for the book's other kinds of mesh, {n_faded} of them again fading; {n_bases} on VRoid bases wearing every outfit piece: {})", spawned.len(), keys.len(), fallback.why());
+    let found_note = if n_found > 0 { format!(", {n_found} char-found") } else { String::new() };
+    info!("loading: {} prewarm characters ({n_looks} composed, every type and style file of the {} looks perceived and {n_kinds} for the book's other kinds of mesh{found_note}, {n_faded} of them again fading; {n_bases} on VRoid bases wearing every outfit piece: {})", spawned.len(), keys.len(), fallback.why());
     loading.prewarm = Some(spawned);
 }
 
