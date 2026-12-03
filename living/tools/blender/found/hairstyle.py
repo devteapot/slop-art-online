@@ -39,12 +39,13 @@ HAIR_BASE = dict(
     bald=0.0,  # the top is bare down to a band round the sides and back
     sweep=0.12,  # the fringe's sideways drift, radians
     spike=1.0,  # how far tips stand off the head
+    tuft=0.0,  # the band round a bare top stands out in tufts over and behind the ears
 )
 HAIR_MORPHS = {
     "Sex_Female": dict(fringe=-0.004, vol=0.05, sweep=0.04, sideburn=0.03, spike=-0.2),
     "Sex_Male": dict(fringe=0.038, vol=-0.16, width=-0.06, sideburn=-0.03, reach=-0.25, hl=0.008, spike=0.6),
     "Age_Child": dict(fringe=-0.012, vol=0.3, width=0.14, reach=0.15, hl=-0.012, sideburn=0.02, spike=-0.3),
-    "Age_Elder": dict(recede=1.0, bald=1.0, vol=-0.3, width=-0.1, reach=-0.2, spike=-0.3, nape=0.02),
+    "Age_Elder": dict(recede=1.0, bald=1.0, tuft=1.0, vol=-0.3, width=-0.1, reach=-0.2, spike=-0.3, nape=0.02),
 }
 STYLES = {
     # y_side, y_back: where the sides and the back hang to (None: just past the hairline);
@@ -232,15 +233,16 @@ def hairline(P, H, skull, ear):
     ey, top = ear
     hl = H["hl"] + 0.085 * H["recede"]
     temple = 0.05 * H["recede"]
+    bare = min(max(H["bald"], 0.0), 1.0)
     y_bot = periodic([
-        (0, hl + 0.004), (24, hl + temple * 0.6), (40, hl - 0.012 + temple), (54, hl - 0.085 + temple * 0.6), (62, top + 0.05), (67, top + 0.03),
+        (0, hl + 0.004), (24, hl + temple * 0.6), (40, hl - 0.012 + temple), (54, lerp(hl - 0.085 + temple * 0.6, top + 0.065, bare)), (62, top + 0.05), (67, top + 0.03),
         (73, ey + H["sideburn"] + 0.03), (78, top + 0.004), (84, top + 0.02), (95, top + 0.022), (106, top + 0.002), (118, ey + 0.02),
         (132, ey - 0.07), (152, H["nape"] + 0.04), (180, H["nape"]),
     ])
     phi_bot = skull.phi_of(y_bot, PSI_FINE)
-    y_top = periodic([(0, hl), (50, top), (62, top + 0.04), (72, top + 0.085), (95, top + 0.095), (130, 0.585), (180, 0.615)])
+    y_top = periodic([(0, hl), (44, top + 0.04), (54, top + 0.075), (64, top + 0.085), (74, top + 0.09), (95, top + 0.095), (130, 0.585), (180, 0.615)])
     y_top = np.maximum(y_top, y_bot)
-    phi_top = np.minimum(skull.phi_of(y_top, PSI_FINE), phi_bot) * min(max(H["bald"], 0.0), 1.0)
+    phi_top = np.minimum(skull.phi_of(y_top, PSI_FINE), phi_bot) * bare
     return phi_bot, phi_top, y_bot
 
 
@@ -403,7 +405,11 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
         """The cap's height off the scalp: fullest over the back of the crown."""
         deg = np.degrees(phi)
         behind = sstep((np.abs(Skull.wrap(psi)) - 1.0) / 1.6)
-        return vol * (0.015 + 0.012 * np.exp(-(((deg - 52) / 42) ** 2)) + 0.008 * behind * np.exp(-(((deg - 75) / 40) ** 2)))
+        lift = vol * (0.015 + 0.012 * np.exp(-(((deg - 52) / 42) ** 2)) + 0.008 * behind * np.exp(-(((deg - 75) / 40) ** 2)))
+        if H["tuft"] > 0:  # fuller over and behind the ears, from nothing at the bare top's edge
+            side = np.exp(-(((np.abs(np.degrees(Skull.wrap(psi))) - 100) / 32) ** 2))
+            lift = lift + H["tuft"] * 0.065 * side * sstep((phi - fine(phi_top, psi)) / np.radians(10))
+        return lift
 
     def on_cap(phi, psi, lift):
         """Points at `lift` off the scalp; styles that cover the ears go round them."""
@@ -444,7 +450,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
         front = 1 - sstep((deg - 52) / 14)
         y_front = np.maximum(brow + H["fringe"], brow - 0.06) + 0.035 * sstep((deg - 20) / 30) * (1 if S["y_side"] is None else 0)
         rear = sstep((deg - S.get("rear", (105, 40))[0]) / S.get("rear", (105, 40))[1])
-        short = yb - 0.035 * H["reach"] * (1 - 0.85 * np.exp(-(((deg - 82) / 34) ** 2)))
+        short = yb - 0.035 * H["reach"] * (1 - 0.85 * (1 - min(H["tuft"], 1.0)) * np.exp(-(((deg - 82) / 34) ** 2)))
         y_side = short if S["y_side"] is None else lerp(yb, S["y_side"], H["reach"])
         y_back = short if S["y_back"] is None else lerp(yb, S["y_back"], H["reach"])
         return lerp(lerp(y_side, y_back, rear), np.minimum(y_front, yb - 0.01), front)
@@ -516,7 +522,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
             whole = sstep((a1 - a0 - np.radians(20)) / np.radians(15)) if (top_g > np.radians(0.5)).any() else sstep((a1 - a0) / np.radians(8))
             alpha = lerp(a0, a1, s)
             beta = swirl(alpha)
-            sweep, taper, tall = 0.0, 0.93 if gathered else 0.5, 0.02
+            sweep, taper, tall = 0.0, 0.93 if gathered else 0.5, 0.012 if gathered else 0.02
         else:
             turn = np.eye(3)
             side = 1.0 if lock["flip"] else -1.0
@@ -575,6 +581,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                 y_end = lerp(y_end, float(fine(y_bot, psi1)) - 0.03, sstep((adeg - 34) / 10))
             y_end = lerp(p1[1], np.minimum(y_end, p1[1]), (lock["length"] if kind != "fringe" else min(lock["length"], 1.08)) * g1)
             flush = (kind == "lower" and S["y_side"] is None) or temple
+            tufted = H["tuft"] * 0.065 * np.exp(-(((adeg - 100) / 32) ** 2)) if kind == "lower" else 0.0
             comma = side * lock["half"] * 0.5 if kind in ("fringe", "bang") else 0.0  # a clump's point sits to one side
             if lock.get("drape"):
                 drape_w = 0.3 * H["width"]
@@ -590,6 +597,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                 height = vol * tall * sw[k] * g1 * np.r_[hf, -0.45]
                 if flush:  # a short lock's end lies down on the head and thins out
                     room, height = lerp(0.006 + base, 0.0012, sstep(t / 0.9)), height * (1 - 0.8 * t)
+                    room = room + tufted * (1 - 0.6 * t)  # a tuft's ends stand out instead
                 if lock.get("drape"):
                     # It falls straight from where it left the head, spreads across the back and
                     # lies on whatever of the back stands further out: the under point is placed,
@@ -606,7 +614,7 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
                     q = hung(y, psi, rho, room * g1, height)
                     q[-1] = hung(y, psi[-1], rho, 0.002, height[-1])
                 out.append(q)
-            flick = 0.0 if flush else (0.004 + 0.016 * spike) * g1 - rho1 * S.get("curl", 0.0)
+            flick = tufted * 0.5 if flush else (0.004 + 0.016 * spike) * g1 - rho1 * S.get("curl", 0.0)
             tip = hung(y_end, psi1 + sweep * 0.6 + comma, rho1 + flick, 0.001 if flush else (0.004 + base) * g1)
             if lock.get("drape"):
                 z_run = min(z_run, float(back(y_end, x_end)) - 0.02) if back is not None else z_run
