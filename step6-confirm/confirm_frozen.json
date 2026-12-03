@@ -1,0 +1,376 @@
+{
+  "arms": {
+    "G": {
+      "graph_json": "{\"first\":[{\"if\":{\"cond\":{\"health\":{\"below\":15}},\"then\":{\"do\":{\"skill\":\"flee\",\"target\":{\"id\":__FOE__},\"run\":true}}}},{\"do\":{\"skill\":\"strike\",\"target\":{\"id\":__FOE__}}}]}",
+      "graph_sha256": "814d634b18e044c5dc5b1b939fa86052d78c5946147e5f4633e9b269bf2e7b84",
+      "name": "graph_only_baseline",
+      "role": "sanity arm only (Round 1 unchanged no-defense baseline)"
+    },
+    "L": {
+      "brief": {
+        "goal": "engage",
+        "rationale": "confirm",
+        "risk": 0.5,
+        "stance": "even",
+        "style": 0.5,
+        "traits": [
+          0.0,
+          0.0
+        ],
+        "ttl_s": 300.0
+      },
+      "delegate_leaf_json": "{\"first\":[{\"delegate\":{\"goal\":\"engage\",\"skills\":[\"strike\",\"dodge\",\"block\"],\"exit\":{\"health\":{\"below\":15.0}}}},{\"do\":{\"skill\":\"flee\",\"target\":{\"id\":__FOE__},\"run\":true}}]}",
+      "delegate_leaf_sha256": "a180c388d3f0207fba3865b5532564e77e78ae66f0507f03bba66440cd9aab05",
+      "name": "r2_a13b",
+      "policy_version": "rolenet2-c534d1b1dc5e",
+      "replay_hash": "2230a28436438550",
+      "role": "learned RoleNet v2 body controller",
+      "skills": [
+        "strike",
+        "dodge",
+        "block"
+      ],
+      "weights_sha256": "185d21bb7578247be1b5fa6c86ed7cf00cd05813c0fdc03dea35d1128211a7bc"
+    },
+    "T": {
+      "ast_audit_violations": [],
+      "graph_json": "{\"first\":[{\"if\":{\"cond\":{\"doing\":{\"who\":\"person\",\"is\":\"hostile\",\"phase\":\"winding up\",\"at_me\":true,\"within\":3.2}},\"then\":{\"do\":{\"skill\":\"back_off\",\"target\":{\"id\":__FOE__},\"distance\":2.65,\"run\":false}}}},{\"if\":{\"cond\":{\"all\":[{\"not\":{\"near\":{\"target\":{\"id\":__FOE__},\"within\":4.0}}},{\"stamina\":{\"above\":50}}]},\"then\":{\"do\":{\"skill\":\"close_in\",\"target\":{\"id\":__FOE__},\"distance\":1.45,\"run\":true}}}},{\"if\":{\"cond\":{\"not\":{\"near\":{\"target\":{\"id\":__FOE__},\"within\":1.58}}},\"then\":{\"do\":{\"skill\":\"close_in\",\"target\":{\"id\":__FOE__},\"distance\":1.45,\"run\":false}}}},{\"do\":{\"skill\":\"strike\",\"target\":{\"id\":__FOE__}}},{\"if\":{\"cond\":{\"near\":{\"target\":{\"id\":__FOE__},\"within\":1.25}},\"then\":{\"do\":{\"skill\":\"back_off\",\"target\":{\"id\":__FOE__},\"distance\":1.45,\"run\":false}}}},{\"wait\":1}]}",
+      "graph_sha256": "514a2b5a98e194a52b13aa01fcee284dad9cf698eb1828d86cd39372eb367e05",
+      "name": "teacher_graph_r2(engage, even)",
+      "role": "defensive teacher graph exactly as used in Round 2",
+      "source_sha256": "e888f9f772d7bad13a87fa5ec527b861d40420600e1a0216c167447cbc05a615"
+    }
+  },
+  "code_commit": "aa003a9970e6542d5dc295e603eef032c87a9760",
+  "disjoint_guarantee": {
+    "brief_swap": {
+      "ranks": [
+        20
+      ],
+      "sites": [
+        20,
+        21
+      ]
+    },
+    "confirm_eval": {
+      "episodes": "ep21-ep30",
+      "ranks": "70..79",
+      "sites": "70..79"
+    },
+    "island_adult_residents_total": 191,
+    "island_open_spots_checked": 90,
+    "retired_round1_eval": {
+      "episodes": "ep01-ep10",
+      "ranks": "0..9",
+      "sites": "0..9"
+    },
+    "retired_round2_eval": {
+      "episodes": "ep11-ep20",
+      "ranks": "10..19",
+      "sites": "10..19"
+    },
+    "train": {
+      "ranks": "22..53",
+      "sites": "22..53"
+    },
+    "val": {
+      "ranks": "54..69",
+      "sites": "54..69"
+    }
+  },
+  "episode_seed": 2026120306,
+  "episodes": [
+    {
+      "actor_rank": 70,
+      "episode": "ep21",
+      "foe_resident_id": 146,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        5.2,
+        2.6
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 70,
+      "site_xy": [
+        605.5,
+        449.5
+      ],
+      "variant": "nominal-dir-q1"
+    },
+    {
+      "actor_rank": 71,
+      "episode": "ep22",
+      "foe_resident_id": 147,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        -2.8,
+        5.1
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 71,
+      "site_xy": [
+        136.5,
+        504.5
+      ],
+      "variant": "nominal-dir-q2"
+    },
+    {
+      "actor_rank": 72,
+      "episode": "ep23",
+      "foe_resident_id": 138,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        -3.3,
+        -4.8
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 72,
+      "site_xy": [
+        310.5,
+        581.5
+      ],
+      "variant": "nominal-dir-q3"
+    },
+    {
+      "actor_rank": 73,
+      "episode": "ep24",
+      "foe_resident_id": 139,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        3.8,
+        -4.4
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 73,
+      "site_xy": [
+        455.5,
+        568.5
+      ],
+      "variant": "nominal-dir-q4"
+    },
+    {
+      "actor_rank": 74,
+      "episode": "ep25",
+      "foe_resident_id": 140,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        -0.7,
+        -2.4
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 74,
+      "site_xy": [
+        552.5,
+        517.5
+      ],
+      "variant": "heldout-range-close-2.5m"
+    },
+    {
+      "actor_rank": 75,
+      "episode": "ep26",
+      "foe_resident_id": 141,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        3.5,
+        -8.9
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 75,
+      "site_xy": [
+        663.5,
+        140.5
+      ],
+      "variant": "heldout-range-far-10m"
+    },
+    {
+      "actor_rank": 76,
+      "episode": "ep27",
+      "foe_resident_id": 143,
+      "foe_spear": false,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        4.7,
+        1.6
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 2.0,
+      "pause_b": 3.0,
+      "site_idx": 76,
+      "site_xy": [
+        682.5,
+        201.5
+      ],
+      "variant": "heldout-windup-650ms"
+    },
+    {
+      "actor_rank": 77,
+      "episode": "ep28",
+      "foe_resident_id": 144,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": true,
+      "mixed_strike": false,
+      "offset": [
+        3.3,
+        -6.4
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 0.8,
+      "pause_b": 4.2,
+      "site_idx": 77,
+      "site_xy": [
+        189.5,
+        561.5
+      ],
+      "variant": "heldout-irregular-pause"
+    },
+    {
+      "actor_rank": 78,
+      "episode": "ep29",
+      "foe_resident_id": 189,
+      "foe_spear": true,
+      "heal_below": 70.0,
+      "irregular": false,
+      "mixed_strike": true,
+      "offset": [
+        2.1,
+        4.3
+      ],
+      "pattern_skills": [
+        "attack",
+        "strike"
+      ],
+      "pause_a": 1.5,
+      "pause_b": 2.5,
+      "site_idx": 78,
+      "site_xy": [
+        258.5,
+        592.5
+      ],
+      "variant": "heldout-mixed-350-750ms"
+    },
+    {
+      "actor_rank": 79,
+      "episode": "ep30",
+      "foe_resident_id": 190,
+      "foe_spear": true,
+      "heal_below": 85.0,
+      "irregular": false,
+      "mixed_strike": false,
+      "offset": [
+        1.2,
+        -5.5
+      ],
+      "pattern_skills": [
+        "attack"
+      ],
+      "pause_a": 1.2,
+      "pause_b": 1.8,
+      "site_idx": 79,
+      "site_xy": [
+        599.5,
+        495.5
+      ],
+      "variant": "heldout-stamina-endurance"
+    }
+  ],
+  "hardware": {
+    "cpus": "0-4,10-14",
+    "device": "cpu",
+    "gpu_used": false
+  },
+  "pass_criteria_L_vs_T": {
+    "a": "L answered-exposure rate >= T answered-exposure rate - 0.10 (10 percentage points)",
+    "b": "L wins >= T wins",
+    "c": "L survivals >= T survivals",
+    "d": "L median damage taken <= T median damage taken",
+    "e": "L median aimed attacks per contact-minute >= 0.90 * T median aimed attacks per contact-minute",
+    "f": "L median contact share >= 0.90 * T median contact share"
+  },
+  "pre_registered_claims": {
+    "exceed": "L exceeds its teacher.",
+    "exceed_condition": "all (a)-(f) pass AND L answered-exposure rate >= T rate + 0.10 AND L median damage < T median damage (report, do not lead with it)",
+    "fail": "L does not match its teacher",
+    "match": "L matches its teacher on held-out fights."
+  },
+  "schema": "neural-body-round2-confirmation-v1",
+  "weights": {
+    "no_new_training": true,
+    "param_count": 25309,
+    "path": "/home/gooning/slop-evidence/neural-body-round2/step3-train/rolenet2_r2_a13b.json",
+    "policy_version": "rolenet2-c534d1b1dc5e",
+    "replay_hash": "2230a28436438550",
+    "tag": "r2_a13b",
+    "weights_sha256": "185d21bb7578247be1b5fa6c86ed7cf00cd05813c0fdc03dea35d1128211a7bc"
+  },
+  "world": {
+    "arena_heavy_json_sha256": "043737f60ec40f32777c7ba78c74034a5d733c60363685e74052bb4d46515ef9",
+    "body_delegate_on": true,
+    "fixture": "living/trials/arena-heavy.json",
+    "fov_on": false,
+    "horizon_s": 180.0,
+    "island_json_sha256": "96d19325cd2b583c1cf8a22f46be9c281925d2d608cab770c40f50af8bab5f58",
+    "metric": "unpruned skill_use_event",
+    "parity_laws_on": [
+      "perceived_threat_on",
+      "perceived_can_on",
+      "perceived_sound_on",
+      "perceived_commotion_on",
+      "perceived_holds_on",
+      "perceived_private_on",
+      "outsider_parity",
+      "prompt_parity"
+    ],
+    "seed": "island",
+    "skills_rhai_sha256": "4298752f95390845c0b7755b5adeab218aec5023ae7d14f36d581e198e11600b",
+    "start_hour": 10.0
+  }
+}
