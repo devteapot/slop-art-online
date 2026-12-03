@@ -66,6 +66,14 @@ are made game-ready (`library_clip`):
   (how far the gaze was lowered: one number, or [start, end]), `gaze_target_deg` (the target it
   aimed at) and `head_pitch_deg` (the baked clip's mean head pitch above level).
   `"gaze": "keep"` keeps a take's own gaze.
+- The hanging arms' tuck (`arm_plan`, neutral-anchored Kimodo clips): `stand#3@45` abducts the
+  upper arms ~22° and internally twists them +37° (L) / +59° (R), bowing the elbows outward. The
+  neutral stance's upper-arm abduction and internal twist are brought down to the library's
+  `arm_abduct_deg` and `arm_twist_deg` (`--arm-abduct-deg`, `--arm-twist-deg` override); neutral-
+  anchored clips apply the same correction on `J_Bip_{L,R}_UpperArm` alone, weighted by a
+  time-smoothed hanging-arm mask (1 when the arm hangs near neutral, fading to 0 as it lifts or
+  bends, and fading to 0 at gait ends on starts/stops), so gaits and active hand targets stay
+  unchanged. `"arms": "keep"` keeps a take's own arms.
 - `layer: "upper"` is copied to the summary: the game plays that clip on the spine, arms and
   head only while the body moves, over its gait; otherwise (and standing) on the whole body.
 Hand-keyed entries: `keyed: <CLIPS name>`, or `overlay` (eased key curves on central bones over
@@ -1990,6 +1998,121 @@ def gaze_plan(spec, lib, neutral_down, gait_down):
     return (a if a is not None else b, b if b is not None else a)
 
 
+# Hanging arms' tuck (`arm_tuck`). Kimodo's neutral stance (`stand#3@45`) and every standing take
+# seeded from it abduct the upper arms ~21–22° from vertical and internally twist them +37° (L) /
+# +59° (R), turning the palms backward and bowing the elbows outward. Bringing the neutral stance's
+# abduction and internal twist down to `arm_abduct_deg` and `arm_twist_deg` (only `J_Bip_{L,R}_UpperArm`
+# change) tucks the elbows in while rotating the bent forearms forward so hands clear hips and skirts.
+# Neutral-anchored clips apply that offset weighted by a time-smoothed hanging-arm mask (1 while the
+# arm hangs near neutral, smoothly 0 when raised or bent, and faded to 0 at gait ends on starts/stops),
+# so gaits and active hand targets (eat, work, sit_ground, talk gestures) are preserved.
+ARM_TUCK_BONES = [bone("C", "UpperChest")] + [bone(s, b) for s in "LR" for b in ("Shoulder", "UpperArm", "LowerArm", "Hand")]
+ARM_HANG_DOWN = (26.0, 60.0)   # angle of UpperArm from straight down (-Y) in UpperChest frame, deg
+ARM_HANG_BEND = (36.0, 70.0)   # elbow flexion angle, deg
+ARM_WEIGHT_SMOOTH = 8          # frames either side for smooth_weights (~0.27 s)
+
+
+def arm_measure(sk, frame):
+    """Per-side (abduction_deg, internal_twist_deg) in the UpperChest rest-relative frame."""
+    q, off = frame
+    rot, pos = fk_pose(sk, q, off, ARM_TUCK_BONES)
+    rc_inv = rot[bone("C", "UpperChest")].inverted()
+    out = {}
+    for side, sgn in (("L", -1.0), ("R", 1.0)):
+        ua_i, la_i = bone(side, "UpperArm"), bone(side, "LowerArm")
+        ua = rc_inv @ (pos[la_i] - pos[ua_i])
+        abd = math.degrees(math.atan2(sgn * ua.x, -ua.y))
+        fwd = (rc_inv @ rot[ua_i]) @ Vector((0.0, 0.0, -1.0))
+        tw = math.degrees(math.atan2(-sgn * fwd.x, -fwd.z))
+        out[side] = (abd, tw)
+    return out
+
+
+def arm_hang_weight(sk, frame, side):
+    """1 when `side` hangs relaxed near neutral, smoothly 0 when the upper arm lifts or elbow bends."""
+    q, off = frame
+    rot, pos = fk_pose(sk, q, off, ARM_TUCK_BONES)
+    rc_inv = rot[bone("C", "UpperChest")].inverted()
+    ua_i, la_i, hd_i = bone(side, "UpperArm"), bone(side, "LowerArm"), bone(side, "Hand")
+    ua = (rc_inv @ (pos[la_i] - pos[ua_i])).normalized()
+    fa = (rc_inv @ (pos[hd_i] - pos[la_i])).normalized()
+    ang_down = math.degrees(math.acos(max(-1.0, min(1.0, -ua.y))))
+    eb = math.degrees(math.acos(max(-1.0, min(1.0, ua.dot(fa)))))
+    w_arm = 1.0 - smooth((ang_down - ARM_HANG_DOWN[0]) / (ARM_HANG_DOWN[1] - ARM_HANG_DOWN[0]))
+    w_elb = 1.0 - smooth((eb - ARM_HANG_BEND[0]) / (ARM_HANG_BEND[1] - ARM_HANG_BEND[0]))
+    return w_arm * w_elb
+
+
+def tuck_arm_frame(sk, frame, delta, weights=None):
+    """Apply coronal adduction (in UpperChest frame) and external twist (UpperArm local X) to
+    `J_Bip_{L,R}_UpperArm` alone. `delta`: {'L': (add_deg, tw_deg), 'R': (add_deg, tw_deg)}."""
+    q, off = frame
+    w_l = 1.0 if weights is None else weights["L"]
+    w_r = 1.0 if weights is None else weights["R"]
+    if (w_l == 0.0 or delta["L"] == (0.0, 0.0)) and (w_r == 0.0 or delta["R"] == (0.0, 0.0)):
+        return frame
+    rot, _ = fk_pose(sk, q, off, ARM_TUCK_BONES)
+    rc = rot[bone("C", "UpperChest")]
+    rc_inv = rc.inverted()
+    q = dict(q)
+    for side, sgn, w in (("L", -1.0, w_l), ("R", 1.0, w_r)):
+        add, tw = delta[side]
+        if not w or (not add and not tw):
+            continue
+        sh_b, ua_b = bone(side, "Shoulder"), bone(side, "UpperArm")
+        r_add_w = rc @ Rz(-sgn * add * w) @ rc_inv
+        r_ua_new = r_add_w @ rot[ua_b] @ Rx(tw * w)
+        q[ua_b] = (rot[sh_b].inverted() @ r_ua_new).normalized()
+    return q, off
+
+
+def tuck_arms(sk, frames, delta, plan, cyclic):
+    """Apply `delta` across `frames` weighted by `plan` (fade_start, fade_end) and the time-smoothed
+    hanging-arm mask."""
+    if not delta or plan is None:
+        return frames
+    n = len(frames) - 1
+    fa, fb = plan
+    w_raw = {"L": [], "R": []}
+    for f, fr in enumerate(frames):
+        fade = fa + (fb - fa) * smooth(f / max(n, 1))
+        for side in ("L", "R"):
+            w_raw[side].append(arm_hang_weight(sk, fr, side) * fade)
+    w_sm = {}
+    for side in ("L", "R"):
+        if cyclic:
+            sm = smooth_weights(w_raw[side][:n], r=ARM_WEIGHT_SMOOTH, cyclic=True)
+            sm.append(sm[0])
+        else:
+            sm = smooth_weights(w_raw[side], r=ARM_WEIGHT_SMOOTH, cyclic=False)
+        w_sm[side] = sm
+    return [tuck_arm_frame(sk, fr, delta, {"L": w_sm["L"][f], "R": w_sm["R"][f]}) for f, fr in enumerate(frames)]
+
+
+def arm_plan(spec, lib):
+    """(fade_start, fade_end) in [0, 1] for a Kimodo entry's arm tuck, or None to keep the take's arms."""
+    if spec.get("arms") == "keep":
+        return None
+    if spec.get("locomotion") and spec.get("kind") == "loop":
+        return None
+
+    def anchor(ref):
+        if not ref:
+            return None
+        if ref == "neutral":
+            return 1.0
+        name = str(ref).split("#", 1)[0]
+        e = next((x for x in lib["clips"] if x["name"] == name), None)
+        if e is not None and e.get("locomotion") and e.get("kind") == "loop":
+            return 0.0
+        return 1.0
+
+    a, b = anchor(spec.get("start")), anchor(spec.get("end"))
+    if a is None and b is None:
+        return None
+    return (a if a is not None else b, b if b is not None else a)
+
+
 def joins_a_gait(spec):
     """A one-shot that travels its own path into or out of a gait, or hops (the game draws the
     body along its path, `path_m`): a start, a stop, a jump. The dodge's dash is the authority's."""
@@ -1997,10 +2120,11 @@ def joins_a_gait(spec):
     return spec.get("travel") == "path" and ("hop" in spec or "travel_deg" in spec or "#" in ends)
 
 
-def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, base_frames=None, gaze=None, gaze_target=0.0):
+def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, base_frames=None, gaze=None, gaze_target=0.0, arm_delta=None, arm_p=None):
     """A Kimodo NPZ made game-ready by its library entry. Returns frames and a summary. `gaze` is
     the entry's `gaze_plan` (the head's level); None keeps the take's gaze. `gaze_target` is the
-    mean head pitch a gait ("own") is set to; a (start, end) plan already carries it."""
+    mean head pitch a gait ("own") is set to; a (start, end) plan already carries it. `arm_delta`
+    and `arm_p` tuck hanging arms on neutral-anchored clips (`arm_plan`)."""
     m = load_soma(path)
     T = m["P"].shape[0]
     kind = spec["kind"]
@@ -2048,6 +2172,10 @@ def library_clip(sk, soma, spec, path, neutral, speeds, max_scale, seat=None, ba
         info["gaze_down_deg"] = round(ga, 2) if abs(ga - gb) < 1e-6 else [round(ga, 2), round(gb, 2)]
     if gaze is not None:
         info["gaze_target_deg"] = round(gaze_target, 2)
+    # Hanging arms' tuck, before easing to the neutral pose (already tucked) so the ends meet it.
+    if arm_delta and arm_p is not None:
+        frames = tuck_arms(sk, frames, arm_delta, arm_p, kind == "loop")
+        info["arm_tuck_deg"] = {s: [round(arm_delta[s][0], 2), round(arm_delta[s][1], 2)] for s in "LR"}
     # Ease into and out of the neutral pose only at ends keyframed to it (a death or a sit-down
     # ends elsewhere; a stand-up starts elsewhere).
     default = (0.25 if spec.get("start") == "neutral" else 0.0, 0.3 if spec.get("end") == "neutral" else 0.0)
@@ -2340,6 +2468,8 @@ def main():
     ap.add_argument("--kimodo-dir", default=home if os.path.isdir(home) else os.path.join(REPO, ".local", "kimodo", "outputs", "library"), help="the library's generated NPZs (default: .local/kimodo/library, else .local/kimodo/outputs/library)")
     ap.add_argument("--only", default="", help="comma-separated library entries")
     ap.add_argument("--gaze-target-deg", type=float, default=None, help="the head pitch the gaze levelling aims at, degrees, + up (default: the library's gaze_target_deg, else 0)")
+    ap.add_argument("--arm-abduct-deg", type=float, default=None, help="the neutral stance's upper-arm abduction target, degrees, + outward (default: the library's arm_abduct_deg)")
+    ap.add_argument("--arm-twist-deg", type=float, default=None, help="the neutral stance's upper-arm internal twist target, degrees, + elbow out (default: the library's arm_twist_deg)")
     ap.add_argument("--seeds", choices=["pick", "all"], default="pick", help="all: write every seed as <name>_s<seed>, for review")
     ap.add_argument("--summary", help="write each clip's length, speed and source as JSON")
     ap.add_argument("--blend", help="also save the .blend with the NLA tracks")
@@ -2392,12 +2522,30 @@ def main():
         # `gaze_target_deg` is the pitch they are set to (+ up), the stance's and the gaits' alike.
         gaze_target = float(a.gaze_target_deg if a.gaze_target_deg is not None else lib.get("gaze_target_deg", 0.0))
         neutral_down = None
+        arm_abduct_target = a.arm_abduct_deg if a.arm_abduct_deg is not None else lib.get("arm_abduct_deg")
+        arm_twist_target = a.arm_twist_deg if a.arm_twist_deg is not None else lib.get("arm_twist_deg")
+        arm_delta = None
         if neutral is not None:
             was = head_pitch(neutral[0])
             neutral_down = gaze_down([neutral], gaze_target)
             neutral = (tilt_head(neutral[0], neutral_down), neutral[1])
             print(f"GAZE neutral {lib['neutral']}: head {was:+.2f}° above level, lowered by {neutral_down:+.2f}° "
                   f"to {head_pitch(neutral[0]):+.2f}° (target {gaze_target:+.2f}°)")
+            if arm_abduct_target is not None or arm_twist_target is not None:
+                m0 = arm_measure(sk, neutral)
+                arm_delta = {}
+                for side in ("L", "R"):
+                    abd0, tw0 = m0[side]
+                    d_abd = max(0.0, abd0 - float(arm_abduct_target)) if arm_abduct_target is not None else 0.0
+                    d_tw = max(0.0, tw0 - float(arm_twist_target)) if arm_twist_target is not None else 0.0
+                    arm_delta[side] = (d_abd, d_tw)
+                neutral = tuck_arm_frame(sk, neutral, arm_delta)
+                m1 = arm_measure(sk, neutral)
+                print(
+                    f"ARMS neutral {lib['neutral']}: abd L {m0['L'][0]:+.1f}->{m1['L'][0]:+.1f}° R {m0['R'][0]:+.1f}->{m1['R'][0]:+.1f}°, "
+                    f"twist L {m0['L'][1]:+.1f}->{m1['L'][1]:+.1f}° R {m0['R'][1]:+.1f}->{m1['R'][1]:+.1f}° "
+                    f"(delta L={arm_delta['L'][0]:.1f}/{arm_delta['L'][1]:.1f}°, R={arm_delta['R'][0]:.1f}/{arm_delta['R'][1]:.1f}°)"
+                )
         gait_cache = {}
 
         def gait_down(g):
@@ -2437,6 +2585,7 @@ def main():
                     families.append((name + "_f", female_sk, "f"))
                 base_frames = None
                 plan = gaze_plan(e, lib, neutral_down, gait_down)
+                ap = arm_plan(e, lib)
                 for clip_name, rig, family in families:
                     key = ref, family
                     if ref and key not in seats:
@@ -2445,7 +2594,7 @@ def main():
                         q, off = seated.ground_pose(rig, pose, points, legs, HIPS, fk_pose, solve_leg)
                         refs = seated.sole_refs(rig, (q, off), points, legs, fk_pose)
                         seats[key] = ((q, off), legs, points, refs)
-                    frames, info = library_clip(rig, soma, e, path, neutral, speeds, a.max_scale, seats.get(key), base_frames, plan, gaze_target)
+                    frames, info = library_clip(rig, soma, e, path, neutral, speeds, a.max_scale, seats.get(key), base_frames, plan, gaze_target, arm_delta, ap)
                     if not family:
                         base_frames = frames
                         if plan == "own" and seed == e.get("pick"):
