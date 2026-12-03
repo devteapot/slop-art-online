@@ -93,7 +93,7 @@ def pattern(faces, outfit):
                             face = [corner(r-1,j),corner(r,j),corner(r,j+1),corner(r-1,j+1)]
                             if (face_side == "front") == (side == "L"):
                                 face.reverse()
-                            result.append((face, "top"))
+                            result.append((face, "skirt_leaf"))
         # The underfold closes the centre seam between the thigh-borne
         # leaves. Its waist is sewn in and its lower corners float.
         for facing, q in (("front", 1), ("back", 7)):
@@ -106,7 +106,7 @@ def pattern(faces, outfit):
                                 ((r-1,col-1),(r,col-1),(r,col),(r-1,col))]
                         if facing == "front":
                             face.reverse()
-                        result.append((face, "band" if r == 3 else "top"))
+                        result.append((face, "band" if r == 3 else "skirt_facing"))
     return result, anchors
 
 
@@ -225,7 +225,9 @@ def tailor(v, anchors, outfit):
                 p[1] = rail[1] * ((1.10, 1.17, 1.10, 1.05, 0.87) if front else
                                   (1.02, 1.13, 1.04, 0.91, 0.74))[i]
                 hem = v[side,2,4][2] - 0.028
-                p[2] = hem + (0.12, 0.065, 0.05)[row - 1]
+                p[2] = hem + (0.12, 0.072, 0.063)[row - 1]
+                if row >= 2 and front:
+                    p[1] *= 0.97
             v[key] = p
             continue
         if name == "clasp":
@@ -298,10 +300,12 @@ def fit_shirt_vent(points, js, ws, names, reference, poses):
     return offsets
 
 
-def bind_skirt(height, base, normals, joints, weights, targets, triangles, materials, level):
+def bind_skirt(height, base, normals, joints, weights, targets, triangles, materials, level, standing):
     """Cut the skirt on the limit surface so its side keeps the fitted thigh silhouette."""
     top, hose, band = (list(materials).index(name) for name in ("top", "shorts", "band"))
     side_material = len(materials)
+    leaf, facing = side_material + 1, side_material + 2
+    facing_ids = np.unique([f for f, m in triangles if m == facing])
     vertices = list(base)
     # On a near mesh the facing follows the front and back of the thigh.
     # At far resolution the same vent occupies less than one cage segment.
@@ -335,7 +339,7 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
 
     for face, material in triangles:
         if material != side_material:
-            result.append((face, material))
+            result.append((face, top if material in (leaf, facing) else material))
             continue
         face = list(face)
         upper, lower = [], []
@@ -407,5 +411,40 @@ def bind_skirt(height, base, normals, joints, weights, targets, triangles, mater
         array = np.asarray(array)
         return np.vstack((array, array[edge]))
 
+    # Fit the woven border to the dressed standing silhouette. Its UVs follow
+    # the existing skinned surface without an additional strip of triangles.
+    posed = interpolate(standing)
+    ceiling = standing[facing_ids, 1].min() + 0.12 * np.ptp(standing[:, 1])
+    lower = np.asarray([f for f, m in result if m in (top, band) and
+                        max(f) < len(base) and posed[f, 1].max() < ceiling])
+    xgrid = np.linspace(posed[lower, 0].min(), posed[lower, 0].max(), 181)
+    width = np.ptp(standing[:, 1]) * 0.011
+    distance = np.empty(len(posed))
+    for sign in (-1, 1):
+        half = lower[base[lower, 2].mean(axis=1) * sign >= 0]
+        xy = posed[half][:, :, :2]
+        start = xy.reshape(-1, 2)
+        end = np.roll(xy, -1, axis=1).reshape(-1, 2)
+        delta = end - start
+        outline = np.full(len(xgrid), np.nan)
+        for k, x in enumerate(xgrid):
+            hit = ((start[:, 0] - x) * (end[:, 0] - x) <= 0) & (abs(delta[:, 0]) > 1e-8)
+            if hit.any():
+                fraction = (x - start[hit, 0]) / delta[hit, 0]
+                outline[k] = (start[hit, 1] + fraction * delta[hit, 1]).min()
+        valid = np.isfinite(outline)
+        outline = np.interp(xgrid, xgrid[valid], outline[valid])
+        outline = np.convolve(np.pad(outline, 2, mode="edge"), [.1, .2, .4, .2, .1], mode="valid")
+        mask = (base[:, 2] > 0) if sign > 0 else (base[:, 2] <= 0)
+        distance[mask] = np.interp(posed[mask, 0], xgrid, outline) + width - posed[mask, 1]
+
+    # Roll the rear shading toward the facing without changing cut positions.
+    rear = np.unique([f for f, m in triangles if m in (leaf, facing, side_material)
+                      and min(base[f, 2]) > 0])
+    blend = np.clip((0.125 - abs(base[rear, 0])) / 0.065, 0, 0.85)[:, None]
+    direction = np.column_stack((base[rear, 0] * 3, np.full(len(rear), .10), np.ones(len(rear))))
+    normals[rear] = normals[rear] * (1 - blend) + direction * blend
+    normals[rear] /= np.maximum(np.linalg.norm(normals[rear], axis=1, keepdims=True), 1e-10)
     return (np.vstack((base, rim)), extend(normals), extend(js), extend(ws),
-            [(extend(delta), extend(dn)) for delta, dn in shapes], result)
+            [(extend(delta), extend(dn)) for delta, dn in shapes], result,
+            np.concatenate((distance, distance[edge])))

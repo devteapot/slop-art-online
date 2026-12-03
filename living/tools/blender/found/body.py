@@ -152,7 +152,7 @@ def subdivide(points, faces, skin, level, panels=None):
     me.from_pydata(points.tolist(), [], [f for f, m in faces])
     surface_names = list(MATERIALS)
     if any(mat == "skirt_side" for _, mat in faces):
-        surface_names.append("skirt_side")
+        surface_names.extend(("skirt_side", "skirt_leaf", "skirt_facing"))
     for name in surface_names:
         me.materials.append(bpy.data.materials.new(name))
     for poly, (_, mat) in zip(me.polygons, faces):
@@ -369,8 +369,16 @@ def generate(args):
         )
         field = unit(field + blend[:, None] * (unit(proxy) - field))
         surface_normal = unit(np.einsum("vji,vj->vi", transform[:, :3, :3], field))
-        return unit(original + 0.90 * influence * (surface_normal - original))
+        shaded = unit(original + 0.90 * influence * (surface_normal - original))
+        if args.outfit == "tunic" and elder:
+            # Smooth the front return of the collar into the stooped upper chest.
+            blend = np.clip(1 - abs(base[:, 1] - collar_height) / .062, 0, 1)
+            blend *= np.clip(-base[:, 2] / .035, 0, 1) * elder
+            proxy = unit(np.column_stack((base[:, 0] * 5, np.full(len(base), .45), -np.ones(len(base)))))
+            shaded = unit(shaded + blend[:, None] * (proxy - shaded))
+        return shaded
 
+    collar_height = points[ids["T", 11, 0], 2]
     normals = shoulder_normals(base, normals)
     shaped = base.copy()
     targets = []
@@ -387,8 +395,9 @@ def generate(args):
     if args.outfit == "tunic":
         from clothing import bind_skirt
         hem_height = points[ids["L", 2, 4], 2] - 0.032
-        base, normals, js, ws, targets, triangles = bind_skirt(
-            hem_height, base, normals, js, ws, targets, triangles, MATERIALS, args.level
+        base, normals, js, ws, targets, triangles, border_distance = bind_skirt(
+            hem_height, base, normals, js, ws, targets, triangles, MATERIALS, args.level,
+            np.einsum("vij,vj->vi", transform[:, :3, :3], shaped) + transform[:, :3, 3],
         )
     primitives = []
     for m in range(len(MATERIALS)):
@@ -400,6 +409,10 @@ def generate(args):
             "JOINTS_0": acc(js[used], "VEC4", 5123),
             "WEIGHTS_0": acc(ws[used], "VEC4"),
         }
+        if args.outfit == "tunic" and m == list(MATERIALS).index("top"):
+            # Map signed distance to the two palette swatches in the face atlas gutter.
+            u = 0.525 + 0.019 * np.clip(border_distance[used] / 0.06, -1, 1)
+            attrs["TEXCOORD_0"] = acc(np.column_stack((u, np.full(len(u), .94))), "VEC2")
         shapes = [
             {"POSITION": acc(delta[used], "VEC3"), "NORMAL": acc(dn[used], "VEC3")} for delta, dn in targets
         ]
@@ -417,6 +430,10 @@ def generate(args):
         }
         for n, c in MATERIALS.items()
     ]
+    if args.outfit == "tunic":
+        doc["materials"][list(MATERIALS).index("top")]["extras"] = {
+            "wovenBorder": [MATERIALS["top"], MATERIALS["band"]]
+        }
     doc["meshes"] = [
         {
             "name": "Foundation",
