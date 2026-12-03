@@ -37,9 +37,29 @@
 //! rotation, can't cancel or take the long way round.
 //!
 //! Characters only; the wolf keeps its clips' feet.
+//!
+//! **Arm clearance** ([`arms_clear`], after foot IK, the look's turn and the jump): the shared
+//! clips are made on one figure, and a wider or thicker body passes its own hands and forearms
+//! through its hips, thighs and knees (the char-found probe, 2026-12-03: a woman's walk past the
+//! hip, every body's off hand in `sword_slash`, hands sunk into the knees in `sit_ground`). Each
+//! person's own skinned vertices give, once (cached by meshes), the hips, the spine, the upper legs and the lower legs
+//! as [`Section`]s, stacked star-shaped cross-sections along each bone, garments included, and each
+//! arm about one sample per 4 cm of forearm, hand and fingers (fingertips always among them).
+//! Each frame, within [`IK_FAR`] of the camera (faded from [`IK_NEAR`]; past [`ARM_FULL_M`] a body
+//! is solved one frame in [`ARM_EVERY`] and keeps that correction between), [`clear_arm`] keeps the
+//! samples [`ARM_MARGIN`] outside every part by turning the upper arm about the shoulder and,
+//! where a turn can't (a hand straight below the shoulder, resting on a knee), bending the elbow:
+//! a few least-norm passes, smooth from frame to frame, within 30° and 35°. Every body, player
+//! or not, any build or outfit, is measured the same way; a pose that crosses nothing is left
+//! exactly as the clip has it. `tools/characters/arm_clear.py` measures crossings before and after
+//! with the same code (`LIVING_GAME_PERF=noarms` turns it off to compare).
 
 use crate::anim::Anim;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use bevy::math::Affine3A;
 use bevy::prelude::*;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// IK applies fully within this distance (m) of the camera and fades out by [`IK_FAR`].
 pub const IK_NEAR: f32 = 25.0;
@@ -67,14 +87,26 @@ pub struct IkPlugin;
 
 impl Plugin for IkPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<IkStats>().add_systems(
-            PostUpdate,
-            (rig, solve)
-                .chain()
-                .after(bevy::app::AnimationSystems)
-                .after(crate::characters::hips)
-                .before(bevy::transform::TransformSystems::Propagate),
-        );
+        app.init_resource::<IkStats>()
+            .init_resource::<ArmStats>()
+            .init_resource::<ArmCache>()
+            .add_systems(
+                PostUpdate,
+                (rig, solve)
+                    .chain()
+                    .after(bevy::app::AnimationSystems)
+                    .after(crate::characters::hips)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(
+                PostUpdate,
+                (arms_rig, arms_clear)
+                    .chain()
+                    .after(solve)
+                    .after(crate::twist::apply)
+                    .after(crate::jump::apply)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            );
     }
 }
 
@@ -170,7 +202,7 @@ pub fn two_bone(u: Vec3, k: Vec3, f: Vec3, a: Vec3, fallback_bend: Vec3) -> (Qua
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn solve(
+pub(crate) fn solve(
     mut people: Query<(&Transform, &Anim, &mut Legs, Option<&mut crate::characters::Shaped>, Option<&crate::anim::Motion>)>,
     mut bones: Query<&mut Transform, Without<Legs>>,
     island: Option<Res<crate::island::Island>>,
@@ -362,6 +394,670 @@ fn solve(
     stats.micros = t0.elapsed().as_secs_f32() * 1e6;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Arm clearance
+
+/// The body parts the arms are kept out of, each measured from the character's own skinned
+/// vertices as stacked cross-sections along its bone's local Y ([`Section`]).
+pub const ARM_PARTS: [&str; 6] = ["J_Bip_C_Hips", "J_Bip_C_Spine", "J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg", "J_Bip_L_LowerLeg", "J_Bip_R_LowerLeg"];
+/// Stations along a part and sectors around each.
+const STATIONS: usize = 8;
+const SECTORS: usize = 16;
+/// How far (m, world) an arm is kept clear of a part's surface; the push eases in over twice it.
+pub const ARM_MARGIN: f32 = 0.006;
+/// One arm sample per cell of this size (bind space, file units).
+const ARM_CELL: f32 = 0.04;
+/// How deep a sample stops being trusted, as its distance from the section's centre over the
+/// radius there: wholly below the first, fully above the second ([`Contact::trust`]).
+const TRUST: (f32, f32) = (0.25, 0.45);
+/// A pass whose deepest push is under this (m) moves nothing: the arm is as good as clear (it
+/// saves the passes an arm resting in the margin would spend on fractions of a millimetre).
+const ARM_STOP: f32 = 0.0005;
+/// Within this distance (m) of the camera a body is solved every frame; further, on one frame
+/// in [`ARM_EVERY`] (bodies take turns), and between solves its last correction is put on the
+/// clip's pose as it is: a far body is small on screen and its correction changes slowly.
+const ARM_FULL_M: f32 = 12.0;
+const ARM_EVERY: u32 = 4;
+/// Passes per arm and frame, the most the upper arm turns and the elbow bends in all (30° and
+/// 35°), the weights of a turn and a bend, and the damping (m²).
+const ARM_PASSES: usize = 4;
+const SHOULDER_MAX: f32 = 0.523_598_8;
+const ELBOW_MAX: f32 = 0.610_865_2;
+const W_SHOULDER: f32 = 1.0;
+const W_ELBOW: f32 = 1.0;
+const DAMP: f32 = 1e-4;
+
+/// A body part as stacked star-shaped cross-sections along its bone's local Y (bind space):
+/// [`STATIONS`] stations evenly over the 1st–99th percentile of its vertices' heights, each a
+/// centre (x, z: the middle of its vertices' extents) and [`SECTORS`] radii, the largest distance
+/// of any vertex from the centre within one station spacing up or down and one sector either
+/// side, so interpolating between stations and sectors never cuts inside a vertex. Past the end
+/// stations the section holds to the 1st and 99th percentiles, then rounds off over half its
+/// smallest radius.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    y: [f32; STATIONS],
+    c: [Vec2; STATIONS],
+    r: [[f32; SECTORS]; STATIONS],
+    lo: f32,
+    hi: f32,
+    /// Each station's smallest radius (its cap's length is half of it) and the largest of all.
+    rmin: [f32; STATIONS],
+    rmax: f32,
+    /// A sphere (local) holding the whole part: centre and radius.
+    centre: Vec3,
+    reach: f32,
+}
+
+/// `np.percentile`'s linear interpolation over sorted values.
+fn percentile(sorted: &[f32], q: f32) -> f32 {
+    let pos = (sorted.len() - 1) as f32 * q / 100.0;
+    let i = pos.floor() as usize;
+    let f = pos - i as f32;
+    if i + 1 < sorted.len() {
+        sorted[i] * (1.0 - f) + sorted[i + 1] * f
+    } else {
+        sorted[sorted.len() - 1]
+    }
+}
+
+impl Section {
+    /// Fit a part to its vertices (bind-local positions). None with too few.
+    pub fn fit(points: &[Vec3]) -> Option<Section> {
+        if points.len() < 16 {
+            return None;
+        }
+        let mut ys: Vec<f32> = points.iter().map(|p| p.y).collect();
+        ys.sort_by(f32::total_cmp);
+        let (lo, hi) = (percentile(&ys, 1.0), percentile(&ys, 99.0));
+        let h = (hi - lo) / STATIONS as f32;
+        if h <= 1e-6 {
+            return None;
+        }
+        let step = std::f32::consts::TAU / SECTORS as f32;
+        let mut s = Section { y: [0.0; STATIONS], c: [Vec2::ZERO; STATIONS], r: [[0.0; SECTORS]; STATIONS], lo, hi, rmin: [0.0; STATIONS], rmax: 0.0, centre: Vec3::ZERO, reach: 0.0 };
+        let mut have = [false; STATIONS];
+        for k in 0..STATIONS {
+            s.y[k] = lo + (k as f32 + 0.5) * h;
+            let near: Vec<Vec3> = points.iter().filter(|p| (p.y - s.y[k]).abs() <= h).copied().collect();
+            if near.len() < 8 {
+                continue;
+            }
+            let (mut min, mut max) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+            for p in &near {
+                min = min.min(Vec2::new(p.x, p.z));
+                max = max.max(Vec2::new(p.x, p.z));
+            }
+            let c = (min + max) * 0.5;
+            let mut r = [-1.0f32; SECTORS];
+            for p in &near {
+                let (dx, dz) = (p.x - c.x, p.z - c.y);
+                let (ang, d) = (dz.atan2(dx), dx.hypot(dz));
+                for (j, rj) in r.iter_mut().enumerate() {
+                    let off = ((ang - j as f32 * step + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI).abs();
+                    if off <= step {
+                        *rj = rj.max(d);
+                    }
+                }
+            }
+            // A sector with no vertex takes its nearest filled neighbours' larger radius.
+            for j in 0..SECTORS {
+                if r[j] < 0.0 {
+                    for d in 1..=SECTORS / 2 {
+                        let m = r[(j + d) % SECTORS].max(r[(j + SECTORS - d) % SECTORS]);
+                        if m >= 0.0 {
+                            r[j] = m;
+                            break;
+                        }
+                    }
+                }
+            }
+            s.c[k] = c;
+            s.r[k] = r;
+            have[k] = true;
+        }
+        if !have.contains(&true) {
+            return None;
+        }
+        for k in 0..STATIONS {
+            if !have[k] {
+                let n = (0..STATIONS).filter(|i| have[*i]).min_by_key(|i| i.abs_diff(k)).unwrap();
+                s.c[k] = s.c[n];
+                s.r[k] = s.r[n];
+            }
+        }
+        // The bounding sphere: about the middle, out to the farthest rim and the caps' ends.
+        let mid = Vec2::new(s.c.iter().map(|c| c.x).sum::<f32>(), s.c.iter().map(|c| c.y).sum::<f32>()) / STATIONS as f32;
+        s.centre = Vec3::new(mid.x, (lo + hi) * 0.5, mid.y);
+        for k in 0..STATIONS {
+            s.rmin[k] = s.r[k].iter().copied().fold(f32::INFINITY, f32::min);
+        }
+        s.rmax = s.r.iter().flatten().copied().fold(0.0f32, f32::max);
+        let rmax = |k: usize| s.r[k].iter().copied().fold(0.0f32, f32::max);
+        let rmin = |k: usize| s.rmin[k];
+        let ends = (s.centre.y - (lo - 0.5 * rmin(0))).max(hi + 0.5 * rmin(STATIONS - 1) - s.centre.y);
+        s.reach = (0..STATIONS).map(|k| ends.max((s.y[k] - s.centre.y).abs()).hypot((s.c[k] - mid).length() + rmax(k))).fold(0.0, f32::max);
+        Some(s)
+    }
+
+    /// Where local height `y` falls: the stations either side, how far between them, and how much
+    /// a cap past the ends shrinks the section (1 inside); None past the caps.
+    fn level(&self, y: f32) -> Option<(usize, usize, f32, f32)> {
+        let last = STATIONS - 1;
+        if y <= self.y[0] || y >= self.y[last] {
+            let k = if y <= self.y[0] { 0 } else { last };
+            let over = if k == 0 { self.lo - y } else { y - self.hi };
+            if over <= 0.0 {
+                return Some((k, k, 0.0, 1.0));
+            }
+            let t = over / (0.5 * self.rmin[k]).max(1e-6);
+            return (t < 1.0).then(|| (k, k, 0.0, (1.0 - t * t).sqrt()));
+        }
+        let mut k = 0;
+        while k + 1 < last && self.y[k + 1] <= y {
+            k += 1;
+        }
+        Some((k, k + 1, (y - self.y[k]) / (self.y[k + 1] - self.y[k]), 1.0))
+    }
+
+    /// The cross-section at local height `y`: its centre (x, z) and radii; None past the caps.
+    #[cfg(test)]
+    fn at(&self, y: f32) -> Option<(Vec2, [f32; SECTORS])> {
+        let (k0, k1, u, f) = self.level(y)?;
+        Some((self.c[k0] + (self.c[k1] - self.c[k0]) * u, std::array::from_fn(|j| (self.r[k0][j] + (self.r[k1][j] - self.r[k0][j]) * u) * f)))
+    }
+
+    /// How this part, posed by the affine `m` (`inv` its inverse), holds point `p` (world); None
+    /// when `p` is clear ([`Contact`]).
+    pub fn contact(&self, m: &Affine3A, inv: &Affine3A, p: Vec3, margin: f32) -> Option<Contact> {
+        let q = inv.transform_point3(p);
+        let (k0, k1, u, f) = self.level(q.y)?;
+        let c = self.c[k0] + (self.c[k1] - self.c[k0]) * u;
+        let (dx, dz) = (q.x - c.x, q.z - c.y);
+        let d = dx.hypot(dz);
+        if d < 1e-6 {
+            return None;
+        }
+        let (ux, uz) = (dx / d, dz / d);
+        // The world length of a unit local radius this way: the margin is in world metres.
+        let dir = Vec3::from(m.matrix3.x_axis) * ux + Vec3::from(m.matrix3.z_axis) * uz;
+        let s = dir.length();
+        // Clear of the widest radius at this height: no need for the angle.
+        if d >= self.rmax * f + 2.0 * margin / s {
+            return None;
+        }
+        let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU) / (std::f32::consts::TAU / SECTORS as f32);
+        let (j, uj) = (a as usize % SECTORS, a - a.floor());
+        let at = |k: usize| self.r[k][j] + (self.r[k][(j + 1) % SECTORS] - self.r[k][j]) * uj;
+        let r0 = (at(k0) + (at(k1) - at(k0)) * u) * f;
+        let r = r0 + 2.0 * margin / s;
+        if d >= r {
+            return None;
+        }
+        let depth = (r - d) * s;
+        let push = if depth < 2.0 * margin { depth * depth / (4.0 * margin) } else { depth - margin };
+        let t = ((d / r0.max(1e-6) - TRUST.0) / (TRUST.1 - TRUST.0)).clamp(0.0, 1.0);
+        Some(Contact { push: dir / s * push, trust: t * t * (3.0 - 2.0 * t), full: r0 * s })
+    }
+
+    /// The push (world) that clears point `p` of this part ([`Contact::push`]).
+    #[cfg(test)]
+    pub fn push(&self, m: &Affine3A, inv: &Affine3A, p: Vec3, margin: f32) -> Option<Vec3> {
+        self.contact(m, inv, p, margin).map(|c| c.push)
+    }
+}
+
+/// How a part holds a point inside it.
+pub struct Contact {
+    /// Takes the point out along the cross-section's radius to `margin` beyond the surface,
+    /// eased in over the first twice `margin` so it starts smoothly.
+    pub push: Vec3,
+    /// 1 near the surface, falling to 0 as the point goes deeper than [`TRUST`]: deeper, the
+    /// nearest way out may be through the far side, so the solve leaves it be.
+    pub trust: f32,
+    /// The radius there (world): what an untrusted point counts for in the depth left.
+    pub full: f32,
+}
+
+/// The least weighted shoulder turn (a rotation vector) and elbow bend (radians, + bends more)
+/// that move one point out by `d` along `n`: the damped least-norm solution of `g · x = d`, where
+/// `g` holds how far a unit turn about each shoulder axis (`r_s × n`) and a unit bend
+/// (`n · (axis × r_e)`) move the point along `n`; `r_s` and `r_e` are the point from the shoulder
+/// and from the elbow. The elbow only bends further, never opens.
+fn solve_step(r_s: Vec3, r_e: Vec3, axis: Vec3, n: Vec3, d: f32, elbow: bool) -> (Vec3, f32) {
+    let gs = r_s.cross(n);
+    let ge = if elbow { n.dot(axis.cross(r_e)).max(0.0) } else { 0.0 };
+    let k = d / (gs.length_squared() / W_SHOULDER + ge * ge / W_ELBOW + DAMP);
+    (gs / W_SHOULDER * k, ge / W_ELBOW * k)
+}
+
+/// A part as posed this frame: its section, affine and inverse, and bounding sphere (world).
+pub struct PosedPart<'a> {
+    pub section: &'a Section,
+    pub m: Affine3A,
+    pub inv: Affine3A,
+    centre: Vec3,
+    reach: f32,
+}
+
+impl<'a> PosedPart<'a> {
+    pub fn new(section: &'a Section, m: Affine3A) -> Self {
+        let k = Vec3::from(m.matrix3.x_axis).length().max(Vec3::from(m.matrix3.y_axis).length()).max(Vec3::from(m.matrix3.z_axis).length());
+        PosedPart { section, m, inv: m.inverse(), centre: m.transform_point3(section.centre), reach: section.reach * k }
+    }
+}
+
+/// Keep `pts` (world points on one forearm, hand and fingers) out of `parts` by turning the upper
+/// arm about the `shoulder` and bending the `elbow`. `upper` and `lower` are the upper arm's and
+/// forearm's world rotations. Each of up to [`ARM_PASSES`] passes finds every point a part
+/// pushes ([`Section::push`]: out along `n` by `d`), solves each alone ([`solve_step`]) and moves
+/// by their average weighted by `d⁴` (and trust), which follows the deepest contact yet changes
+/// smoothly as contacts come and go; a point deeper than about two thirds of a part's radius is
+/// left be ([`Contact::trust`]). Of the poses passed through, the clip's first, the one with the
+/// fewest points inside a part is kept, then the least depth left in all, an untrusted point
+/// counting its whole radius. The elbow bends about the normal of the arm's plane (a straight arm:
+/// the upper arm's own Z). Turn and bend stay within [`SHOULDER_MAX`] and [`ELBOW_MAX`] in all.
+/// `pts` are moved as the passes go (not necessarily to the pose kept). Returns the upper arm's and forearm's new world rotations and the
+/// total turn and bend (radians). `tools/characters/arm_clear.py` is the same, line for line.
+pub fn clear_arm(shoulder: Vec3, elbow: Vec3, mut upper: Quat, mut lower: Quat, pts: &mut [Vec3], parts: &[PosedPart], margin: f32) -> (Quat, Quat, f32, f32) {
+    let (mut turn, mut bend) = (0.0f32, 0.0f32);
+    let mut el = elbow;
+    if pts.is_empty() {
+        return (upper, lower, 0.0, 0.0);
+    }
+    let mut best: Option<(usize, f32, Quat, Quat, f32, f32)> = None;
+    for pass in 0..=ARM_PASSES {
+        let hand = pts.iter().copied().sum::<Vec3>() / pts.len() as f32;
+        let mut axis = (el - shoulder).cross(hand - el);
+        if axis.length() < 1e-4 * (el - shoulder).length() * (hand - el).length() {
+            axis = upper * Vec3::Z;
+        }
+        let axis = axis.normalize();
+        let spread = pts.iter().map(|p| p.distance(hand)).fold(0.0, f32::max);
+        let (mut sw, mut sx, mut sth, mut left, mut inside, mut deepest) = (0.0f32, Vec3::ZERO, 0.0f32, 0.0f32, 0usize, 0.0f32);
+        for part in parts {
+            let near = part.reach + 2.0 * margin;
+            if part.centre.distance(hand) > near + spread {
+                continue;
+            }
+            for &p in pts.iter() {
+                if part.centre.distance(p) > near {
+                    continue;
+                }
+                let Some(c) = part.section.contact(&part.m, &part.inv, p, margin) else { continue };
+                let d = c.push.length();
+                deepest = deepest.max(d);
+                left += c.trust * d + (1.0 - c.trust) * c.full;
+                inside += 1;
+                if c.trust <= 0.0 {
+                    continue;
+                }
+                let (x, th) = solve_step(p - shoulder, p - el, axis, c.push / d, d, bend < ELBOW_MAX);
+                let k = c.trust * d * d * d * d;
+                sw += k;
+                sx += k * x;
+                sth += k * th;
+            }
+        }
+        // The arm keeps the pose with the fewest points inside a part, then the least depth left
+        // in all, the clip's own included, so a hand already deep in a leg is never pushed further
+        // in or out through the wrong side.
+        if best.is_none_or(|b| inside < b.0 || (inside == b.0 && left < b.1 - 1e-9)) {
+            best = Some((inside, left, upper, lower, turn, bend));
+        }
+        // Pushed less than [`ARM_STOP`] everywhere: as good as clear, nothing more to gain.
+        if sw <= 0.0 || pass == ARM_PASSES || deepest < ARM_STOP {
+            break;
+        }
+        let (mut w, th) = (sx / sw, (sth / sw).min(ELBOW_MAX - bend));
+        let mut ang = w.length();
+        if ang > SHOULDER_MAX - turn {
+            w *= (SHOULDER_MAX - turn) / ang;
+            ang = SHOULDER_MAX - turn;
+        }
+        if ang < 1e-7 && th < 1e-7 {
+            break;
+        }
+        if th > 0.0 {
+            let q = Quat::from_axis_angle(axis, th);
+            for p in pts.iter_mut() {
+                *p = el + q * (*p - el);
+            }
+            lower = q * lower;
+            bend += th;
+        }
+        if ang > 0.0 {
+            let q = Quat::from_axis_angle(w / ang, ang);
+            for p in pts.iter_mut() {
+                *p = shoulder + q * (*p - shoulder);
+            }
+            el = shoulder + q * (el - shoulder);
+            upper = q * upper;
+            lower = q * lower;
+            turn += ang;
+        }
+    }
+    let (_, _, upper, lower, turn, bend) = best.unwrap();
+    (upper, lower, turn, bend)
+}
+
+/// One person's arm clearance: the bones it reads and writes, the parts' sections and each arm's
+/// samples. `nodes` runs from below the root down to every bone used, parents first (index of
+/// the parent, or `usize::MAX` for the root's child), so each frame's world transforms are one
+/// pass over it.
+#[derive(Component)]
+pub struct ArmClear {
+    /// Which of [`ARM_EVERY`] frames this body is solved on while far.
+    slot: u32,
+    nodes: Vec<(Entity, usize)>,
+    parts: Vec<(usize, Arc<Section>)>,
+    arms: Vec<ArmChain>,
+}
+
+struct ArmChain {
+    /// Nodes of the upper arm's parent, the upper arm and the forearm.
+    parent: usize,
+    upper: usize,
+    lower: usize,
+    /// Samples: up to four (node, weight) influences and the point in bind-local space of each.
+    samples: Vec<[(usize, f32, Vec3); 4]>,
+    /// The rotations this wrote last frame and the clip's under them (upper, lower), so a frame
+    /// whose clips didn't rewrite the arm starts from the clip's pose, not last frame's result.
+    last: Option<[(Quat, Quat); 2]>,
+    /// The correction last solved, as turns of the clip's local rotations (upper, lower): what
+    /// a far body between its solves puts on its clip ([`ARM_EVERY`]).
+    held: Option<[Quat; 2]>,
+}
+
+/// What a set of meshes gives the clearance, cached by the meshes and bind poses it was measured
+/// from (characters of one file and outfit share it): the parts' sections and each arm's samples,
+/// by bone name.
+struct Measured {
+    parts: Vec<(&'static str, Arc<Section>)>,
+    /// Per side (L, R): samples as (up to four (skin joint name, weight), bind-local point per
+    /// joint).
+    arms: [Vec<[(String, f32, Vec3); 4]>; 2],
+}
+
+#[derive(Resource, Default)]
+pub struct ArmCache(HashMap<Vec<(AssetId<Mesh>, AssetId<SkinnedMeshInverseBindposes>)>, Arc<Measured>>);
+
+/// Arm-clearance frame counts for the cost report (`LIVING_GAME_PERF=diag`).
+#[derive(Resource, Default)]
+pub struct ArmStats {
+    pub cleared: usize,
+    pub micros: f32,
+}
+
+fn is_limb(bone: &str) -> bool {
+    ["LowerArm", "Hand", "Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|k| bone.contains(k))
+}
+
+/// A skin joint's bone name: its own, or its bone's for a proportions helper (`characters::shape`).
+fn bone_of(e: Entity, names: &Query<&Name>, parents: &Query<&ChildOf>) -> Option<String> {
+    let n = names.get(e).ok()?.as_str();
+    if n.starts_with("J_") {
+        return Some(n.to_string());
+    }
+    let p = parents.get(e).ok()?.parent();
+    names.get(p).ok().map(|n| n.as_str().to_string()).filter(|n| n.starts_with("J_"))
+}
+
+/// Measure the parts and arm samples from skinned meshes: `(positions, joints, weights, inverse
+/// bind poses, joint names)` per mesh.
+#[allow(clippy::type_complexity)]
+fn measure(meshes: &[(&[[f32; 3]], &[[u16; 4]], &[[f32; 4]], &[Mat4], Vec<Option<String>>)]) -> Measured {
+    let mut by_part: Vec<Vec<Vec3>> = vec![vec![]; ARM_PARTS.len()];
+    // Per side: grid cell -> (distance from the wrist, sample).
+    let mut cells: [HashMap<[i32; 3], (f32, [(String, f32, Vec3); 4])>; 2] = [HashMap::new(), HashMap::new()];
+    for (pos, joints, weights, ibm, names) in meshes {
+        let wrist: [Option<Vec3>; 2] = ["J_Bip_L_Hand", "J_Bip_R_Hand"].map(|n| names.iter().position(|x| x.as_deref() == Some(n)).map(|i| ibm[i].inverse().w_axis.truncate()));
+        for (i, p) in pos.iter().enumerate() {
+            let (j, w) = (joints[i], weights[i]);
+            let top = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap();
+            let Some(Some(owner)) = names.get(j[top] as usize) else { continue };
+            let v = Vec3::from(*p);
+            if let Some(k) = ARM_PARTS.iter().position(|n| *n == owner.as_str()) {
+                by_part[k].push(ibm[j[top] as usize].transform_point3(v));
+            } else if is_limb(owner) {
+                let side = if owner.starts_with("J_Bip_L_") { 0 } else if owner.starts_with("J_Bip_R_") { 1 } else { continue };
+                let Some(wr) = wrist[side] else { continue };
+                let cell = (v / ARM_CELL).floor().as_ivec3().to_array();
+                let d = v.distance(wr);
+                if cells[side].get(&cell).is_some_and(|(e, _)| *e >= d) {
+                    continue;
+                }
+                let infl = std::array::from_fn(|n| match names.get(j[n] as usize) {
+                    Some(Some(name)) if w[n] > 0.0 => (name.clone(), w[n], ibm[j[n] as usize].transform_point3(v)),
+                    _ => (String::new(), 0.0, Vec3::ZERO),
+                });
+                cells[side].insert(cell, (d, infl));
+            }
+        }
+    }
+    let parts = ARM_PARTS.iter().zip(by_part).filter_map(|(n, pts)| Some((*n, Arc::new(Section::fit(&pts)?)))).collect();
+    let arms = cells.map(|c| {
+        let mut v: Vec<_> = c.into_iter().collect();
+        v.sort_by_key(|(k, _)| *k);
+        v.into_iter().map(|(_, (_, s))| s).collect()
+    });
+    Measured { parts, arms }
+}
+
+/// `x`'s place in `nodes` (see [`ArmClear`]), adding it and its ancestors below `root` as needed.
+fn node_of(x: Entity, root: Entity, nodes: &mut Vec<(Entity, usize)>, index: &mut HashMap<Entity, usize>, parents: &Query<&ChildOf>) -> Option<usize> {
+    let mut path = vec![];
+    let mut at = x;
+    while at != root && !index.contains_key(&at) {
+        path.push(at);
+        at = parents.get(at).ok()?.parent();
+    }
+    let mut parent = if at == root { usize::MAX } else { index[&at] };
+    for p in path.into_iter().rev() {
+        nodes.push((p, parent));
+        parent = nodes.len() - 1;
+        index.insert(p, parent);
+    }
+    Some(parent)
+}
+
+/// Measure a person's body for the clearance once it is shaped and its skinned meshes are loaded
+/// (again when they change: an outfit or composed piece added, `characters::shape`'s helpers).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn arms_rig(
+    mut commands: Commands,
+    new: Query<Entity, (With<crate::characters::Character>, With<crate::characters::Shaped>, Without<ArmClear>)>,
+    changed: Query<Entity, Or<(Added<SkinnedMesh>, Changed<SkinnedMesh>)>>,
+    people: Query<(), With<ArmClear>>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    parents: Query<&ChildOf>,
+    skins: Query<(&SkinnedMesh, &Mesh3d)>,
+    meshes: Res<Assets<Mesh>>,
+    bindposes: Res<Assets<SkinnedMeshInverseBindposes>>,
+    mut cache: ResMut<ArmCache>,
+) {
+    // A skin added or changed under a measured person: measure again.
+    for e in &changed {
+        let mut at = e;
+        while let Ok(p) = parents.get(at) {
+            at = p.parent();
+            if people.contains(at) {
+                commands.entity(at).remove::<ArmClear>();
+                break;
+            }
+        }
+    }
+    for e in &new {
+        let mut found = vec![];
+        let mut ready = true;
+        for d in children.iter_descendants(e) {
+            let Ok((skin, mesh)) = skins.get(d) else { continue };
+            match (meshes.get(&mesh.0), bindposes.get(&skin.inverse_bindposes)) {
+                (Some(m), Some(b)) => found.push((mesh.0.id(), skin.inverse_bindposes.id(), m, b, skin)),
+                _ => ready = false,
+            }
+        }
+        if !ready || found.is_empty() {
+            continue;
+        }
+        let mut key: Vec<_> = found.iter().map(|f| (f.0, f.1)).collect();
+        key.sort();
+        let measured = match cache.0.get(&key) {
+            Some(m) => m.clone(),
+            None => {
+                let mut input = vec![];
+                for (_, _, m, b, skin) in &found {
+                    use bevy::mesh::VertexAttributeValues as V;
+                    let (Ok(Some(V::Float32x3(p))), Ok(Some(V::Uint16x4(j))), Ok(Some(V::Float32x4(w)))) =
+                        (m.try_attribute_option(Mesh::ATTRIBUTE_POSITION), m.try_attribute_option(Mesh::ATTRIBUTE_JOINT_INDEX), m.try_attribute_option(Mesh::ATTRIBUTE_JOINT_WEIGHT))
+                    else {
+                        continue;
+                    };
+                    let joint_names = skin.joints.iter().map(|j| bone_of(*j, &names, &parents)).collect();
+                    input.push((p.as_slice(), j.as_slice(), w.as_slice(), &b[..], joint_names));
+                }
+                let m = Arc::new(measure(&input));
+                cache.0.insert(key, m.clone());
+                m
+            }
+        };
+        // Bones by name under this person; a part's frame is its skin joint (a proportions helper
+        // stands in for its bone).
+        let mut by_name: HashMap<String, Entity> = HashMap::new();
+        for d in children.iter_descendants(e) {
+            if let Ok(n) = names.get(d) {
+                by_name.entry(n.as_str().to_string()).or_insert(d);
+            }
+        }
+        let helper = |bone: Entity| children.get(bone).ok().and_then(|c| c.iter().find(|c| names.get(*c).is_ok_and(|n| n.as_str() == "scale")));
+        let joint = |name: &str| by_name.get(name).map(|b| helper(*b).unwrap_or(*b));
+        let mut nodes: Vec<(Entity, usize)> = vec![];
+        let mut index: HashMap<Entity, usize> = HashMap::new();
+        let parts: Vec<_> = measured.parts.iter().filter_map(|(n, s)| Some((node_of(joint(n)?, e, &mut nodes, &mut index, &parents)?, s.clone()))).collect();
+        let mut arms = vec![];
+        for (side, s) in [("L", 0), ("R", 1)] {
+            let (Some(up), Some(lo)) = (by_name.get(&format!("J_Bip_{side}_UpperArm")).copied(), by_name.get(&format!("J_Bip_{side}_LowerArm")).copied()) else { continue };
+            let (Some(upper), Some(lower)) = (node_of(up, e, &mut nodes, &mut index, &parents), node_of(lo, e, &mut nodes, &mut index, &parents)) else { continue };
+            let parent = nodes[upper].1;
+            let samples: Vec<_> = measured.arms[s]
+                .iter()
+                .filter_map(|infl| {
+                    let mut out = [(usize::MAX, 0.0, Vec3::ZERO); 4];
+                    for (k, (name, w, p)) in infl.iter().enumerate() {
+                        if *w > 0.0 {
+                            out[k] = (node_of(joint(name)?, e, &mut nodes, &mut index, &parents)?, *w, *p);
+                        }
+                    }
+                    Some(out)
+                })
+                .collect();
+            if parent != usize::MAX && !samples.is_empty() {
+                arms.push(ArmChain { parent, upper, lower, samples, last: None, held: None });
+            }
+        }
+        if parts.is_empty() || arms.is_empty() {
+            continue;
+        }
+        commands.entity(e).insert(ArmClear { slot: e.index_u32() % ARM_EVERY, nodes, parts, arms });
+    }
+}
+
+/// Keep each near person's forearms, hands and fingers out of their hips and legs (see the module
+/// notes), after the clips, the look's turn, the jump and foot IK have posed them.
+#[allow(clippy::type_complexity)]
+pub(crate) fn arms_clear(mut people: Query<(&Transform, &mut ArmClear)>, mut bones: Query<&mut Transform, Without<ArmClear>>, cams: Query<&GlobalTransform, With<Camera3d>>, mut stats: ResMut<ArmStats>, mut frame: Local<u32>) {
+    if crate::perf::has("noarms") {
+        return;
+    }
+    let t0 = std::time::Instant::now();
+    *frame = frame.wrapping_add(1);
+    let eye = cams.iter().next().map(|c| c.translation());
+    let mut cleared = 0;
+    let mut world: Vec<Affine3A> = vec![];
+    let mut pts: Vec<Vec3> = vec![];
+    for (root, mut clear) in &mut people {
+        let dist = eye.map_or(0.0, |e| e.distance(root.translation));
+        let near = 1.0 - ((dist - IK_NEAR) / (IK_FAR - IK_NEAR)).clamp(0.0, 1.0);
+        let clear = &mut *clear;
+        // The clip's pose under last frame's result, where no clip rewrote it.
+        for arm in clear.arms.iter_mut() {
+            if let Some(last) = arm.last.take() {
+                for (node, (written, base)) in [arm.upper, arm.lower].into_iter().zip(last) {
+                    if let Ok(mut tf) = bones.get_mut(clear.nodes[node].0) {
+                        if tf.rotation == written {
+                            tf.rotation = base;
+                        }
+                    }
+                }
+            }
+        }
+        if near <= 0.0 {
+            for arm in clear.arms.iter_mut() {
+                arm.held = None;
+            }
+            continue;
+        }
+        // A far body between its solves: last solve's correction on this frame's clip.
+        if dist > ARM_FULL_M && (frame.wrapping_add(clear.slot)) % ARM_EVERY != 0 {
+            for arm in clear.arms.iter_mut() {
+                let Some([du, dl]) = arm.held else { continue };
+                let (Ok(ub), Ok(lb)) = (bones.get(clear.nodes[arm.upper].0).map(|t| t.rotation), bones.get(clear.nodes[arm.lower].0).map(|t| t.rotation)) else { continue };
+                let (uw, lw) = (rest_relative((du * ub).normalize(), Quat::IDENTITY), rest_relative((dl * lb).normalize(), Quat::IDENTITY));
+                if let Ok(mut tf) = bones.get_mut(clear.nodes[arm.upper].0) {
+                    tf.rotation = uw;
+                }
+                if let Ok(mut tf) = bones.get_mut(clear.nodes[arm.lower].0) {
+                    tf.rotation = lw;
+                }
+                arm.last = Some([(uw, ub), (lw, lb)]);
+            }
+            continue;
+        }
+        world.clear();
+        let base = root.compute_affine();
+        let mut ok = true;
+        for &(e, parent) in &clear.nodes {
+            let local = bones.get(e).map(|t| t.compute_affine()).unwrap_or_else(|_| {
+                ok = false;
+                Affine3A::IDENTITY
+            });
+            world.push(if parent == usize::MAX { base } else { world[parent] } * local);
+        }
+        if !ok {
+            continue;
+        }
+        let parts: Vec<PosedPart> = clear.parts.iter().map(|(n, s)| PosedPart::new(s, world[*n])).collect();
+        for arm in clear.arms.iter_mut() {
+            arm.held = None;
+            pts.clear();
+            pts.extend(arm.samples.iter().map(|s| s.iter().filter(|(_, w, _)| *w > 0.0).fold(Vec3::ZERO, |a, (n, w, p)| a + world[*n].transform_point3(*p) * *w)));
+            let rot = |a: &Affine3A| a.to_scale_rotation_translation().1;
+            let (u0, l0) = (rot(&world[arm.upper]), rot(&world[arm.lower]));
+            let (u, l, turn, bend) = clear_arm(world[arm.upper].translation.into(), world[arm.lower].translation.into(), u0, l0, &mut pts, &parts, ARM_MARGIN);
+            if turn <= 0.0 && bend <= 0.0 {
+                continue;
+            }
+            // Faded out with distance, as a rotation from the clip's.
+            let (u, l) = (u0.slerp(u, near), l0.slerp(l, near));
+            let p = rot(&world[arm.parent]);
+            let (Ok(ub), Ok(lb)) = (bones.get(clear.nodes[arm.upper].0).map(|t| t.rotation), bones.get(clear.nodes[arm.lower].0).map(|t| t.rotation)) else { continue };
+            let (uw, lw) = (rest_relative((p.inverse() * u).normalize(), Quat::IDENTITY), rest_relative((u.inverse() * l).normalize(), Quat::IDENTITY));
+            if let Ok(mut tf) = bones.get_mut(clear.nodes[arm.upper].0) {
+                tf.rotation = uw;
+            }
+            if let Ok(mut tf) = bones.get_mut(clear.nodes[arm.lower].0) {
+                tf.rotation = lw;
+            }
+            arm.last = Some([(uw, ub), (lw, lb)]);
+            arm.held = Some([uw * ub.inverse(), lw * lb.inverse()]);
+            cleared += 1;
+        }
+    }
+    stats.cleared = cleared;
+    stats.micros = t0.elapsed().as_secs_f32() * 1e6;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +1081,107 @@ mod tests {
         let (q1, q2, reach) = two_bone(u, k, f, Vec3::new(0.0, -1.0, 0.0), Vec3::NEG_Z);
         let ankle = u + q1 * (k - u) + q2 * q1 * (f - k);
         assert!((ankle - reach).length() < 1e-3 && reach.y > -0.01);
+    }
+
+    /// A straight tube of radius `r` from local y 0 to 1 (`arm_clear.py`'s `circle`).
+    fn tube(r: f32) -> Section {
+        let mut s = Section { y: [0.0; STATIONS], c: [Vec2::ZERO; STATIONS], r: [[r; SECTORS]; STATIONS], lo: 0.0, hi: 1.0, rmin: [r; STATIONS], rmax: r, centre: Vec3::new(0.0, 0.5, 0.0), reach: 0.0 };
+        for k in 0..STATIONS {
+            s.y[k] = (k as f32 + 0.5) / STATIONS as f32;
+        }
+        s.reach = (0.5f32 + 0.5 * r).hypot(r);
+        s
+    }
+
+    /// The cases `arm_clear.py --self-test` checks, with its numbers: the client and the probe
+    /// clear arms the same way.
+    #[test]
+    fn clearance_pushes_out_by_the_margin_and_eases_in() {
+        let (s, m) = (tube(0.1), Affine3A::IDENTITY);
+        let v = s.push(&m, &m, Vec3::new(0.08, 0.5, 0.0), ARM_MARGIN).unwrap();
+        assert!(v.y.abs() < 1e-7 && v.z.abs() < 1e-7 && (0.08 + v.x - (0.1 + ARM_MARGIN)).abs() < 1e-6, "{v}");
+        // Within the easing band: pushed less, still out by at least the margin.
+        let p = Vec3::new(0.0, 0.5, 0.1 + ARM_MARGIN);
+        let v = s.push(&m, &m, p, ARM_MARGIN).unwrap();
+        assert!(v.z > 0.0 && v.z < ARM_MARGIN && (p + v).length() >= 0.1 + ARM_MARGIN - 1e-6);
+        assert!(s.push(&m, &m, Vec3::new(0.1 + 2.0 * ARM_MARGIN + 1e-5, 0.5, 0.0), ARM_MARGIN).is_none());
+        // Scaled twice along x in the world: the push is in world metres.
+        let m2 = Affine3A::from_scale(Vec3::new(2.0, 1.0, 1.0));
+        let v = s.push(&m2, &m2.inverse(), Vec3::new(0.16, 0.5, 0.0), ARM_MARGIN).unwrap();
+        assert!((0.16 + v.x - (0.2 + ARM_MARGIN)).abs() < 1e-6, "{v}");
+        // The caps round off over half the smallest radius past the ends.
+        assert!(s.at(1.04).unwrap().1[0] < 0.1 && s.at(1.06).is_none() && s.at(-0.04).unwrap().1[0] < 0.1 && s.at(-0.06).is_none());
+        // Between sectors the radius is interpolated.
+        let mut w = tube(0.1);
+        for k in 0..STATIONS {
+            w.r[k][0] = 0.2;
+        }
+        w.rmax = 0.2;
+        let ang = 0.5 * std::f32::consts::TAU / SECTORS as f32;
+        let v = w.push(&m, &m, Vec3::new(ang.cos(), 0.5, ang.sin()) * 0.1, ARM_MARGIN).unwrap();
+        assert!(((Vec3::new(ang.cos(), 0.0, ang.sin()) * 0.1 + v).length() - (0.15 + ARM_MARGIN)).abs() < 1e-5, "{v}");
+    }
+
+    #[test]
+    fn clearance_turns_the_shoulder_and_bends_the_elbow_as_the_probe_does() {
+        let s = tube(0.1);
+        // A shoulder above, a point 5 cm inside: mostly a turn.
+        let parts = [PosedPart::new(&s, Affine3A::IDENTITY)];
+        let out = |sh: Vec3, el: Vec3, pt: Vec3, u: Quat, l: Quat| sh + u * (el - sh) + l * (pt - el);
+        let (sh, el, pt) = (Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.2, 0.0), Vec3::new(0.05, 0.5, 0.0));
+        let (u, l, turn, bend) = clear_arm(sh, el, Quat::IDENTITY, Quat::IDENTITY, &mut [pt], &parts, ARM_MARGIN);
+        assert!((turn.to_degrees() - 1.8494).abs() < 0.01 && (bend.to_degrees() - 0.8629).abs() < 0.01, "turn {} bend {}", turn.to_degrees(), bend.to_degrees());
+        let o = out(sh, el, pt, u, l);
+        assert!((o.x.hypot(o.z) - 0.10889).abs() < 2e-5, "{o}");
+        // Straight below the shoulder and pushed up along the arm: the elbow lifts it.
+        let parts = [PosedPart::new(&s, Affine3A::from_quat(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)))];
+        let (sh, el, pt) = (Vec3::new(-0.5, 0.6, 0.0), Vec3::new(-0.35, 0.33, 0.0), Vec3::new(-0.5, 0.08, 0.0));
+        let (u, l, turn, bend) = clear_arm(sh, el, Quat::IDENTITY, Quat::IDENTITY, &mut [pt], &parts, ARM_MARGIN);
+        assert!(turn.to_degrees().abs() < 0.01 && (bend.to_degrees() - 9.8873).abs() < 0.01, "turn {} bend {}", turn.to_degrees(), bend.to_degrees());
+        let o = out(sh, el, pt, u, l);
+        assert!((o - Vec3::new(-0.5407, 0.10947, 0.0)).length() < 5e-5, "{o}");
+        // Deep inside (a fifth of the radius from the axis): left be; a third of the radius from it:
+        // half trusted.
+        let parts = [PosedPart::new(&s, Affine3A::IDENTITY)];
+        let (sh, el) = (Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.2, 0.0));
+        let (_, _, turn, bend) = clear_arm(sh, el, Quat::IDENTITY, Quat::IDENTITY, &mut [Vec3::new(0.02, 0.5, 0.0)], &parts, ARM_MARGIN);
+        assert!(turn == 0.0 && bend == 0.0);
+        let (_, _, turn, bend) = clear_arm(sh, el, Quat::IDENTITY, Quat::IDENTITY, &mut [Vec3::new(0.035, 0.5, 0.0)], &parts, ARM_MARGIN);
+        assert!((turn.to_degrees() - 2.3204).abs() < 0.01 && (bend.to_degrees() - 1.0828).abs() < 0.01, "turn {} bend {}", turn.to_degrees(), bend.to_degrees());
+        // Nothing inside: nothing moves.
+        let mut pts = [Vec3::new(0.3, 0.5, 0.0)];
+        let (u, l, turn, bend) = clear_arm(Vec3::new(0.3, 2.0, 0.0), Vec3::new(0.3, 1.2, 0.0), Quat::IDENTITY, Quat::IDENTITY, &mut pts, &[PosedPart::new(&s, Affine3A::IDENTITY)], ARM_MARGIN);
+        assert!(turn == 0.0 && bend == 0.0 && u == Quat::IDENTITY && l == Quat::IDENTITY);
+    }
+
+    /// A tapering off-centre elliptic tube fitted as the probe fits it (`arm_clear.py`'s
+    /// `part_shape` on the same points gives these radii and pushes).
+    #[test]
+    fn a_part_is_fitted_as_the_probe_fits_it() {
+        let mut pts = vec![];
+        for i in 0..40 {
+            let y = i as f32 / 39.0 * 0.4;
+            for j in 0..25 {
+                let a = 0.1 + j as f32 / 25.0 * std::f32::consts::TAU;
+                let (rx, rz) = (0.09 - 0.05 * y, 0.07 - 0.03 * y);
+                pts.push(Vec3::new(0.01 + rx * a.cos(), y, -0.02 + rz * a.sin()));
+            }
+        }
+        let s = Section::fit(&pts).unwrap();
+        assert!(s.lo.abs() < 1e-6 && (s.hi - 0.4).abs() < 1e-6);
+        assert!((s.c[0] - Vec2::new(0.00979, -0.019887)).length() < 2e-6 && (s.c[7] - Vec2::new(0.009828, -0.019903)).length() < 2e-6);
+        let r0 = [0.090023, 0.090023, 0.084226, 0.074482, 0.071646, 0.075581, 0.085125, 0.089776, 0.089776, 0.088919, 0.081637, 0.07672, 0.070752, 0.07381, 0.083399, 0.089817];
+        let r7 = [0.073631, 0.073631, 0.069659, 0.063099, 0.061201, 0.063799, 0.070222, 0.073408, 0.073408, 0.072825, 0.070849, 0.064593, 0.060674, 0.06579, 0.06912, 0.073494];
+        for j in 0..SECTORS {
+            assert!((s.r[0][j] - r0[j]).abs() < 2e-6 && (s.r[7][j] - r7[j]).abs() < 2e-6, "sector {j}: {} {}", s.r[0][j], s.r[7][j]);
+        }
+        let m = Affine3A::IDENTITY;
+        for (p, want) in [(Vec3::new(0.09, 0.1, -0.02), Vec3::new(0.013002, 0.0, -0.000018)), (Vec3::new(0.03, 0.3, 0.03), Vec3::new(0.006709, 0.0, 0.016588)), (Vec3::new(-0.05, 0.41, 0.0), Vec3::new(-0.011627, 0.0, 0.003868))] {
+            let v = s.push(&m, &m, p, ARM_MARGIN).unwrap();
+            assert!((v - want).length() < 3e-6, "{p}: {v} against {want}");
+        }
+        // The bounding sphere holds every vertex.
+        assert!(pts.iter().all(|p| p.distance(s.centre) <= s.reach + 1e-6));
     }
 
     #[test]

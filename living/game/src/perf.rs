@@ -23,6 +23,8 @@
 //! - `ldsteps=N`: with the look-dev light (`style::Look`), only its first N parts (1 the
 //!   hemisphere fill and warm/cool split, 2 the ramp, 3 the specular, 4 the rims; style.rs
 //!   `LookParams::of`), to time each part;
+//! - `noarms`: no arm clearance (`ik.rs`): forearms and hands pass into hips and legs as the
+//!   clips have them, to compare;
 //! - `nocutaway`: tall things between the camera and you stay drawn (photographing your
 //!   character behind a wall or a tree, as other people are seen);
 //! - `nobudget`: the island spawns a chunk's things as soon as their files have loaded, all in

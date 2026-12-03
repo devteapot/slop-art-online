@@ -276,7 +276,7 @@ fn yaw_in(q: Quat) -> f32 {
     2.0 * q.y.atan2(q.w)
 }
 
-fn apply(mut people: Query<(&Motion, &mut Spine)>, mut bones: Query<&mut Transform, Without<Spine>>, time: Res<Time>) {
+pub(crate) fn apply(mut people: Query<(&Motion, &mut Spine)>, mut bones: Query<&mut Transform, Without<Spine>>, time: Res<Time>) {
     let k = 1.0 - (-time.delta_secs() * HOLD_RATE).exp();
     for (m, mut spine) in &mut people {
         // Sim angles turn counter-clockwise seen from above; Bevy's +Y turn does the same seen

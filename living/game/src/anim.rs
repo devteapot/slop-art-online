@@ -548,7 +548,8 @@ impl Plugin for AnimPlugin {
 }
 
 /// What animating costs (`LIVING_GAME_PERF=diag` logs it every 2 s): bodies animated, this
-/// module's time, and Bevy's animation set's (advancing and sampling every clip that plays).
+/// module's time, Bevy's animation set's (advancing and sampling every clip that plays), foot
+/// IK's and the arm clearance's (`ik.rs`).
 #[derive(Resource, Default)]
 struct Cost {
     bodies: usize,
@@ -557,6 +558,8 @@ struct Cost {
     set_us: f32,
     ik_us: f32,
     ik_solved: usize,
+    arms_us: f32,
+    arms_cleared: usize,
     since: f32,
     start: Option<std::time::Instant>,
 }
@@ -571,7 +574,7 @@ fn sampled(mut cost: ResMut<Cost>) {
     }
 }
 
-fn report(mut cost: ResMut<Cost>, time: Res<Time>, ik: Option<Res<crate::ik::IkStats>>, bodies: Query<(), With<Anim>>) {
+fn report(mut cost: ResMut<Cost>, time: Res<Time>, ik: Option<Res<crate::ik::IkStats>>, arms: Option<Res<crate::ik::ArmStats>>, bodies: Query<(), With<Anim>>) {
     if !crate::perf::has("diag") {
         return;
     }
@@ -581,17 +584,23 @@ fn report(mut cost: ResMut<Cost>, time: Res<Time>, ik: Option<Res<crate::ik::IkS
         cost.ik_us += ik.micros;
         cost.ik_solved = ik.solved;
     }
+    if let Some(arms) = arms {
+        cost.arms_us += arms.micros;
+        cost.arms_cleared = arms.cleared;
+    }
     cost.since += time.delta_secs();
     if cost.since >= 2.0 {
         let n = cost.frames.max(1) as f32;
         let per = |us: f32| us / n / cost.bodies.max(1) as f32;
         info!(
-            "anim cost: {} bodies; per frame play {:.0} µs, animation set {:.0} µs, ik {:.0} µs ({} solved); per body {:.1} / {:.1} / {:.1} µs",
+            "anim cost: {} bodies; per frame play {:.0} µs, animation set {:.0} µs, ik {:.0} µs ({} solved), arms {:.0} µs ({} arms cleared); per body {:.1} / {:.1} / {:.1} µs",
             cost.bodies,
             cost.play_us / n,
             cost.set_us / n,
             cost.ik_us / n,
             cost.ik_solved,
+            cost.arms_us / n,
+            cost.arms_cleared,
             per(cost.play_us),
             per(cost.set_us),
             cost.ik_us / n / cost.ik_solved.max(1) as f32

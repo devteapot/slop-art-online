@@ -599,7 +599,7 @@ fn force_rebuild(loading: Option<Res<crate::loading::Loading>>, time: Res<Time>,
 pub fn forget_scene(commands: &mut Commands, e: Entity, pieces: impl IntoIterator<Item = Entity>) {
     commands
         .entity(e)
-        .remove::<(Fitted, Shaped, Springs, outfit::Dressed, crate::lookdev::Rig, crate::lookdev::Lod, crate::anim::Anim, crate::anim::Bound, crate::twist::Spine, crate::ik::Legs)>()
+        .remove::<(Fitted, Shaped, Springs, outfit::Dressed, crate::lookdev::Rig, crate::lookdev::Lod, crate::anim::Anim, crate::anim::Bound, crate::twist::Spine, crate::ik::Legs, crate::ik::ArmClear)>()
         .insert((crate::lookdev::CastsShadow::default(), Visibility::Hidden));
     for p in pieces {
         commands.entity(p).despawn();

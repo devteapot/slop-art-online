@@ -2871,6 +2871,72 @@ The Neck and the Head share the correction, each turned about its own side axis.
 - **On screen:** composed residents (coats and flared smocks, pinned set `967595453195`) and `char-found` characters (`found-play-28f6e7c5.tar.gz`, `LIVING_GAME_FOUND=me=woman,residents=3`) standing and talking at Near and Middle (`.local/living/idle-elbows/stills/`, `.agents/skills/verify-ui/references/validation/2026-12-03-0945-idle-elbows.md`). `check.py look-walk seat`: 120/120 passed.
 - **For the render asset set:** `animate.py` and `clips.json` are generator inputs, so dev-box must rebuild and pin the render set after merge.
 
+### Arms clear of the body
+
+(arm-clearance, laptop, 2026-12-03.) dev-box's Astra probe found hands and forearms passing into the hips and thighs on the seven `char-found` figures (undressed, pinned set `49f8c5b91ac4`'s shared `own-clips`). The worst frames were the woman's walk at frame 5, every figure's `sword_slash` at frame 25 and `sit_ground` at frame 0.
+
+**Where it comes from.**
+- **`sword_slash`** brings the **off hand** (the left) down against the left hip and thigh on every adult figure.
+- **`sit_ground`**'s seat rests the hands on the knees. On bodies with thighs thicker than the clip's figure, the hands sink 2–3 cm into the knees (thigh and shin skin), on six of seven figures.
+- **The walk** passes the woman's right forearm through the foundation singlet's hem and shorts at the hip. Her skin clears by 2.4 cm, so it is the garment that the hand crosses.
+- The cause is the same in all three: one shared clip played on bodies of different widths. A bake fix measured against the widest figure (heavy) would lift slim and child hands off their knees and swing their arms wide, and it could not see garments or composed outfits.
+
+**The fix: the client keeps every body's arms out of its own hips, spine and legs** (`living/game/src/ik.rs`, "Arm clearance"; presentation only, the same for players, residents, composed people, VRoid bases and `char-found` figures; no clip or bake changes).
+- **The body's shape, measured once from its own skinned vertices** (garments included, cached by meshes):
+  - The parts are `Hips`, `Spine`, both `UpperLeg`s and both `LowerLeg`s. Each is a stack of 8 star-shaped cross-sections along its bone's local Y, 16 radii around each, every radius the farthest vertex within one station and one sector.
+  - Each arm gets about one sample per 4 cm of forearm, hand and fingers; in each cell the vertex farthest from the wrist is kept, so fingertips are always samples. That is 57–77 samples an arm on the seven figures.
+- **Each frame**, after the clips, the look's turn, the jump and foot IK, within `IK_FAR` of the camera (faded from `IK_NEAR`):
+  - **The push.** A sample inside a part is pushed out along the cross-section's radius to 6 mm beyond its surface, eased in over the first 12 mm.
+  - **The swing.** The upper arm turns about the shoulder. Where a turn can't do it, the elbow bends further (a hand straight below the shoulder, resting on a knee). Each sample gets its least-norm turn and bend for its push, and the arm moves by their average weighted by depth⁴. That follows the deepest contact yet stays smooth from frame to frame (no step over about 1° between frames on walk, slash or seat).
+  - **The limits.** Up to 4 passes, within 30° of turn and 35° of bend.
+  - **The safeguards.** A sample deeper than about two thirds of a part's radius is left be, since its nearest way out may be the far side. Of the poses passed through, the clip's own first, the one with the fewest samples inside a part is kept, then the least depth left. So the clearance never buries a hand that the clip had buried less.
+  - **When nothing touches**, the clip's pose is left exactly as it is. A pass whose deepest push is under 0.5 mm stops there.
+  - **Far bodies:** beyond 12 m of the camera, a body is solved on one frame in four (bodies take turns), and between solves its last correction is put on the clip's pose as it is.
+- **What it costs** (`LIVING_GAME_PERF=diag`, laptop, release):
+  - **A body whose arms touch:** about 20 µs a frame within 12 m. For comparison, Bevy's animation set is about 14 µs a body and foot IK 0.7–2.6 µs.
+  - **The look-dev crowd:** 64 VRoid bases idling at the default camera (13 of them within IK range, all with touching arms) cost 91 µs a frame, against 275 µs solving every body every frame, and 0 with `noarms`.
+  - **Battle scale is not measured.** 200 fighters within 12 m would cost about 4 ms. The 216-character gate should be measured with `arms … µs` in its `diag` line.
+- **The probe:** `living/tools/characters/arm_clear.py` (run in Blender for its BVH trees) measures crossings with Astra's method exactly (`.local/cloth3/arm_body.py` on dev-box). It also counts how many limb vertices lie inside the closed skin (a winding number, attributed by region), which sees hands sunk into knees below Astra's 0.6–1.16 m band. `--clearance` poses the arms with a line-for-line port of the client's solver. `--self-test` and the client's `ik::tests` share their numbers (a fitted part, pushes, turn and bend to 0.01°).
+- `LIVING_GAME_PERF=noarms` turns the clearance off, to compare; `diag`'s `anim cost:` line gives its time (`arms … µs`).
+
+**Measured** (13 samples a clip; the main generator's figures at `ac5350370`, clips from set `49f8c5b91ac4`; Astra's crossings without the forearm against its own upper arm / limb vertices inside the skin; before → after; `.local/living/arm-clearance/`):
+
+Undressed (the main generator's seven figures):
+
+undressed: crossings (Astra method, body) / inside skin, before -> after; max turn/bend after
+| figure | walk | run | sit_ground | sword_slash | two_arm_reach |
+|---|---|---|---|---|---|
+| base | 0/0 → 0/0 | 0/0 → 0/0 | 29/501 → 0/0 (4°/7°) | 77/0 → 0/0 (6°/0°) | 0/0 → 0/0 |
+| woman | 99/0 → 0/0 (5°/0°) | 0/0 → 0/0 (1°/0°) | 0/1174 → 0/0 (7°/5°) | 91/0 → 0/0 (9°/0°) | 0/0 → 0/0 |
+| man | 0/0 → 0/0 | 0/0 → 0/0 | 46/670 → 0/0 (7°/14°) | 106/282 → 0/0 (7°/0°) | 0/0 → 0/0 |
+| elder | 0/0 → 0/0 (1°/0°) | 0/0 → 0/0 (1°/0°) | 0/1162 → 0/0 (8°/4°) | 78/0 → 0/0 (7°/0°) | 0/0 → 0/0 |
+| child | 0/0 → 0/0 (3°/0°) | 0/0 → 0/0 (2°/0°) | 0/0 → 0/0 | 0/0 → 0/0 (5°/0°) | 0/0 → 0/0 |
+| heavy | 0/0 → 0/0 (0°/0°) | 0/0 → 0/0 (1°/0°) | 28/836 → 0/0 (7°/13°) | 114/23 → 0/0 (8°/0°) | 0/0 → 0/0 |
+| slim | 0/0 → 0/0 | 0/0 → 0/0 | 24/390 → 0/0 (4°/4°) | 77/0 → 0/0 (5°/0°) | 0/0 → 0/0 |
+
+Dressed (Astra's `cloth-3-release` outfits, dev-box, 2026-12-03):
+
+| figure | walk | run | sit_ground | sword_slash | two_arm_reach |
+|---|---|---|---|---|---|
+| base | 0/0 → 0/0 | 0/0 → 0/0 | 34/0 → 0/0 (30°/34°) | 75/0 → 0/0 (6°/0°) | 0/0 → 0/0 |
+| woman | 99/0 → 0/0 (5°/0°) | 0/0 → 0/0 (2°/0°) | 0/0 → 0/0 (24°/27°) | 92/0 → 0/0 (9°/0°) | 0/0 → 0/0 |
+| man | 0/0 → 0/0 | 0/0 → 0/0 | 45/0 → 0/0 (30°/35°) | 106/0 → 0/0 (8°/0°) | 0/0 → 0/0 |
+| elder | 0/0 → 0/0 (1°/0°) | 0/0 → 0/0 (1°/0°) | 0/0 → 0/0 (18°/26°) | 79/0 → 0/0 (8°/0°) | 0/0 → 0/0 |
+| child | 0/0 → 0/0 (3°/0°) | 0/0 → 0/0 (2°/0°) | 0/0 → 0/0 (7°/5°) | 0/0 → 0/0 (5°/0°) | 0/0 → 0/0 |
+| heavy | 0/0 → 0/0 (0°/0°) | 0/0 → 0/0 (1°/0°) | 33/0 → 0/0 (30°/33°) | 108/0 → 0/0 (8°/0°) | 0/0 → 0/0 |
+| slim | 0/0 → 0/0 | 0/0 → 0/0 | 23/0 → 0/0 (25°/28°) | 76/0 → 0/0 (6°/0°) | 0/0 → 0/0 |
+
+The child's own counts by Astra's method (55 run, 49 sit_ground, 19 sword_slash, unchanged) are the forearm against its own upper arm at the elbow fold, inside the 0.6–1.16 m band only because the child is short; they are left out above. The degrees are the most the upper arm turned and the elbow bent. The seated dressed figures take the most (up to the 30° and 35° limits): their garments make the knees bulkier, and the hands rest on the cloth.
+
+- **Wider coverage:** 25 more clips × 9 samples on the seven figures (`.local/living/arm-clearance/probe/ext-*`).
+  - Cleared: `walk_brisk` (up to 123 → 0), `walk_v30`, `talk`, `point`, `sit_idle` (216–270 → 0), `sit_down`, `stand_up_ground`, `hit` and `dodge`.
+  - Mostly cleared: `sit_ground_down` (867–1,213 inside → 23–160).
+  - **Not cleared:** `stand_up_ground` on the woman, one sample (frame 9, the hand already buried in the knee: 1,402 inside before, 2,041 after). The samples come out while the palm between them goes deeper.
+  - **Not hips or legs:** the child's `idle_look`, `listen` and `block` crossings are a hand against the head and the forearm's own elbow fold, unchanged.
+- **Idle arms stay tucked:** `idle`, `talk`, `listen`, `idle_look` and `walk_v30` turn 0° on six figures, and at most 0.4° (`idle`) and 2.4° (`talk`) on the woman.
+
+**The render set does not change:** `arm_clear.py` joins `render_set_exclude.txt`, and no generator input changed.
+
 ## KTX2 pictures in the client (looks-tex-1-client, 2026-11-12)
 
 The client half of [Pictures as KTX2](#pictures-as-ktx2) (that section's "What the client needs" is the spec; the bundle side is dev-box's `looks-tex-1`). A PNG bundle (`pictures: png`, or any bundle before it) loads exactly as before.
