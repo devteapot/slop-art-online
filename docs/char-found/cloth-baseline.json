@@ -1,0 +1,4540 @@
+{
+  "commit": "d620e1259e70b9fe0dc388cf18374f389363fcb9",
+  "light": {
+    "scene": "look-dev (lookdev_shoot.py's characters stage)",
+    "LIVING_GAME_VIEW_ENV": "cullet",
+    "LIVING_GAME_VIEW_ATMO": "1",
+    "LIVING_GAME_HOUR": "12",
+    "LIVING_GAME_DAY_MINUTES": "0",
+    "LIVING_GAME_WEATHER": "clear",
+    "LIVING_GAME_LOOK": "lookdev"
+  },
+  "undressed_reference": "the figures themselves",
+  "inputs_sha256": {
+    "near/base.glb": "258790a6631119ed0e1cb49300e45d6f345eb8605db79381e72c5503307a9bed",
+    "near/woman.glb": "bb59c4f8bbb40d2c938e20d4fa2ad093f5b1af9c334bacfce7e89635d3aba79e",
+    "near/man.glb": "f039f7f9411b77b0d70338743a3bf5e0249a00accff5c3b1656c1cad76d1aa9c",
+    "near/elder.glb": "632a60999afdafbd243f7e21fe2ea744a8509d03fc307878a53a6b451e37a38d",
+    "near/child.glb": "d94f27bdd297562aca1ba2249797a1c95a30c43ba0ed43dffb6cdc3584e2713d",
+    "near/heavy.glb": "78408bcb9ff61b9d848a959acecca25f7e4aced4e67e6e3cebb8c94c5a0f8260",
+    "near/slim.glb": "63312e97274a6cf18e0c444ae1b8c5e0e7d032d8b97f7b64c5f27b88b6fbb3d3",
+    "far/base.glb": "764cbeb30aef4f572dbe41e1d6c826d57bdf09fd5980ea220f197ecb76e8ac2b",
+    "far/woman.glb": "8e568b98a8da2d22ebe63d644260fcb1b3304bc53c4335ce819f1402ba53fc3f",
+    "far/man.glb": "146b3c1b4c0ccf49516313ff80ffadb66b8fb8ae629f87cbb448b407b82f9401",
+    "far/elder.glb": "8fb9ec59a175630b9d6ab715e160e9dfdf3127f53f826b05cd54793e00cf66d6",
+    "far/child.glb": "a2b0020220585a54b045b20b6a633dc13f6fc597577dc246b7ce5361bff1cfa0",
+    "far/heavy.glb": "3e2d05d735b002164ee4eb6ee71533bfd1ea2547a53a817b08d9c8f45a587ddc",
+    "far/slim.glb": "8b547282119b1d1a9a1d5e64e7fd9096633e972af7b00f11d5c4759540c17b5f"
+  },
+  "frames": {
+    "sword_overhead arm": [
+      "J_Bip_R_UpperArm",
+      0.867,
+      104.5
+    ],
+    "wave arm": [
+      "J_Bip_R_UpperArm",
+      1.667,
+      79.7
+    ],
+    "sword_slash twist": [
+      "J_Bip_C_UpperChest",
+      0.5,
+      13.2
+    ],
+    "walk thigh": [
+      0.4,
+      30.6
+    ],
+    "run thigh": [
+      0.167,
+      49.1
+    ],
+    "sit_ground thigh": [
+      0.0,
+      123.5
+    ]
+  },
+  "tiles": [
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        491,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        481,
+        113,
+        1318,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1327,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        484,
+        113,
+        1321,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        491,
+        113,
+        1329,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        491,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        481,
+        113,
+        1318,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1327,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        484,
+        113,
+        1321,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "front \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        491,
+        113,
+        1329,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        572
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        493,
+        113,
+        1331,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        490,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        485,
+        113,
+        1322,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        502,
+        113,
+        1339,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        1078
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        493,
+        113,
+        1331,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        490,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        485,
+        113,
+        1322,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        502,
+        113,
+        1339,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "side \u00b7 silhouette",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        498,
+        113,
+        1335,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        1584
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        471,
+        113,
+        1308,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        481,
+        113,
+        1318,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        472,
+        113,
+        1310,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        473,
+        113,
+        1310,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        478,
+        113,
+        1315,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        473,
+        113,
+        1310,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        470,
+        113,
+        1308,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        2090
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        681,
+        339,
+        917,
+        575
+      ],
+      "sheet_xy_px": [
+        8,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        681,
+        340,
+        917,
+        576
+      ],
+      "sheet_xy_px": [
+        252,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        341,
+        918,
+        577
+      ],
+      "sheet_xy_px": [
+        496,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        681,
+        345,
+        917,
+        581
+      ],
+      "sheet_xy_px": [
+        740,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        338,
+        918,
+        574
+      ],
+      "sheet_xy_px": [
+        984,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        681,
+        339,
+        917,
+        575
+      ],
+      "sheet_xy_px": [
+        1228,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "Near",
+      "level": "near",
+      "shot": "idle@1/near@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        681,
+        339,
+        917,
+        575
+      ],
+      "sheet_xy_px": [
+        1472,
+        2628
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        8,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        338,
+        918,
+        574
+      ],
+      "sheet_xy_px": [
+        252,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        339,
+        918,
+        575
+      ],
+      "sheet_xy_px": [
+        496,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        683,
+        341,
+        919,
+        577
+      ],
+      "sheet_xy_px": [
+        740,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        336,
+        918,
+        572
+      ],
+      "sheet_xy_px": [
+        984,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        1228,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "Middle",
+      "level": "near",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        1472,
+        2898
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        8,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        338,
+        918,
+        574
+      ],
+      "sheet_xy_px": [
+        252,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        339,
+        918,
+        575
+      ],
+      "sheet_xy_px": [
+        496,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        683,
+        341,
+        919,
+        577
+      ],
+      "sheet_xy_px": [
+        740,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        336,
+        918,
+        572
+      ],
+      "sheet_xy_px": [
+        984,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        1228,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "Middle \u00b7 far level",
+      "level": "far",
+      "shot": "idle@1/middle@0",
+      "projection": "play camera",
+      "capture_px_per_m": null,
+      "tile_metres_across": null,
+      "crop_px": [
+        682,
+        337,
+        918,
+        573
+      ],
+      "sheet_xy_px": [
+        1472,
+        3168
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        490,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        481,
+        113,
+        1318,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        489,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        488,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        484,
+        113,
+        1321,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        488,
+        113,
+        1326,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "front",
+      "level": "far",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        491,
+        113,
+        1328,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        3470
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        471,
+        113,
+        1309,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "woman",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        481,
+        113,
+        1318,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "man",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        473,
+        113,
+        1310,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "elder",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        473,
+        113,
+        1311,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "child",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        478,
+        113,
+        1315,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 heavy",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        473,
+        113,
+        1311,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline.png",
+      "figure": "base \u00b7 slim",
+      "view": "back",
+      "level": "far",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.0,
+      "crop_px": [
+        471,
+        113,
+        1308,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        3976
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        739,
+        332,
+        1073,
+        667
+      ],
+      "sheet_xy_px": [
+        8,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        740,
+        445,
+        1074,
+        780
+      ],
+      "sheet_xy_px": [
+        252,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        739,
+        284,
+        1073,
+        619
+      ],
+      "sheet_xy_px": [
+        496,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        746,
+        423,
+        1080,
+        758
+      ],
+      "sheet_xy_px": [
+        740,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        738,
+        828,
+        1072,
+        1163
+      ],
+      "sheet_xy_px": [
+        984,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        739,
+        332,
+        1073,
+        667
+      ],
+      "sheet_xy_px": [
+        1228,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "neckline \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        739,
+        332,
+        1073,
+        667
+      ],
+      "sheet_xy_px": [
+        1472,
+        66
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        766,
+        332,
+        1100,
+        667
+      ],
+      "sheet_xy_px": [
+        8,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        762,
+        445,
+        1097,
+        780
+      ],
+      "sheet_xy_px": [
+        252,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        771,
+        284,
+        1105,
+        619
+      ],
+      "sheet_xy_px": [
+        496,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        721,
+        423,
+        1055,
+        758
+      ],
+      "sheet_xy_px": [
+        740,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        759,
+        828,
+        1093,
+        1163
+      ],
+      "sheet_xy_px": [
+        984,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        766,
+        332,
+        1100,
+        667
+      ],
+      "sheet_xy_px": [
+        1228,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "neckline \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.4,
+      "crop_px": [
+        766,
+        332,
+        1100,
+        667
+      ],
+      "sheet_xy_px": [
+        1472,
+        336
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        596,
+        215,
+        1216,
+        834
+      ],
+      "sheet_xy_px": [
+        8,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        597,
+        328,
+        1217,
+        947
+      ],
+      "sheet_xy_px": [
+        252,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        596,
+        167,
+        1216,
+        786
+      ],
+      "sheet_xy_px": [
+        496,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        603,
+        306,
+        1223,
+        925
+      ],
+      "sheet_xy_px": [
+        740,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        595,
+        711,
+        1215,
+        1330
+      ],
+      "sheet_xy_px": [
+        984,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        596,
+        215,
+        1216,
+        834
+      ],
+      "sheet_xy_px": [
+        1228,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sleeves and armpits \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        596,
+        215,
+        1216,
+        834
+      ],
+      "sheet_xy_px": [
+        1472,
+        606
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        583,
+        215,
+        1203,
+        834
+      ],
+      "sheet_xy_px": [
+        8,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        582,
+        328,
+        1202,
+        947
+      ],
+      "sheet_xy_px": [
+        252,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        584,
+        167,
+        1203,
+        786
+      ],
+      "sheet_xy_px": [
+        496,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        576,
+        306,
+        1196,
+        925
+      ],
+      "sheet_xy_px": [
+        740,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        584,
+        711,
+        1204,
+        1330
+      ],
+      "sheet_xy_px": [
+        984,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        583,
+        215,
+        1203,
+        834
+      ],
+      "sheet_xy_px": [
+        1228,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sleeves and armpits \u00b7 back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.74,
+      "crop_px": [
+        583,
+        215,
+        1203,
+        834
+      ],
+      "sheet_xy_px": [
+        1472,
+        876
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        675,
+        676,
+        1144,
+        1145
+      ],
+      "sheet_xy_px": [
+        8,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        665,
+        739,
+        1134,
+        1208
+      ],
+      "sheet_xy_px": [
+        252,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        674,
+        649,
+        1142,
+        1118
+      ],
+      "sheet_xy_px": [
+        496,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        673,
+        727,
+        1142,
+        1196
+      ],
+      "sheet_xy_px": [
+        740,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        668,
+        954,
+        1137,
+        1423
+      ],
+      "sheet_xy_px": [
+        984,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        673,
+        676,
+        1142,
+        1145
+      ],
+      "sheet_xy_px": [
+        1228,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "waist \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        676,
+        676,
+        1144,
+        1145
+      ],
+      "sheet_xy_px": [
+        1472,
+        1146
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        682,
+        676,
+        1151,
+        1145
+      ],
+      "sheet_xy_px": [
+        8,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        678,
+        739,
+        1146,
+        1208
+      ],
+      "sheet_xy_px": [
+        252,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        675,
+        649,
+        1143,
+        1118
+      ],
+      "sheet_xy_px": [
+        496,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        669,
+        727,
+        1138,
+        1196
+      ],
+      "sheet_xy_px": [
+        740,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        686,
+        954,
+        1155,
+        1423
+      ],
+      "sheet_xy_px": [
+        984,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        682,
+        676,
+        1151,
+        1145
+      ],
+      "sheet_xy_px": [
+        1228,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "waist \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        682,
+        676,
+        1151,
+        1145
+      ],
+      "sheet_xy_px": [
+        1472,
+        1416
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        675,
+        887,
+        1144,
+        1356
+      ],
+      "sheet_xy_px": [
+        8,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        665,
+        934,
+        1134,
+        1403
+      ],
+      "sheet_xy_px": [
+        252,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        674,
+        867,
+        1142,
+        1336
+      ],
+      "sheet_xy_px": [
+        496,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        673,
+        925,
+        1142,
+        1394
+      ],
+      "sheet_xy_px": [
+        740,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        668,
+        1095,
+        1137,
+        1564
+      ],
+      "sheet_xy_px": [
+        984,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        673,
+        887,
+        1142,
+        1356
+      ],
+      "sheet_xy_px": [
+        1228,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "lower hem \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        676,
+        887,
+        1144,
+        1356
+      ],
+      "sheet_xy_px": [
+        1472,
+        1686
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        655,
+        887,
+        1124,
+        1356
+      ],
+      "sheet_xy_px": [
+        8,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        644,
+        934,
+        1113,
+        1403
+      ],
+      "sheet_xy_px": [
+        252,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        651,
+        867,
+        1119,
+        1336
+      ],
+      "sheet_xy_px": [
+        496,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        654,
+        925,
+        1122,
+        1394
+      ],
+      "sheet_xy_px": [
+        740,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        654,
+        1095,
+        1122,
+        1564
+      ],
+      "sheet_xy_px": [
+        984,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        657,
+        887,
+        1126,
+        1356
+      ],
+      "sheet_xy_px": [
+        1228,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "lower hem \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.56,
+      "crop_px": [
+        654,
+        887,
+        1123,
+        1356
+      ],
+      "sheet_xy_px": [
+        1472,
+        1956
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        700,
+        1369,
+        1119,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        690,
+        1369,
+        1109,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        699,
+        1369,
+        1117,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        698,
+        1369,
+        1117,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        693,
+        1369,
+        1112,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        698,
+        1369,
+        1117,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "shoe tops \u00b7 front",
+      "level": "near",
+      "shot": "idle@1/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        701,
+        1369,
+        1119,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        2226
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        707,
+        1369,
+        1126,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        703,
+        1369,
+        1121,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        700,
+        1369,
+        1118,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        694,
+        1369,
+        1113,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        711,
+        1369,
+        1130,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        707,
+        1369,
+        1126,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "shoe tops \u00b7 side",
+      "level": "near",
+      "shot": "idle@1/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 0.5,
+      "crop_px": [
+        707,
+        1369,
+        1126,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        2496
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        487,
+        141,
+        1298,
+        1777
+      ],
+      "sheet_xy_px": [
+        8,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        489,
+        141,
+        1301,
+        1777
+      ],
+      "sheet_xy_px": [
+        252,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        486,
+        141,
+        1297,
+        1777
+      ],
+      "sheet_xy_px": [
+        496,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        498,
+        141,
+        1309,
+        1777
+      ],
+      "sheet_xy_px": [
+        740,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        491,
+        141,
+        1302,
+        1777
+      ],
+      "sheet_xy_px": [
+        984,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        486,
+        141,
+        1297,
+        1777
+      ],
+      "sheet_xy_px": [
+        1228,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sword_overhead @0.867 s \u00b7 arm 104.5\u00b0",
+      "level": "near",
+      "shot": "sword_overhead@0.867/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        488,
+        141,
+        1299,
+        1777
+      ],
+      "sheet_xy_px": [
+        1472,
+        2798
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        501,
+        141,
+        1312,
+        1777
+      ],
+      "sheet_xy_px": [
+        8,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        483,
+        141,
+        1294,
+        1777
+      ],
+      "sheet_xy_px": [
+        252,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        497,
+        141,
+        1308,
+        1777
+      ],
+      "sheet_xy_px": [
+        496,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        486,
+        141,
+        1297,
+        1777
+      ],
+      "sheet_xy_px": [
+        740,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        490,
+        141,
+        1301,
+        1777
+      ],
+      "sheet_xy_px": [
+        984,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        502,
+        141,
+        1314,
+        1777
+      ],
+      "sheet_xy_px": [
+        1228,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sword_overhead \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_overhead@0.867/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        500,
+        141,
+        1311,
+        1777
+      ],
+      "sheet_xy_px": [
+        1472,
+        3308
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        451,
+        141,
+        1263,
+        1777
+      ],
+      "sheet_xy_px": [
+        8,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        457,
+        141,
+        1269,
+        1777
+      ],
+      "sheet_xy_px": [
+        252,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        448,
+        141,
+        1260,
+        1777
+      ],
+      "sheet_xy_px": [
+        496,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        465,
+        141,
+        1276,
+        1777
+      ],
+      "sheet_xy_px": [
+        740,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        469,
+        141,
+        1281,
+        1777
+      ],
+      "sheet_xy_px": [
+        984,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        450,
+        141,
+        1261,
+        1777
+      ],
+      "sheet_xy_px": [
+        1228,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "wave @1.667 s \u00b7 arm 79.7\u00b0",
+      "level": "near",
+      "shot": "wave@1.667/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 654.5454711914062,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        452,
+        141,
+        1264,
+        1777
+      ],
+      "sheet_xy_px": [
+        1472,
+        3818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        316,
+        113,
+        1354,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        305,
+        113,
+        1344,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        305,
+        113,
+        1344,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        317,
+        113,
+        1355,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        344,
+        113,
+        1382,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        316,
+        113,
+        1355,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+      "level": "near",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        315,
+        113,
+        1354,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        4328
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        329,
+        113,
+        1367,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        317,
+        113,
+        1356,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        322,
+        113,
+        1361,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        321,
+        113,
+        1359,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        341,
+        113,
+        1380,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        331,
+        113,
+        1370,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "walk@0.4/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        327,
+        113,
+        1365,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        4743
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        381,
+        113,
+        1419,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        373,
+        113,
+        1411,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        380,
+        113,
+        1418,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        378,
+        113,
+        1416,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        377,
+        113,
+        1416,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        380,
+        113,
+        1419,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+      "level": "near",
+      "shot": "run@0.167/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        381,
+        113,
+        1419,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        5158
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        612,
+        113,
+        1650,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        590,
+        113,
+        1628,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        612,
+        113,
+        1650,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        598,
+        113,
+        1637,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        533,
+        113,
+        1571,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        612,
+        113,
+        1650,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sit_ground @0.0 s \u00b7 side",
+      "level": "near",
+      "shot": "sit_ground@0.0/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        612,
+        113,
+        1650,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        5573
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        485,
+        113,
+        1524,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        454,
+        113,
+        1492,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        485,
+        113,
+        1524,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        464,
+        113,
+        1502,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        439,
+        113,
+        1477,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        487,
+        113,
+        1526,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+      "level": "near",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        484,
+        113,
+        1523,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        5988
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        255,
+        113,
+        1293,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        264,
+        113,
+        1302,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        249,
+        113,
+        1287,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        258,
+        113,
+        1296,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        304,
+        113,
+        1342,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        255,
+        113,
+        1293,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sword_slash @0.5 s \u00b7 twist 13.2\u00b0",
+      "level": "near",
+      "shot": "sword_slash@0.5/front",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        255,
+        113,
+        1293,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        6403
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        374,
+        113,
+        1413,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        353,
+        113,
+        1392,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        368,
+        113,
+        1407,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        354,
+        113,
+        1393,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        366,
+        113,
+        1405,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        376,
+        113,
+        1414,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sword_slash \u00b7 same frame \u00b7 back three-quarter",
+      "level": "near",
+      "shot": "sword_slash@0.5/135:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        373,
+        113,
+        1412,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        6818
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        317,
+        113,
+        1356,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        305,
+        113,
+        1344,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        306,
+        113,
+        1344,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        318,
+        113,
+        1356,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        345,
+        113,
+        1383,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        318,
+        113,
+        1356,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "walk @0.4 s \u00b7 side",
+      "level": "far",
+      "shot": "walk@0.4/90:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        317,
+        113,
+        1355,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        7265
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        487,
+        113,
+        1525,
+        1787
+      ],
+      "sheet_xy_px": [
+        8,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "woman",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        454,
+        113,
+        1493,
+        1787
+      ],
+      "sheet_xy_px": [
+        252,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "man",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        485,
+        113,
+        1524,
+        1787
+      ],
+      "sheet_xy_px": [
+        496,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "elder",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        464,
+        113,
+        1503,
+        1787
+      ],
+      "sheet_xy_px": [
+        740,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "child",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        440,
+        113,
+        1478,
+        1787
+      ],
+      "sheet_xy_px": [
+        984,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 heavy",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        488,
+        113,
+        1527,
+        1787
+      ],
+      "sheet_xy_px": [
+        1228,
+        7680
+      ]
+    },
+    {
+      "page": "cloth-baseline-edges.png",
+      "figure": "base \u00b7 slim",
+      "view": "sit_ground @0.0 s \u00b7 three-quarter",
+      "level": "far",
+      "shot": "sit_ground@0.0/40:0",
+      "projection": "level orthographic",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres_across": 1.24,
+      "crop_px": [
+        485,
+        113,
+        1524,
+        1787
+      ],
+      "sheet_xy_px": [
+        1472,
+        7680
+      ]
+    }
+  ]
+}
