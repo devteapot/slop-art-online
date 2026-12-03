@@ -1105,7 +1105,21 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
         q = q[np.abs(q[:, 0]) < 0.3]
         ys = np.linspace(-2.0, 0.3, 47)
         z = np.array([q[np.abs(q[:, 1] - y) < 0.05, 2].min(initial=0.0) for y in ys])
-        return lambda y: np.interp(y, ys, z)
+        # and by height and side, for hair that drapes across the whole back
+        wide = to_head(fr, body_w)
+        xs = np.linspace(-0.7, 0.7, 29)
+        table = np.full((len(ys), len(xs)), 0.3)
+        for i, y in enumerate(ys):
+            band = wide[np.abs(wide[:, 1] - y) < 0.07]
+            for j, x in enumerate(xs):
+                table[i, j] = band[np.abs(band[:, 0] - x) < 0.08, 2].min(initial=0.3)
+
+        def back(y, x=None):
+            if x is None:
+                return np.interp(y, ys, z)
+            return hair.Skull._bilinear(table, (np.asarray(y) - ys[0]) / (ys[1] - ys[0]), (np.asarray(x) - xs[0]) / (xs[1] - xs[0]))
+
+        return back
 
     def world(weights, ring_w, fr, E=None, body_w=None):
         P = params(weights)
@@ -1234,8 +1248,11 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
             nodes_y[name] = (node, y)
         (hj, hy), (nj, ny), (cj, cy) = nodes_y["Head"], nodes_y["Neck"], nodes_y["UpperChest"]
         y = shown["hair"][:, 1]
-        to_neck = sstep((hy + 0.03 - y) / (hy + 0.03 - ny)) * T["tail"]
-        to_chest = sstep((ny - y) / (ny - cy) / 0.7) * T["tail"]
+        # The fall-off starts at the top of what hangs (a tail's knot), so no one height takes the bend.
+        marked = T["tail"] > 0
+        y_from = max(hy + 0.03, float(y[marked].max()) if marked.any() else hy + 0.03)
+        to_neck = sstep((y_from - y) / (y_from - ny)) * T["tail"]
+        to_chest = sstep((ny + 0.3 * (y_from - ny) - y) / (ny + 0.3 * (y_from - ny) - cy)) * T["tail"]
         w3 = np.stack([(1 - to_neck), to_neck * (1 - to_chest), to_neck * to_chest, 0 * y], -1)
         attrs = {
             "POSITION": acc(v, "VEC3"),
@@ -1244,7 +1261,8 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
             "WEIGHTS_0": acc(w3, "VEC4"),
             "_OUTLINE_WIDTH": acc(T["outline"], "SCALAR"),
             "TEXCOORD_0": acc(T["uv"], "VEC2"),
-            "TEXCOORD_1": acc(np.stack([T["lock"], 1 + T["ring"]], -1), "VEC2"),
+            # thin hair round a bare top takes no ring of light
+            "TEXCOORD_1": acc(np.stack([T["lock"], 1 + T["ring"] * (1 - min(max(hair.params(style, mix, hair_fixed)["bald"], 0.0), 1.0))], -1), "VEC2"),
             "COLOR_0": acc(np.stack([T["shade"]] * 3 + [np.ones(len(v))], -1), "VEC4"),
         }
         primitives.append({

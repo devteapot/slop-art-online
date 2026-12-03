@@ -47,14 +47,14 @@ HEAD_M, WIDE_M = 0.42, 0.74  # a tile's width in the world: the head, or the hea
 # One person in every style: (label, mix, head.py's arguments).
 VARIANTS = (
     ("base · short", "base", ["--hair", "short"]),
-    ("base · bob (its own)", "base", ["--hair", "bob"]),
     ("base · tail", "base", ["--hair", "tail"]),
+    ("base · long", "base", ["--hair", "long"]),
+    ("base · spiky", "base", ["--hair", "spiky"]),
+    ("base · mop", "base", ["--hair", "mop"]),
     ("elder · receding (bald=0)", "elder", ["--hair-set", "bald=0"]),
     ("elder · thinning (bald=0.5, recede=0.3)", "elder", ["--hair-set", "bald=0.5,recede=0.3"]),
-    ("woman · bob", "woman", ["--hair", "bob"]),
-    ("woman · short", "woman", ["--hair", "short"]),
-    ("man · bob", "man", ["--hair", "bob"]),
-    ("child · bob", "child", ["--hair", "bob"]),
+    ("woman · long", "woman", ["--hair", "long"]),
+    ("man · short", "man", ["--hair", "short"]),
     ("child · tail", "child", ["--hair", "tail"]),
 )
 
