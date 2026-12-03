@@ -1,0 +1,1739 @@
+{
+  "commit": "7c7f5c1d0bccc1fd009ca274abfe44e8dda0552d",
+  "light_hour": 11,
+  "inputs_sha256": {
+    "near/base.glb": "b1a716d2895e3f6ce94d871632d3a699acb1a2424e5c3a19edb9b1e93434cae7",
+    "near/woman.glb": "e43ddb3dea736076f7eefd8c84ee412fd981198119b3b5dc1d9c87a33c0e60a5",
+    "near/man.glb": "5bb737fd9906c4177fe998edfd37a719d997071e8c5e4cf95910439b305fa0f4",
+    "near/elder.glb": "9ea1f3b7f620999519b83151d76862123a8fd54a845b500ea14c4db4ee082075",
+    "near/child.glb": "25db0cf0c34cd72e0cb93dafed8fe943c1be646d68999a37ec8a3d87b6729065",
+    "far/base.glb": "05839c211f9f2beaba79007358d86f2f0b7c4b0c71f9eb7c76da9dd8dacfeed8",
+    "far/woman.glb": "ab3094155c0e73680b6bea9f8c2f4b833be98a3617ff5976e39ba18ca0623f8f",
+    "far/man.glb": "c03d27966d35c2757b5e14f75bed1cd0aeb286594e824ae50b39545b6db835d5",
+    "far/elder.glb": "1323fe432d73cd8101b72e04676b43a0dbbf7e9bfd5f5bd16f4316220c366dc7",
+    "far/child.glb": "286678f38d3928ccf80b224893023bae6ce0b5c7d42650c57200b215b0db47aa"
+  },
+  "extreme_frames": {
+    "idle": {
+      "back_s": 0.0,
+      "back_deg": 19.02,
+      "forward_s": 1.016,
+      "forward_deg": 16.85
+    },
+    "talk": {
+      "back_s": 2.031,
+      "back_deg": 24.12,
+      "forward_s": 4.189,
+      "forward_deg": 8.24
+    },
+    "walk": {
+      "back_s": 0.702,
+      "back_deg": 9.55,
+      "forward_s": 0.255,
+      "forward_deg": 3.37
+    },
+    "run": {
+      "back_s": 0.051,
+      "back_deg": 23.1,
+      "forward_s": 0.217,
+      "forward_deg": 9.36
+    }
+  },
+  "shots": [
+    {
+      "mix": "base",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        718,
+        220,
+        1070,
+        572
+      ],
+      "sheet_xy_px": [
+        8,
+        66
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        718,
+        328,
+        1070,
+        680
+      ],
+      "sheet_xy_px": [
+        336,
+        66
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        716,
+        171,
+        1068,
+        523
+      ],
+      "sheet_xy_px": [
+        664,
+        66
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        710,
+        302,
+        1062,
+        654
+      ],
+      "sheet_xy_px": [
+        992,
+        66
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back",
+      "level": "near",
+      "shot": "idle@1/180:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        720,
+        716,
+        1072,
+        1068
+      ],
+      "sheet_xy_px": [
+        1320,
+        66
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        220,
+        1124,
+        572
+      ],
+      "sheet_xy_px": [
+        8,
+        420
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        761,
+        328,
+        1113,
+        680
+      ],
+      "sheet_xy_px": [
+        336,
+        420
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        770,
+        171,
+        1122,
+        523
+      ],
+      "sheet_xy_px": [
+        664,
+        420
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        724,
+        302,
+        1076,
+        654
+      ],
+      "sheet_xy_px": [
+        992,
+        420
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        762,
+        716,
+        1114,
+        1068
+      ],
+      "sheet_xy_px": [
+        1320,
+        420
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "idle @0.0 s \u00b7 19.02\u00b0 back",
+      "level": "near",
+      "shot": "idle@0.0/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        660,
+        222,
+        1280,
+        842
+      ],
+      "sheet_xy_px": [
+        8,
+        806
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "idle @0.0 s \u00b7 19.02\u00b0 back",
+      "level": "near",
+      "shot": "idle@0.0/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        648,
+        330,
+        1268,
+        950
+      ],
+      "sheet_xy_px": [
+        336,
+        806
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "idle @0.0 s \u00b7 19.02\u00b0 back",
+      "level": "near",
+      "shot": "idle@0.0/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        657,
+        173,
+        1277,
+        793
+      ],
+      "sheet_xy_px": [
+        664,
+        806
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "idle @0.0 s \u00b7 19.02\u00b0 back",
+      "level": "near",
+      "shot": "idle@0.0/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        601,
+        302,
+        1221,
+        922
+      ],
+      "sheet_xy_px": [
+        992,
+        806
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "idle @0.0 s \u00b7 19.02\u00b0 back",
+      "level": "near",
+      "shot": "idle@0.0/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        648,
+        718,
+        1268,
+        1338
+      ],
+      "sheet_xy_px": [
+        1320,
+        806
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "talk @2.031 s \u00b7 24.12\u00b0 back",
+      "level": "near",
+      "shot": "talk@2.031/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        657,
+        224,
+        1277,
+        844
+      ],
+      "sheet_xy_px": [
+        8,
+        1160
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "talk @2.031 s \u00b7 24.12\u00b0 back",
+      "level": "near",
+      "shot": "talk@2.031/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        642,
+        333,
+        1262,
+        953
+      ],
+      "sheet_xy_px": [
+        336,
+        1160
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "talk @2.031 s \u00b7 24.12\u00b0 back",
+      "level": "near",
+      "shot": "talk@2.031/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        654,
+        174,
+        1274,
+        794
+      ],
+      "sheet_xy_px": [
+        664,
+        1160
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "talk @2.031 s \u00b7 24.12\u00b0 back",
+      "level": "near",
+      "shot": "talk@2.031/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        598,
+        301,
+        1218,
+        921
+      ],
+      "sheet_xy_px": [
+        992,
+        1160
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "talk @2.031 s \u00b7 24.12\u00b0 back",
+      "level": "near",
+      "shot": "talk@2.031/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        648,
+        719,
+        1268,
+        1339
+      ],
+      "sheet_xy_px": [
+        1320,
+        1160
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "walk @0.702 s \u00b7 9.55\u00b0 back",
+      "level": "near",
+      "shot": "walk@0.702/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        633,
+        237,
+        1253,
+        857
+      ],
+      "sheet_xy_px": [
+        8,
+        1514
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "walk @0.702 s \u00b7 9.55\u00b0 back",
+      "level": "near",
+      "shot": "walk@0.702/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        628,
+        345,
+        1248,
+        965
+      ],
+      "sheet_xy_px": [
+        336,
+        1514
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "walk @0.702 s \u00b7 9.55\u00b0 back",
+      "level": "near",
+      "shot": "walk@0.702/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        630,
+        190,
+        1250,
+        810
+      ],
+      "sheet_xy_px": [
+        664,
+        1514
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "walk @0.702 s \u00b7 9.55\u00b0 back",
+      "level": "near",
+      "shot": "walk@0.702/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        578,
+        325,
+        1198,
+        945
+      ],
+      "sheet_xy_px": [
+        992,
+        1514
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "walk @0.702 s \u00b7 9.55\u00b0 back",
+      "level": "near",
+      "shot": "walk@0.702/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        628,
+        725,
+        1248,
+        1345
+      ],
+      "sheet_xy_px": [
+        1320,
+        1514
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "run @0.051 s \u00b7 23.1\u00b0 back",
+      "level": "near",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        584,
+        266,
+        1204,
+        886
+      ],
+      "sheet_xy_px": [
+        8,
+        1868
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "run @0.051 s \u00b7 23.1\u00b0 back",
+      "level": "near",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        581,
+        371,
+        1201,
+        991
+      ],
+      "sheet_xy_px": [
+        336,
+        1868
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "run @0.051 s \u00b7 23.1\u00b0 back",
+      "level": "near",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        578,
+        219,
+        1198,
+        839
+      ],
+      "sheet_xy_px": [
+        664,
+        1868
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "run @0.051 s \u00b7 23.1\u00b0 back",
+      "level": "near",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        532,
+        351,
+        1152,
+        971
+      ],
+      "sheet_xy_px": [
+        992,
+        1868
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "run @0.051 s \u00b7 23.1\u00b0 back",
+      "level": "near",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        593,
+        743,
+        1213,
+        1363
+      ],
+      "sheet_xy_px": [
+        1320,
+        1868
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "run @0.217 s \u00b7 furthest forward \u00b7 behind",
+      "level": "near",
+      "shot": "run@0.217/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        586,
+        217,
+        1206,
+        837
+      ],
+      "sheet_xy_px": [
+        8,
+        2222
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "run @0.217 s \u00b7 furthest forward \u00b7 behind",
+      "level": "near",
+      "shot": "run@0.217/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        580,
+        327,
+        1200,
+        947
+      ],
+      "sheet_xy_px": [
+        336,
+        2222
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "run @0.217 s \u00b7 furthest forward \u00b7 behind",
+      "level": "near",
+      "shot": "run@0.217/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        584,
+        169,
+        1204,
+        789
+      ],
+      "sheet_xy_px": [
+        664,
+        2222
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "run @0.217 s \u00b7 furthest forward \u00b7 behind",
+      "level": "near",
+      "shot": "run@0.217/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        562,
+        310,
+        1182,
+        930
+      ],
+      "sheet_xy_px": [
+        992,
+        2222
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "run @0.217 s \u00b7 furthest forward \u00b7 behind",
+      "level": "near",
+      "shot": "run@0.217/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        589,
+        714,
+        1209,
+        1334
+      ],
+      "sheet_xy_px": [
+        1320,
+        2222
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "talk @2.031 s \u00b7 furthest back \u00b7 behind",
+      "level": "near",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        627,
+        224,
+        1247,
+        844
+      ],
+      "sheet_xy_px": [
+        8,
+        2576
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "talk @2.031 s \u00b7 furthest back \u00b7 behind",
+      "level": "near",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        617,
+        333,
+        1237,
+        953
+      ],
+      "sheet_xy_px": [
+        336,
+        2576
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "talk @2.031 s \u00b7 furthest back \u00b7 behind",
+      "level": "near",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        630,
+        174,
+        1250,
+        794
+      ],
+      "sheet_xy_px": [
+        664,
+        2576
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "talk @2.031 s \u00b7 furthest back \u00b7 behind",
+      "level": "near",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        598,
+        301,
+        1218,
+        921
+      ],
+      "sheet_xy_px": [
+        992,
+        2576
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "talk @2.031 s \u00b7 furthest back \u00b7 behind",
+      "level": "near",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        624,
+        719,
+        1244,
+        1339
+      ],
+      "sheet_xy_px": [
+        1320,
+        2576
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "three-quarter",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        748,
+        202,
+        1100,
+        554
+      ],
+      "sheet_xy_px": [
+        8,
+        2962
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "three-quarter",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        740,
+        313,
+        1092,
+        665
+      ],
+      "sheet_xy_px": [
+        336,
+        2962
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "three-quarter",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        749,
+        153,
+        1101,
+        505
+      ],
+      "sheet_xy_px": [
+        664,
+        2962
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "three-quarter",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        719,
+        296,
+        1071,
+        648
+      ],
+      "sheet_xy_px": [
+        992,
+        2962
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "three-quarter",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        744,
+        704,
+        1096,
+        1056
+      ],
+      "sheet_xy_px": [
+        1320,
+        2962
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "135:0",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        752,
+        202,
+        1104,
+        554
+      ],
+      "sheet_xy_px": [
+        8,
+        3316
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "135:0",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        744,
+        313,
+        1096,
+        665
+      ],
+      "sheet_xy_px": [
+        336,
+        3316
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "135:0",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        751,
+        153,
+        1103,
+        505
+      ],
+      "sheet_xy_px": [
+        664,
+        3316
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "135:0",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        718,
+        296,
+        1070,
+        648
+      ],
+      "sheet_xy_px": [
+        992,
+        3316
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "135:0",
+      "drawn_as": "character (bind pose)",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        746,
+        704,
+        1098,
+        1056
+      ],
+      "sheet_xy_px": [
+        1320,
+        3316
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter \u00b7 idle",
+      "level": "far",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        220,
+        1124,
+        572
+      ],
+      "sheet_xy_px": [
+        8,
+        3702
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back three-quarter \u00b7 idle",
+      "level": "far",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        760,
+        330,
+        1112,
+        682
+      ],
+      "sheet_xy_px": [
+        336,
+        3702
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "back three-quarter \u00b7 idle",
+      "level": "far",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        770,
+        171,
+        1122,
+        523
+      ],
+      "sheet_xy_px": [
+        664,
+        3702
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back three-quarter \u00b7 idle",
+      "level": "far",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        726,
+        303,
+        1078,
+        655
+      ],
+      "sheet_xy_px": [
+        992,
+        3702
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back three-quarter \u00b7 idle",
+      "level": "far",
+      "shot": "idle@1/135:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        762,
+        716,
+        1114,
+        1068
+      ],
+      "sheet_xy_px": [
+        1320,
+        3702
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "run @0.051 s \u00b7 side",
+      "level": "far",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        584,
+        266,
+        1204,
+        886
+      ],
+      "sheet_xy_px": [
+        8,
+        4056
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "run @0.051 s \u00b7 side",
+      "level": "far",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        581,
+        374,
+        1201,
+        994
+      ],
+      "sheet_xy_px": [
+        336,
+        4056
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "run @0.051 s \u00b7 side",
+      "level": "far",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        579,
+        219,
+        1199,
+        839
+      ],
+      "sheet_xy_px": [
+        664,
+        4056
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "run @0.051 s \u00b7 side",
+      "level": "far",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        533,
+        353,
+        1153,
+        973
+      ],
+      "sheet_xy_px": [
+        992,
+        4056
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "run @0.051 s \u00b7 side",
+      "level": "far",
+      "shot": "run@0.051/90:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        593,
+        743,
+        1213,
+        1363
+      ],
+      "sheet_xy_px": [
+        1320,
+        4056
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "talk @2.031 s \u00b7 behind",
+      "level": "far",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        626,
+        224,
+        1246,
+        844
+      ],
+      "sheet_xy_px": [
+        8,
+        4410
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "talk @2.031 s \u00b7 behind",
+      "level": "far",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        616,
+        332,
+        1236,
+        952
+      ],
+      "sheet_xy_px": [
+        336,
+        4410
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "talk @2.031 s \u00b7 behind",
+      "level": "far",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        630,
+        174,
+        1250,
+        794
+      ],
+      "sheet_xy_px": [
+        664,
+        4410
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "talk @2.031 s \u00b7 behind",
+      "level": "far",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        598,
+        301,
+        1218,
+        921
+      ],
+      "sheet_xy_px": [
+        992,
+        4410
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "talk @2.031 s \u00b7 behind",
+      "level": "far",
+      "shot": "talk@2.031/150:0",
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.74,
+      "crop_px": [
+        624,
+        720,
+        1244,
+        1340
+      ],
+      "sheet_xy_px": [
+        1320,
+        4410
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "short"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        773,
+        220,
+        1125,
+        572
+      ],
+      "sheet_xy_px": [
+        8,
+        4796
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        771,
+        220,
+        1123,
+        572
+      ],
+      "sheet_xy_px": [
+        336,
+        4796
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "tail"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        762,
+        220,
+        1114,
+        572
+      ],
+      "sheet_xy_px": [
+        664,
+        4796
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair-set",
+        "bald=0"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        746,
+        297,
+        1098,
+        649
+      ],
+      "sheet_xy_px": [
+        992,
+        4796
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair-set",
+        "bald=0.5,recede=0.3"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        746,
+        302,
+        1098,
+        654
+      ],
+      "sheet_xy_px": [
+        1320,
+        4796
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "short"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        220,
+        1124,
+        572
+      ],
+      "sheet_xy_px": [
+        8,
+        5150
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        771,
+        220,
+        1123,
+        572
+      ],
+      "sheet_xy_px": [
+        336,
+        5150
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "tail"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        764,
+        220,
+        1116,
+        572
+      ],
+      "sheet_xy_px": [
+        664,
+        5150
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair-set",
+        "bald=0"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        726,
+        296,
+        1078,
+        648
+      ],
+      "sheet_xy_px": [
+        992,
+        5150
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair-set",
+        "bald=0.5,recede=0.3"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        726,
+        302,
+        1078,
+        654
+      ],
+      "sheet_xy_px": [
+        1320,
+        5150
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        767,
+        328,
+        1119,
+        680
+      ],
+      "sheet_xy_px": [
+        8,
+        5504
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "short"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        770,
+        328,
+        1122,
+        680
+      ],
+      "sheet_xy_px": [
+        336,
+        5504
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        171,
+        1124,
+        523
+      ],
+      "sheet_xy_px": [
+        664,
+        5504
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        761,
+        716,
+        1113,
+        1068
+      ],
+      "sheet_xy_px": [
+        992,
+        5504
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "tail"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        755,
+        716,
+        1107,
+        1068
+      ],
+      "sheet_xy_px": [
+        1320,
+        5504
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        767,
+        328,
+        1119,
+        680
+      ],
+      "sheet_xy_px": [
+        8,
+        5858
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "short"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        768,
+        328,
+        1120,
+        680
+      ],
+      "sheet_xy_px": [
+        336,
+        5858
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        769,
+        171,
+        1121,
+        523
+      ],
+      "sheet_xy_px": [
+        664,
+        5858
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "bob"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        760,
+        716,
+        1112,
+        1068
+      ],
+      "sheet_xy_px": [
+        992,
+        5858
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "tail"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        754,
+        716,
+        1106,
+        1068
+      ],
+      "sheet_xy_px": [
+        1320,
+        5858
+      ]
+    }
+  ]
+}
