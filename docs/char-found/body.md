@@ -14,6 +14,22 @@ The baseline is the body as the hair stage left it (generator `460b00485`), phot
 
 The baseline's five mixes are the hair stage's ten exports, byte for byte; the manifest lists every input's hash. Its two builds come from the same generator commit.
 
+## Iteration 1
+
+[The figures](body-sheet.png) · [the joins and the motion](body-sheet-joins.png) · [manifest](body-sheet.json) · [lineup](lineup.png) · [checks](evidence/body-session-1.json)
+
+What changed against the baseline, all in the generator's parameters:
+
+- **The neck ring.** The ring where the head's neck meets the body used to flare toward the placeholder head's lowest ring, which gave the man a step under the chin and the child a notch at the nape. It now follows the neck's own column (`NECK_TOP` in [cage.py](../../living/tools/blender/found/cage.py)). The head's neck also takes the body's normals as the body shows them at each mix, so the tone step low on the nape is gone: the angle between the two sides' normals at the ring was up to 56° on the man, 42° on the child and 16° on the elder, and is 0° on all five.
+- **Hands** are 17% smaller on every mix (`--size` 0.94, was 1.135), and the man's a further 9% (`hand` 1.03, was 1.13).
+- **Arms** are 7% shorter on every mix (`ARM` 0.93): the mesh beyond the shoulder, the upper arm's joint scale, and the hands' own scale against it, the same three places the child's shortening already used.
+- **The man:** narrower shoulders (`sh_w` 0.010, was 0.016), a smaller chest (1.22, was 1.27) and thinner arms (1.12, was 1.29), so the deltoids no longer balloon.
+- **The elder:** the stoop's curve along the back is flatter and spread over more of the spine, so the upper back leans rather than lumps.
+- **The child:** longer legs (the shortening is 13%, was 17%) and slimmer ones (`leg` 0.98, was 1.05).
+- **The wrist** ring is slimmer (1.05, was 1.11), for the smaller hand.
+
+The head and hair are the hair stage's; only the neck's rows, the skull's closure low at the back and the hair at the nape moved with the ring. Triangle counts, materials and textures are unchanged.
+
 ## Regenerating
 
 ```bash

@@ -1,0 +1,3693 @@
+{
+ "commit": "aeba256304e2afd56153d839c50dd458975634d9",
+ "light": {
+  "scene": "look-dev (lookdev_shoot.py's characters stage)",
+  "LIVING_GAME_VIEW_ENV": "cullet",
+  "LIVING_GAME_VIEW_ATMO": "1",
+  "LIVING_GAME_HOUR": "12",
+  "LIVING_GAME_DAY_MINUTES": "0",
+  "LIVING_GAME_WEATHER": "clear",
+  "LIVING_GAME_LOOK": "lookdev"
+ },
+ "inputs_sha256": {
+  "near/base.glb": "3226bce6605b7ab4ae1d955c404231e5db90b89ca2f0ad3773f7b83c6380f05e",
+  "near/woman.glb": "9a8455d666792b8d00483e605647de50e34d4e2b11b51a4954042a5aeda46279",
+  "near/man.glb": "76dc1ab5b685635869821a633ee0e6c7a3403fe261041563ae032d079a460ae0",
+  "near/elder.glb": "d8752484a290520744503e6a9e2c34767feacae4a36c96fb2a11215ba61291d3",
+  "near/child.glb": "ad391a0190a985926b22ed618f58f1c306dc14533703be436583ee89a6dd79a8",
+  "near/heavy.glb": "5504011bb1302b6391955ce5d6bac09bd837a7e3b30cf3b2dcd72b807619500f",
+  "near/slim.glb": "216feb045a661cbbec2b706e8e883402d0544968b0917c28cd30de1dcb0ca41f",
+  "far/base.glb": "5758a8f248818ddb1bed018e43436c86cc01169d88eb58bde89627f647ecd524",
+  "far/woman.glb": "a14e5249ed9076208f2dbab8c1738eb6cc66c02fdb50d332a584ce36a135868d",
+  "far/man.glb": "31edd4eee284fb53a4c281049ade92e2449323367243b7f077f6cb79fea3d668",
+  "far/elder.glb": "6453d4c8cbd38bf88bf48f8c75c3cb784085336845429913e542045f845b7722",
+  "far/child.glb": "4cc4a7a1114bf29c430d35e3cffb0b9dbe242bce011db72b6bd33ce166180a4f",
+  "far/heavy.glb": "0e795706961a7b5aa5dacc4f55b05e9c10f30a90b3ca968049de84c7536a2414",
+  "far/slim.glb": "2af35aa36efed928a3c439ac0a313ec4af3b4aa0391df4d92ce516e9c0146a7c"
+ },
+ "frames": {
+  "idle upper arm": [
+   0.0,
+   53.8
+  ],
+  "run knee": [
+   0.067,
+   107.6
+  ],
+  "walk thigh": [
+   0.4,
+   30.6
+  ],
+  "run thigh": [
+   0.167,
+   49.1
+  ],
+  "sit_ground thigh": [
+   0.0,
+   123.5
+  ]
+ },
+ "tiles": [
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    482,
+    113,
+    1319,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1327,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    484,
+    113,
+    1322,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1327,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    492,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    482,
+    113,
+    1319,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1327,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    484,
+    113,
+    1322,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1327,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "front \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    492,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    572
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    493,
+    113,
+    1331,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    490,
+    113,
+    1328,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    487,
+    113,
+    1325,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    502,
+    113,
+    1339,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    1078
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    493,
+    113,
+    1331,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    490,
+    113,
+    1328,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    487,
+    113,
+    1325,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    502,
+    113,
+    1339,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "side \u00b7 silhouette",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    113,
+    1335,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    1584
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    470,
+    113,
+    1308,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    480,
+    113,
+    1317,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    472,
+    113,
+    1310,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    470,
+    113,
+    1308,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    477,
+    113,
+    1315,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    472,
+    113,
+    1310,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    470,
+    113,
+    1307,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    2090
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    339,
+    918,
+    575
+   ],
+   "sheet_xy_px": [
+    8,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    681,
+    340,
+    917,
+    576
+   ],
+   "sheet_xy_px": [
+    252,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    341,
+    918,
+    577
+   ],
+   "sheet_xy_px": [
+    496,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    681,
+    345,
+    917,
+    581
+   ],
+   "sheet_xy_px": [
+    740,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    338,
+    918,
+    574
+   ],
+   "sheet_xy_px": [
+    984,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    339,
+    918,
+    575
+   ],
+   "sheet_xy_px": [
+    1228,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "Near",
+   "level": "near",
+   "shot": "idle@1/near@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    339,
+    918,
+    575
+   ],
+   "sheet_xy_px": [
+    1472,
+    2628
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    8,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    338,
+    918,
+    574
+   ],
+   "sheet_xy_px": [
+    252,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    339,
+    918,
+    575
+   ],
+   "sheet_xy_px": [
+    496,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    341,
+    918,
+    577
+   ],
+   "sheet_xy_px": [
+    740,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    336,
+    918,
+    572
+   ],
+   "sheet_xy_px": [
+    984,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    1228,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "Middle",
+   "level": "near",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    1472,
+    2898
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    8,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    338,
+    918,
+    574
+   ],
+   "sheet_xy_px": [
+    252,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    339,
+    918,
+    575
+   ],
+   "sheet_xy_px": [
+    496,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    341,
+    918,
+    577
+   ],
+   "sheet_xy_px": [
+    740,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    336,
+    918,
+    572
+   ],
+   "sheet_xy_px": [
+    984,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    1228,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "Middle \u00b7 far level",
+   "level": "far",
+   "shot": "idle@1/middle@0",
+   "projection": "play camera",
+   "capture_px_per_m": null,
+   "tile_metres_across": null,
+   "crop_px": [
+    682,
+    337,
+    918,
+    573
+   ],
+   "sheet_xy_px": [
+    1472,
+    3168
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1328,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    482,
+    113,
+    1319,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1327,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    484,
+    113,
+    1322,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    113,
+    1326,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "front",
+   "level": "far",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    113,
+    1329,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    3470
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    471,
+    113,
+    1308,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "woman",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    480,
+    113,
+    1317,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "man",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    472,
+    113,
+    1310,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "elder",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    470,
+    113,
+    1308,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "child",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    477,
+    113,
+    1315,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 heavy",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    473,
+    113,
+    1310,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet.png",
+   "figure": "base \u00b7 slim",
+   "view": "back",
+   "level": "far",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    470,
+    113,
+    1308,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    3976
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    739,
+    332,
+    1073,
+    667
+   ],
+   "sheet_xy_px": [
+    8,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    740,
+    445,
+    1074,
+    780
+   ],
+   "sheet_xy_px": [
+    252,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    739,
+    284,
+    1073,
+    619
+   ],
+   "sheet_xy_px": [
+    496,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    746,
+    423,
+    1080,
+    758
+   ],
+   "sheet_xy_px": [
+    740,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    738,
+    828,
+    1072,
+    1163
+   ],
+   "sheet_xy_px": [
+    984,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    739,
+    332,
+    1073,
+    667
+   ],
+   "sheet_xy_px": [
+    1228,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "neck \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    739,
+    332,
+    1073,
+    667
+   ],
+   "sheet_xy_px": [
+    1472,
+    66
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    782,
+    332,
+    1117,
+    667
+   ],
+   "sheet_xy_px": [
+    8,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    777,
+    445,
+    1111,
+    780
+   ],
+   "sheet_xy_px": [
+    252,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    784,
+    284,
+    1118,
+    619
+   ],
+   "sheet_xy_px": [
+    496,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    725,
+    423,
+    1060,
+    758
+   ],
+   "sheet_xy_px": [
+    740,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    775,
+    828,
+    1109,
+    1163
+   ],
+   "sheet_xy_px": [
+    984,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    782,
+    332,
+    1117,
+    667
+   ],
+   "sheet_xy_px": [
+    1228,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "neck \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    782,
+    332,
+    1117,
+    667
+   ],
+   "sheet_xy_px": [
+    1472,
+    336
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    766,
+    332,
+    1100,
+    667
+   ],
+   "sheet_xy_px": [
+    8,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    762,
+    445,
+    1097,
+    780
+   ],
+   "sheet_xy_px": [
+    252,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    771,
+    284,
+    1105,
+    619
+   ],
+   "sheet_xy_px": [
+    496,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    721,
+    423,
+    1055,
+    758
+   ],
+   "sheet_xy_px": [
+    740,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    759,
+    828,
+    1093,
+    1163
+   ],
+   "sheet_xy_px": [
+    984,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    766,
+    332,
+    1100,
+    667
+   ],
+   "sheet_xy_px": [
+    1228,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "neck \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "idle@1/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.4,
+   "crop_px": [
+    766,
+    332,
+    1100,
+    667
+   ],
+   "sheet_xy_px": [
+    1472,
+    606
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    596,
+    215,
+    1216,
+    834
+   ],
+   "sheet_xy_px": [
+    8,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    597,
+    328,
+    1217,
+    947
+   ],
+   "sheet_xy_px": [
+    252,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    596,
+    167,
+    1216,
+    786
+   ],
+   "sheet_xy_px": [
+    496,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    603,
+    306,
+    1223,
+    925
+   ],
+   "sheet_xy_px": [
+    740,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    595,
+    711,
+    1215,
+    1330
+   ],
+   "sheet_xy_px": [
+    984,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    596,
+    215,
+    1216,
+    834
+   ],
+   "sheet_xy_px": [
+    1228,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "shoulders \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    596,
+    215,
+    1216,
+    834
+   ],
+   "sheet_xy_px": [
+    1472,
+    876
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    583,
+    215,
+    1203,
+    834
+   ],
+   "sheet_xy_px": [
+    8,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    582,
+    328,
+    1202,
+    947
+   ],
+   "sheet_xy_px": [
+    252,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    584,
+    167,
+    1203,
+    786
+   ],
+   "sheet_xy_px": [
+    496,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    576,
+    306,
+    1196,
+    925
+   ],
+   "sheet_xy_px": [
+    740,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    584,
+    711,
+    1204,
+    1330
+   ],
+   "sheet_xy_px": [
+    984,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    583,
+    215,
+    1203,
+    834
+   ],
+   "sheet_xy_px": [
+    1228,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "shoulders \u00b7 back",
+   "level": "near",
+   "shot": "idle@1/180:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.74,
+   "crop_px": [
+    583,
+    215,
+    1203,
+    834
+   ],
+   "sheet_xy_px": [
+    1472,
+    1146
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    544,
+    914,
+    846,
+    1215
+   ],
+   "sheet_xy_px": [
+    8,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    601,
+    946,
+    903,
+    1247
+   ],
+   "sheet_xy_px": [
+    252,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    528,
+    899,
+    830,
+    1200
+   ],
+   "sheet_xy_px": [
+    496,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    573,
+    937,
+    875,
+    1238
+   ],
+   "sheet_xy_px": [
+    740,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    647,
+    1099,
+    949,
+    1400
+   ],
+   "sheet_xy_px": [
+    984,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    544,
+    914,
+    846,
+    1215
+   ],
+   "sheet_xy_px": [
+    1228,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "wrist and hand \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 0.36,
+   "crop_px": [
+    544,
+    914,
+    846,
+    1215
+   ],
+   "sheet_xy_px": [
+    1472,
+    1416
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    933,
+    1329,
+    1771
+   ],
+   "sheet_xy_px": [
+    8,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    482,
+    933,
+    1319,
+    1771
+   ],
+   "sheet_xy_px": [
+    252,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    933,
+    1327,
+    1771
+   ],
+   "sheet_xy_px": [
+    496,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    491,
+    933,
+    1329,
+    1771
+   ],
+   "sheet_xy_px": [
+    740,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    484,
+    933,
+    1322,
+    1771
+   ],
+   "sheet_xy_px": [
+    984,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    489,
+    933,
+    1327,
+    1771
+   ],
+   "sheet_xy_px": [
+    1228,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "hips and knees \u00b7 front",
+   "level": "near",
+   "shot": "idle@1/front",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    492,
+    933,
+    1329,
+    1771
+   ],
+   "sheet_xy_px": [
+    1472,
+    1686
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    933,
+    1335,
+    1771
+   ],
+   "sheet_xy_px": [
+    8,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    493,
+    933,
+    1331,
+    1771
+   ],
+   "sheet_xy_px": [
+    252,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    490,
+    933,
+    1328,
+    1771
+   ],
+   "sheet_xy_px": [
+    496,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    487,
+    933,
+    1325,
+    1771
+   ],
+   "sheet_xy_px": [
+    740,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    502,
+    933,
+    1339,
+    1771
+   ],
+   "sheet_xy_px": [
+    984,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    933,
+    1335,
+    1771
+   ],
+   "sheet_xy_px": [
+    1228,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "hips and knees \u00b7 side",
+   "level": "near",
+   "shot": "idle@1/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.0,
+   "crop_px": [
+    498,
+    933,
+    1335,
+    1771
+   ],
+   "sheet_xy_px": [
+    1472,
+    1956
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    391,
+    113,
+    1429,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    365,
+    113,
+    1403,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    389,
+    113,
+    1428,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    368,
+    113,
+    1407,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    379,
+    113,
+    1417,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    393,
+    113,
+    1431,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "idle @0.0 s \u00b7 upper arm 53.8\u00b0",
+   "level": "near",
+   "shot": "idle@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    389,
+    113,
+    1428,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    2258
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    316,
+    113,
+    1354,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    305,
+    113,
+    1344,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    305,
+    113,
+    1344,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    317,
+    113,
+    1355,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    344,
+    113,
+    1382,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    316,
+    113,
+    1355,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "walk @0.4 s \u00b7 thigh 30.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    315,
+    113,
+    1354,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    2673
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    329,
+    113,
+    1367,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    317,
+    113,
+    1356,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    324,
+    113,
+    1362,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    321,
+    113,
+    1359,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    341,
+    113,
+    1380,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    331,
+    113,
+    1370,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "walk \u00b7 same frame \u00b7 back three-quarter",
+   "level": "near",
+   "shot": "walk@0.4/135:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    327,
+    113,
+    1365,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    3088
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    379,
+    113,
+    1418,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    366,
+    113,
+    1404,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    377,
+    113,
+    1415,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    381,
+    113,
+    1419,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    384,
+    113,
+    1422,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    379,
+    113,
+    1418,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "run @0.067 s \u00b7 knee 107.6\u00b0 \u00b7 side",
+   "level": "near",
+   "shot": "run@0.067/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    379,
+    113,
+    1418,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    3503
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    381,
+    113,
+    1420,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    373,
+    113,
+    1412,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    380,
+    113,
+    1419,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    380,
+    113,
+    1418,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    378,
+    113,
+    1416,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    381,
+    113,
+    1419,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "run @0.167 s \u00b7 thigh 49.1\u00b0",
+   "level": "near",
+   "shot": "run@0.167/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    381,
+    113,
+    1420,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    3918
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    612,
+    113,
+    1650,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    590,
+    113,
+    1628,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    612,
+    113,
+    1650,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    600,
+    113,
+    1639,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    533,
+    113,
+    1571,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    612,
+    113,
+    1650,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "sit_ground @0.0 s \u00b7 side",
+   "level": "near",
+   "shot": "sit_ground@0.0/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    612,
+    113,
+    1650,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    4333
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    486,
+    113,
+    1524,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    454,
+    113,
+    1493,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    487,
+    113,
+    1525,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    466,
+    113,
+    1504,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    439,
+    113,
+    1478,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    488,
+    113,
+    1526,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "sit_ground \u00b7 same frame \u00b7 three-quarter",
+   "level": "near",
+   "shot": "sit_ground@0.0/40:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    485,
+    113,
+    1523,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    4748
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    317,
+    113,
+    1356,
+    1787
+   ],
+   "sheet_xy_px": [
+    8,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "woman",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    305,
+    113,
+    1344,
+    1787
+   ],
+   "sheet_xy_px": [
+    252,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "man",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    306,
+    113,
+    1344,
+    1787
+   ],
+   "sheet_xy_px": [
+    496,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "elder",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    318,
+    113,
+    1356,
+    1787
+   ],
+   "sheet_xy_px": [
+    740,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "child",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    345,
+    113,
+    1383,
+    1787
+   ],
+   "sheet_xy_px": [
+    984,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 heavy",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    318,
+    113,
+    1356,
+    1787
+   ],
+   "sheet_xy_px": [
+    1228,
+    5195
+   ]
+  },
+  {
+   "page": "body-sheet-joins.png",
+   "figure": "base \u00b7 slim",
+   "view": "walk @0.4 s \u00b7 side",
+   "level": "far",
+   "shot": "walk@0.4/90:0",
+   "projection": "level orthographic",
+   "capture_px_per_m": 837.2092895507812,
+   "tile_metres_across": 1.24,
+   "crop_px": [
+    317,
+    113,
+    1355,
+    1787
+   ],
+   "sheet_xy_px": [
+    1472,
+    5195
+   ]
+  }
+ ],
+ "commit_note": "the generator commit; rendered from its working tree before the commit, exports byte-identical"
+}
