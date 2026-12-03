@@ -1677,6 +1677,13 @@ impl ChunkBrief {
         let dy = (at.1 - self.lo.1).abs().max((self.hi.1 - at.1).abs());
         (dx * dx + dy * dy).sqrt()
     }
+
+    /// The nearest distance from `at` to any point of the box (0 when `at` lies inside it).
+    pub fn nearest(&self, at: (f32, f32)) -> f32 {
+        let dx = (self.lo.0 - at.0).max(0.0).max(at.0 - self.hi.0);
+        let dy = (self.lo.1 - at.1).max(0.0).max(at.1 - self.hi.1);
+        (dx * dx + dy * dy).sqrt()
+    }
 }
 
 thread_local! {
