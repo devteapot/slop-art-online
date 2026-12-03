@@ -7,6 +7,7 @@ import json
 import unittest
 
 from det_compare import FAR_BASE, normalized
+from det_players import timeline
 
 
 def snapshot(offset=0, structure_skip=0):
@@ -83,6 +84,25 @@ class DeliberationIds(unittest.TestCase):
         row, = changed["deliberation"]
         row["scene"] = row["scene"].replace('"id": 9, "kind": "sign"', '"id": 2, "kind": "sign"')
         self.assertNotEqual(normalized(snapshot())["deliberation"], normalized(changed)["deliberation"])
+
+
+class PlayerTimeline(unittest.TestCase):
+    def test_seeded_groups_have_one_call_per_identity_at_a_fixed_boundary(self):
+        actors = list(range(201, 209))
+        spots = {"goto": [1., 2.], "attack": [3., 4.], "guard": [4., 4.]}
+        plan = timeline(actors, 216, spots)
+        self.assertEqual(plan, timeline(actors, 216, spots))
+        self.assertNotEqual(plan, timeline(actors, 217, spots))
+        self.assertEqual([row["offset"] for row in plan], [60, 90, 120, 150, 240])
+        commands = [c for row in plan for c in row["commands"]]
+        self.assertEqual({c["actor"] for c in commands}, set(actors))
+        self.assertEqual({c["reducer"] for c in commands},
+                         {"human_say", "human_act", "human_move", "use_skill", "release_skill"})
+        self.assertEqual({json.loads(c["args"][0])["do"] for c in commands
+                          if c["reducer"] == "human_act"},
+                         {"goto", "clear", "plant", "conceive", "wave", "nod"})
+        for row in plan:
+            self.assertEqual(len(row["commands"]), len({c["actor"] for c in row["commands"]}))
 
 
 if __name__ == "__main__":

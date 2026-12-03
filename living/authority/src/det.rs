@@ -435,6 +435,17 @@ pub fn perturb() {
     }
 }
 
+/// Authenticated player calls between deterministic steps use the completed tick's
+/// time, not the HTTP receipt time. The caller still owns the reducer transaction.
+pub(crate) fn player_input(ctx: &ReducerContext, actor: u32) -> Option<crate::seed::Creating> {
+    if !crate::common::world(ctx).paused || !crate::common::laws(ctx).det_clock {
+        return None;
+    }
+    let clock = crate::common::clock(ctx);
+    crate::common::set_det_ms(ctx, clock.last_ms);
+    Some(crate::seed::Creating::start(SEED ^ u64::from(actor), clock.tick))
+}
+
 /// Pause the world at the end of tick `tick` when the `det_stop` law names it (or an earlier one).
 pub fn stop_at(ctx: &ReducerContext, tick: u64, stop: f32) {
     if stop > 0.0 && tick >= stop as u64 {

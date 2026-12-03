@@ -258,6 +258,11 @@ pub(crate) fn world_law_values(ctx: &ReducerContext) -> Vec<(String, serde_json:
 #[spacetimedb::reducer]
 pub fn set_world_law(ctx: &ReducerContext, name: String, value: String) -> Result<(), String> {
     require_admin(ctx)?;
+    // det_compare changes the stopping point between input batches. Its audit rows and
+    // any install work this triggers must use that boundary's time too.
+    if name == "det_stop" && common::world(ctx).paused && common::laws(ctx).det_clock {
+        common::set_det_ms(ctx, common::clock(ctx).last_ms);
+    }
     let _t = spacetimedb::log_stopwatch::LogStopwatch::new("set_world_law");
     let v: serde_json::Value = serde_json::from_str(value.trim()).map_err(|_| format!("`{value}` is not a value: give a number or true or false"))?;
     let sc = common::scripts(ctx);
@@ -945,6 +950,7 @@ fn my_character(ctx: &ReducerContext) -> Result<Character, String> {
 pub fn human_act(ctx: &ReducerContext, node: String) -> Result<(), String> {
     crate::floor::ready(ctx)?;
     let me = my_character(ctx)?;
+    let _det = crate::det::player_input(ctx, me.id);
     latency::nav(ctx, me.id, "human_act", 0, format_args!(""));
     let g = living_rules::graph::parse(&node)?;
     let now = common::now_ms(ctx);
@@ -1064,6 +1070,7 @@ pub fn human_move(ctx: &ReducerContext, dx: f32, dy: f32, run: bool) -> Result<(
     // A person's character, or one a body controller drives under a delegated leaf
     // (docs/NEURAL_BODY.md): the same checks, budget and steering either way.
     let (me, driver) = delegation::input_for(ctx, None)?;
+    let _det = crate::det::player_input(ctx, me.id);
     latency::nav(ctx, me.id, "human_move", 0, format_args!(""));
     if !dx.is_finite() || !dy.is_finite() {
         return Err("direction must be finite".into());
@@ -1114,6 +1121,7 @@ pub(crate) fn player_controls(ctx: &ReducerContext, id: u32, now: u64) -> Result
 pub fn human_say(ctx: &ReducerContext, text: String, to: u32) -> Result<(), String> {
     crate::floor::ready(ctx)?;
     let me = my_character(ctx)?;
+    let _det = crate::det::player_input(ctx, me.id);
     speech::speak(ctx, me.id, &text, to, "say", common::now_ms(ctx))
 }
 

@@ -96,9 +96,9 @@ python3 "$C/scenes.py" witness_fold --run "$R" > "$E/witness_fold.txt" 2>&1
 python3 "$C/scenes.py" cheap_check_ctx --run "$R" > "$E/cheap_check_ctx.txt" 2>&1
 python3 "$C/scenes.py" cheap_alarms --run "$R" > "$E/cheap_alarms.txt" 2>&1
 python3 "$C/scenes.py" cheap_warmth --run "$R" > "$E/cheap_warmth.txt" 2>&1
-# Two builds compared tick by tick on one Cullet battle (docs/COMBAT_PHASE.md "Step 3 results",
-# features/battle.md): an exact change passes with every tick's table hashes and every row at the
-# stop identical. Its own private server and a template volume; about 8 minutes a run:
+# Exact comparison on one Cullet battle (docs/DET_COMPARE.md, features/battle.md).
+# Eight of the 16 players replay authenticated, tick-keyed commands. Compare tick hashes and
+# final rows on private servers. Exclude the *.players-auth.json file from evidence:
 #   python3 living/tools/det_compare.py prepare --container <own> --url http://127.0.0.1:<port> \
 #     --volume <own volume> --wasm-dir <its /wasm dir> --template <own>-dett --meta <dir>/template.json \
 #     --base base-cullet.wasm --ticks 3600
