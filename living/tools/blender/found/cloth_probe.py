@@ -97,6 +97,11 @@ def selftest():
     keys = contact_keys(points, ["hand"] * len(points), [3, 4, 5])
     assert split_contacts(keys, {keys[0], ("other", 0, 0, 0)}) == (1, 2)
     assert split_contacts(keys, set()) == (0, 3)
+    # An equal count at a different vertex or on the opposite thigh is caused.
+    raw = [(keys[0], "left thigh"), (keys[1], "left thigh")]
+    bare = {(keys[0], "left thigh"), (keys[1], "right thigh")}
+    assert split_contacts(raw, bare) == (1, 1)
+    assert split_contacts(raw, set(reversed(raw))) == (2, 0)
 
 
 def load_surface(source):
@@ -175,22 +180,33 @@ def bare_contacts(source):
     inner = np.isin(mats, skin_ids) & limb[faces].all(axis=1)
     trunk = np.array([name.endswith(("_Hips", "_UpperLeg", "_Spine", "_Chest")) for name in owners])
     outer = trunk[faces].all(axis=1)
-    verts = np.unique(faces[inner])
-    keys = dict(zip(verts, contact_keys(rest, owners, verts)))
-    registration = covered(rest, faces, outer, inner)
+    cases = [(inner, outer, "arm")]
+    for side in ("L","R"):
+        thigh = owners == f"J_Bip_{side}_UpperLeg"
+        calf = owners == f"J_Bip_{side}_LowerLeg"
+        cases.append((calf[faces].all(axis=1), outer, "leg"))
+        cases.append((thigh[faces].all(axis=1), outer & ~thigh[faces].any(axis=1), "leg"))
+    regions = []
+    for source_mask, target_mask, category in cases:
+        verts = np.unique(faces[source_mask])
+        keys = dict(zip(verts, contact_keys(rest, owners, verts)))
+        regions.append((source_mask, target_mask, category, keys, covered(rest,faces,target_mask,source_mask)))
     lookup = {n.get("name"): i for i,n in enumerate(nodes)}
 
     def at_pose(channels, source_nodes):
         pose = {(lookup[source_nodes[i]["name"]], path): value for (i,path),value in channels.items()}
         points = posed(pose)
-        hits = outside(points, faces, outer, inner, registration)
-        surface = faces[outer]
-        tree = BVHTree.FromPolygons(points.tolist(), surface.tolist(), all_triangles=True)
-        result = set()
-        for i in hits:
-            triangle = surface[tree.find_nearest(points[i])[2]]
-            labels = owners[triangle].tolist()
-            result.add((keys[i], max(labels, key=labels.count)))
+        result = {"arm":set(), "leg":set()}
+        for inside, outside_mask, category, keys, registration in regions:
+            hits = outside(points, faces, outside_mask, inside, registration)
+            if not len(hits):
+                continue
+            surface = faces[outside_mask]
+            tree = BVHTree.FromPolygons(points.tolist(), surface.tolist(), all_triangles=True)
+            for i in hits:
+                triangle = surface[tree.find_nearest(points[i])[2]]
+                labels = owners[triangle].tolist()
+                result[category].add((keys[i], max(labels, key=labels.count)))
         return result
     return at_pose
 
@@ -288,6 +304,7 @@ def probe(source, control=None, clips=None):
         rows = []
         locations = []
         control_rows = []
+        leg_control_rows = []
         strain = {k: [] for k in edges}
         for t, pose in samples:
             p = posed(pose)
@@ -311,8 +328,18 @@ def probe(source, control=None, clips=None):
                     location[key] = location.get(key, 0) + 1
             if control_pose:
                 intrinsic = control_pose(pose, nodes)
-                matched, caused = split_contacts(eligible, intrinsic)
-                control_rows.append([round(t, 4), len(intrinsic), matched, caused + len(hits) - len(eligible), len(legs)])
+                matched, caused = split_contacts(eligible, intrinsic["arm"])
+                leg_keys = []
+                if len(legs):
+                    skirt_faces = faces[skirt]
+                    tree = BVHTree.FromPolygons(p.tolist(), skirt_faces.tolist(), all_triangles=True)
+                    for i in legs:
+                        tri = skirt_faces[tree.find_nearest(p[i])[2]]
+                        labels = owners[tri].tolist()
+                        leg_keys.append((contact_keys(rest,owners,[i])[0],max(labels,key=labels.count)))
+                matched_legs, caused_legs = split_contacts(leg_keys,intrinsic["leg"])
+                control_rows.append([round(t, 4), len(intrinsic["arm"]), matched, caused + len(hits) - len(eligible), caused_legs])
+                leg_control_rows.append([round(t, 4), len(intrinsic["leg"]), matched_legs])
             locations.append(location)
             for region, e in edges.items():
                 valid = refs[region] > 1e-5
@@ -320,6 +347,7 @@ def probe(source, control=None, clips=None):
         result[clip] = {
             "skin_regions": locations,
             "seconds_intrinsic_matched_caused_skin_caused_leggings": control_rows,
+            "seconds_intrinsic_legs_matched": leg_control_rows,
             "seconds_skin_leggings": rows,
             "strain_p05_p95": {k: np.percentile(v, [5, 95]).round(4).tolist() for k, v in strain.items()},
         }
