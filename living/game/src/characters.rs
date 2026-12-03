@@ -74,6 +74,7 @@
 
 pub mod book;
 pub mod compose;
+pub mod found;
 pub mod seen;
 pub mod identity;
 pub mod outfit;

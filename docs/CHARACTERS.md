@@ -3214,3 +3214,26 @@ The order was set by the dev-box coordinator on 2026-11-11, after the owner's ve
 11. **Later:** the brows as one stroke; the game turning the eyes, clothes that swing, women's silhouettes, children's own garments, hands.
 
 Each pass page sets two references beside ours: the VRoid control, and a still from Blue Protocol's published character material (one of the owner's named art references), for comparison only. The stills are kept outside the repository, in `~/archive/asset-board/references/blue-protocol/`, with their sources.
+
+## Opt-in char-found play preview (`LIVING_GAME_FOUND`)
+
+To inspect the char-found generator's mixes ([docs/char-found/head.md](char-found/head.md)) in live play beside composed townspeople without changing defaults, look books or the render asset set:
+
+1. Generate the five mixes (`base`, `woman`, `man`, `elder`, `child`) at both levels and pack them for the client:
+
+```bash
+living/tools/blender/found/mixes.sh .local/found/view .local/found/work
+python3 living/tools/blender/found/pack_play.py .local/found/view living/game/assets --tar .local/found/
+```
+
+`pack_play.py` strips the embedded `animations` (the client binds `lookdev/anim/own-clips.glb` and `own-clips.clips.json` through `anim::clip_file`), bakes the nine identity morphs into `POSITION` and `NORMAL` while keeping the 15 `Fcl_*` expression targets and their VRM groups, merges `far/<mix>.glb` in as `Far*` nodes so far LOD and the near cap of 8 work, writes `living/game/assets/lookdev/found/<mix>.{glb,face.png}`, and emits a byte-reproducible tarball `found-play-<sha8>.tar.gz` that unpacks into `living/game/assets/`.
+
+2. Start the game client with `LIVING_GAME_FOUND=<spec>` (unset / off by default):
+
+- `me=<mix>` — draw the player's own character from `lookdev/found/<mix>.glb` at that mix's authored height.
+- `residents=<n>` — draw the first `n` perceived residents in ascending entity-id order (stable for the session once assigned), picking each resident's mix from its look type (`child-*` → `child`, `elder-*` → `elder`, `*-f-*` → `woman`, `*-m-*` → `man`, or life stage) and keeping its line height.
+- `<entity id>=<mix>` — draw an explicit character id as `<mix>` at that mix's authored height.
+
+Valid mixes are `base`, `woman`, `man`, `elder`, `child`. Example: `LIVING_GAME_FOUND=me=woman,residents=3`.
+
+The override is presentation-only (`living/game/src/characters/found.rs`), applied at spawn, look redraw and prewarm (`live.rs`, `loading.rs`). `live::recipe_for` and `looks.rs` stay untouched, so stranger labels, `sex_seen`, colour chips and perception remain honest. Malformed entries or missing `lookdev/found/<mix>.glb` files warn once and fall back to the normal recipe. See also the play-test 12 checklist note in [docs/char-found/head.md](char-found/head.md#play-test-12-checklist-living_game_found).
