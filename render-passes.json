@@ -725,6 +725,34 @@
     "host": "dev-box",
     "set": "79072c65d37f"
   },
+  "bc0660184888341d75636386d37c0fbd3b19691e": {
+    "at": "2026-12-03T12:08:18+01:00",
+    "base": "54b2e05241da48c17eecbe6bd81856af19de339c",
+    "cases": {
+      "camera-faces": "pass",
+      "camera-lod": "pass",
+      "far": "pass",
+      "hair": "pass",
+      "looks": "pass",
+      "seat": "pass"
+    },
+    "evidence": "/home/carlid/.t3/worktrees/slop-art-online/coord-devbox-a85b508681228e52/.local/living/verify/gate-1203115933-e8e7b0",
+    "halves": [
+      "character",
+      "camera"
+    ],
+    "head": "403902b93e69d8b99b0dc06fbb76e663fc12f812",
+    "host": "dev-box",
+    "load": [
+      {
+        "end": 5.4,
+        "group": "render",
+        "start": 9.09,
+        "tag": "a-render"
+      }
+    ],
+    "set": "49f8c5b91ac4"
+  },
   "c09f19b6b52df93e9a046755db2fd2ad62c85674": {
     "at": "2026-12-03T11:31:36+01:00",
     "base": "1fbf73171f6e4977bdf993840e4ac122ea8f3ce9",
