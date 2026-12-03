@@ -1,14 +1,1 @@
-{
-  "nightly:apart": {
-    "case": "nightly:apart",
-    "first_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
-    "first_seen": "2026-12-02T06:51:01+01:00",
-    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1202-apart",
-    "last_main": "368db973d23462e200195ac51eab4eb8ea15dd35",
-    "last_seen": "2026-12-02T06:51:01+01:00",
-    "owner": "unassigned",
-    "reason": "nightly 2026-12-02: people: apart 4 spreads them round it (coverage at least 150\u00b0, nearest pair at least 3 m); error: AssertionError: people: apart 4 spreads them round it (coverage at least 150\u00b0, nearest pair at least 3 m): {'coverage': 131.6, 'dists': [4.0, 4.42, 4.55, 3.0], 'nearest_pair': 1.0}",
-    "skill": "verify-core",
-    "times": 0
-  }
-}
+{}
