@@ -1,0 +1,17 @@
+render_lock: a render gate is running; waiting (selftest a)
+render_lock: waited 4 s
+render_lock: a render gate is pending; waiting (selftest b)
+render_lock: waited 20 s for the pending gate
+PASS  the pending file sits beside the lock (render.pending)
+PASS  (a) shared() waits while a gate holds the lock (4.0 s, expected 3-5)
+PASS  (b) shared() waits while a gate is pending (20.0 s, expected 11.5-22)
+PASS  (c) shared() enters at once when free (0.0 s, expected 0-0.5)
+PASS  (c) an immediate entry logs no wait (2 lines)
+PASS  (d) two shared holders run together (3.0 s, expected 3-4.5), exit codes [0, 0]
+PASS  a gate waits for shared work already inside (3.0 s, expected 2.5-4)
+PASS  the command form passes the command's exit code (exit 7)
+PASS  no command is a usage error (exit 2)
+PASS  the wait log has one line per wait ([('selftest a', 'held'), ('selftest b', 'pending')])
+PASS  the logged seconds are the waits ([4.0, 20.0])
+PASS  the total adds them up (2 waits, 24.0 s)
+render_lock selftest: all passed

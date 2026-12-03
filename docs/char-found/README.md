@@ -1,6 +1,6 @@
 # Character foundation · Stage 1 body
 
-[Stage 2 hands, grip measurements and photographs](hands.md) · [Modelled head, the head stage's final state](head.md) · [Earlier head fitting checkpoint](head-checkpoint.md)
+[Stage 2 hands, grip measurements and photographs](hands.md) · [Modelled head, the head stage's final state](head.md) · [Modelled hair](hair.md) · [Earlier head fitting checkpoint](head-checkpoint.md)
 
 ![Five body mixes in the game at inspection and play distances](contact-sheet.png)
 

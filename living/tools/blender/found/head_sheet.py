@@ -21,6 +21,7 @@ VIEW = ROOT / "living/game/assets/view"
 sys.path.insert(0, str(TOOLS))
 
 from merge_primitives import append_accessor, read_glb, write_glb  # noqa: E402
+import render_lock  # noqa: E402
 
 MIXES = ("base", "woman", "man", "elder", "child")
 EXPRESSIONS = (
@@ -131,10 +132,12 @@ def render(staging, captures, stems, cameras, *, ortho=False, face_only=False):
     lock = Path.home() / ".local/state/slop-build/gate.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     files = ",".join(str(staging / f"{stem}.glb") for stem in stems)
-    subprocess.run(
-        ["flock", "-s", str(lock), str(TOOLS / "view_assets.sh"), str(captures), files],
-        cwd=ROOT, env=env, check=True,
-    )
+    # One run of the game per call: the render lock is taken for each, so a waiting gate gets in between.
+    with render_lock.shared(f"head_sheet {captures.name}"):
+        subprocess.run(
+            ["flock", "-s", str(lock), str(TOOLS / "view_assets.sh"), str(captures), files],
+            cwd=ROOT, env=env, check=True,
+        )
     for stem in stems:
         report = json.loads((captures / stem / "report.json").read_text())
         if report.get("error") or report["triangles"] == 0:

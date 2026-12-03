@@ -6,23 +6,23 @@
   "picked": {
     "rest": {
       "frame": "01-front.png",
-      "eye_white_px": 184,
-      "mouth_inside_px": 27
+      "eye_white_px": 158,
+      "mouth_inside_px": 29
     },
     "blink, lids shut": {
-      "frame": "18-front.png",
+      "frame": "239-front.png",
       "eye_white_px": 0,
-      "mouth_inside_px": 27
+      "mouth_inside_px": 29
     },
     "speech, mouth open": {
-      "frame": "15-front.png",
-      "eye_white_px": 184,
-      "mouth_inside_px": 33
+      "frame": "01-front.png",
+      "eye_white_px": 159,
+      "mouth_inside_px": 31
     }
   },
-  "eye_white_px_open": 184,
+  "eye_white_px_open": 158,
   "eye_shown_px": {
-    "open": 2946,
-    "blink": 1107
+    "open": 4845,
+    "blink": 3005
   }
 }

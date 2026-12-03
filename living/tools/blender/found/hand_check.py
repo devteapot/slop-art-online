@@ -138,7 +138,12 @@ def measure(path, side="R"):
         }
     tris = lambda mesh: sum(doc["accessors"][p["indices"]]["count"] // 3 for p in mesh["primitives"])
     hands = sum(p["extras"]["handTriangles"].values())
-    counts = {"body": tris(mesh) - hands, "hands": hands, "head": tris(face), "hair": 0}
+    hair = sum(
+        doc["accessors"][p["indices"]]["count"] // 3
+        for p in face["primitives"]
+        if "_HAIR" in doc["materials"][p["material"]]["name"]
+    )
+    counts = {"body": tris(mesh) - hands, "hands": hands, "head": tris(face) - hair, "hair": hair}
     return counts, float(span), stats
 
 
