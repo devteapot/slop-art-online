@@ -121,6 +121,10 @@ def garment_weights(key, anchor, point, outfit, original):
         side = "R" if anchor[0] == "RA" else "L"
         return {f"J_Bip_{side}_UpperArm": 1.0}
 
+    # Both sides of the turned shirt hem stay on the waistband as the
+    # trouser gusset folds below. This keeps the trim length in the sit.
+    if outfit == "shirt" and anchor[0] == "T" and anchor[1] in (0, 1):
+        return {"J_Bip_C_Hips": 1.0}
     if outfit == "shirt" and anchor[0] in ("C", "RC"):
         return {"J_Bip_C_Hips": 1.0}
     if outfit == "tunic" and anchor[0] in ("L", "RL") and anchor[1] == 3:
