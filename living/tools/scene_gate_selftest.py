@@ -16,6 +16,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from threading import Barrier
 from pathlib import Path
 
@@ -1122,6 +1124,226 @@ def check_client_parts():
                runner.parts[("a-client", "cues")] == ["windup", "near_tier: exit 1 without failed checks"])
 
 
+def check_render_lock():
+    """Known-answer test for scene_gate.py's opt-in render lock (LIVING_GATE_RENDER_LOCK) on a
+    scratch lock path, never the real ~/.local/state/slop-build/render.lock."""
+    render_shared = os.path.join(os.path.dirname(os.path.abspath(__file__)), "render_shared.sh")
+
+    # Path resolution and opt-in / opt-out semantics
+    expect("render lock: unset disables locking even when SLOP_RENDER_LOCK is set",
+           scene_gate.render_lock_path({"SLOP_RENDER_LOCK": "/tmp/x.lock"}) is None)
+    expect("render lock: 0 disables locking",
+           scene_gate.render_lock_path({"LIVING_GATE_RENDER_LOCK": "0", "SLOP_RENDER_LOCK": "/tmp/x.lock"}) is None)
+    expect("render lock: explicit path is used",
+           scene_gate.render_lock_path({"LIVING_GATE_RENDER_LOCK": "/var/tmp/custom.lock"}) == Path("/var/tmp/custom.lock"))
+    expect("render lock: 1 follows SLOP_RENDER_LOCK",
+           scene_gate.render_lock_path({"LIVING_GATE_RENDER_LOCK": "1", "SLOP_RENDER_LOCK": "/var/tmp/override.lock"})
+           == Path("/var/tmp/override.lock"))
+    expect("render lock: pending path sits beside the lock",
+           scene_gate.render_pending_path(Path("/a/render.lock")) == Path("/a/render.pending")
+           and scene_gate.render_pending_path(Path("/a/custom")) == Path("/a/custom.pending"))
+
+    def flock_free(path, exclusive=True):
+        """True when a separate process can take the lock non-blocking."""
+        mode = "LOCK_EX" if exclusive else "LOCK_SH"
+        code = (
+            "import fcntl, os, sys\n"
+            "fd = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)\n"
+            f"try:\n    fcntl.flock(fd, fcntl.{mode} | fcntl.LOCK_NB)\n"
+            "except BlockingIOError:\n    sys.exit(1)\n"
+            "finally:\n    os.close(fd)\n"
+        )
+        return subprocess.run([sys.executable, "-c", code, str(path)]).returncode == 0
+
+    with tempfile.TemporaryDirectory(prefix="gate-render-lock-") as td:
+        td_path = Path(td)
+        lock = td_path / "render.lock"
+        pending = td_path / "render.pending"
+        out_dir = td_path / "out"
+        out_dir.mkdir()
+        reds_path = td_path / "reds.json"
+
+        real_link = scene_gate.render_set_link
+        real_say = scene_gate.say
+        said = []
+
+        def capture_say(msg):
+            said.append(msg)
+            real_say(msg)
+
+        scene_gate.render_set_link = lambda *args, **kwargs: (True, "linked")
+        scene_gate.say = capture_say
+        try:
+            # (a) & (b): shared holder present -> gate waits with render.pending; new shared holder
+            # (render_shared.sh) queues behind the waiting gate; lock held exclusively during
+            # render_seeds and released afterwards.
+            holder1_code = (
+                "import fcntl, os, sys, time\n"
+                "fd = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)\n"
+                "fcntl.flock(fd, fcntl.LOCK_SH)\n"
+                "print('READY', flush=True)\n"
+                "sys.stdin.read()\n"
+                "print(f'{time.monotonic():.6f}', flush=True)\n"
+                "os.close(fd)\n"
+            )
+            h1 = subprocess.Popen([sys.executable, "-c", holder1_code, str(lock)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            h2 = None
+            try:
+                ready = h1.stdout.readline().strip()
+                expect("render lock: shared holder 1 acquired lock", ready == "READY", ready)
+
+                state = {"enter": None, "exit": None, "pending_in": None, "exclusive_in": None}
+                runner = Runner("rl1", {**os.environ, "LIVING_GATE_RENDER_LOCK": str(lock)}, out_dir, reds_path)
+                runner.render_set = {"dir": str(td_path)}
+                runner.build_client = lambda root, log: 0
+
+                def fake_render_seeds(root, cases, tag, t0, res, log, env, check):
+                    state["enter"] = time.monotonic()
+                    state["pending_in"] = pending.exists()
+                    state["exclusive_in"] = not flock_free(lock, exclusive=False)
+                    time.sleep(0.5)
+                    state["exit"] = time.monotonic()
+                    for c in cases:
+                        res[c] = (True, "ok", 0.5)
+
+                runner.render_seeds = fake_render_seeds
+                gate_res = {}
+
+                def run_gate():
+                    gate_res.update(scene_gate.run_cases(runner, td_path, ["body-clock"], "a"))
+
+                gt = threading.Thread(target=run_gate)
+                gt.start()
+
+                # Wait for render.pending to appear while holder 1 still holds LOCK_SH
+                deadline = time.monotonic() + 5.0
+                while not pending.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                pending_while_waiting = pending.exists()
+                entered_while_held = state["enter"] is not None
+                expect("render lock (a): waits for shared holder and creates render.pending while waiting",
+                       pending_while_waiting and not entered_while_held,
+                       f"pending={pending_while_waiting}, entered={entered_while_held}")
+                expect("render lock (a): logs a line when waiting",
+                       any("waiting for in-flight render work" in m for m in said), "\n".join(said))
+
+                # (b) Start a new shared holder through the real render_shared.sh while gate is waiting
+                h2_env = {**os.environ, "SLOP_RENDER_LOCK": str(lock)}
+                h2 = subprocess.Popen(
+                    [render_shared, sys.executable, "-c", "import time; print(f'{time.monotonic():.6f}', flush=True)"],
+                    env=h2_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                time.sleep(0.4)
+                h2_blocked_while_pending = h2.poll() is None
+                expect("render lock (b): new shared holder blocks while gate is pending", h2_blocked_while_pending)
+
+                # Release holder 1
+                h1.stdin.close()
+                h1_out = h1.stdout.read().strip()
+                h1.wait(timeout=5)
+                h1_exit = float(h1_out)
+
+                gt.join(timeout=10)
+                h2_out, h2_err = h2.communicate(timeout=20)
+                h2_enter = float(h2_out.strip())
+
+                expect("render lock (a): gate enters render group only after shared holder releases",
+                       state["enter"] is not None and state["enter"] >= h1_exit - 0.05,
+                       f"enter={state['enter']}, h1_exit={h1_exit}")
+                expect("render lock (a): render.pending is removed once lock is acquired",
+                       state["pending_in"] is False, str(state))
+                expect("render lock (a): lock is held exclusively during render group",
+                       state["exclusive_in"] is True, str(state))
+                expect("render lock (a): logs when lock is acquired",
+                       any("acquired render lock" in m for m in said), "\n".join(said))
+                expect("render lock (b): new shared holder queued behind gate and entered after gate released",
+                       h2.returncode == 0 and state["exit"] is not None and h2_enter >= state["exit"] - 0.05,
+                       f"rc={h2.returncode}, h2_enter={h2_enter}, gate_exit={state['exit']}, err={h2_err}")
+                expect("render lock (c): lock and pending file released after passing render group",
+                       not pending.exists() and flock_free(lock, exclusive=True))
+            finally:
+                for p in (h1, h2):
+                    if p and p.poll() is None:
+                        p.kill()
+                        p.wait()
+
+            # (c) Release on case failure, RuntimeError (caught in Runner.render), and ValueError (caught in run_cases)
+            for label, mode in (("case failure", "fail"), ("RuntimeError", "runtime"), ("ValueError", "value")):
+                seen = {"exclusive_in": False}
+                r = Runner("rl-" + mode, {**os.environ, "LIVING_GATE_RENDER_LOCK": str(lock)}, out_dir, reds_path)
+                r.render_set = {"dir": str(td_path)}
+                r.build_client = lambda root, log: 0
+
+                def make_seeds(m, s):
+                    def _seeds(root, cases, tag, t0, res, log, env, check):
+                        s["exclusive_in"] = not flock_free(lock, exclusive=False)
+                        if m == "fail":
+                            for c in cases:
+                                res[c] = (False, "failed", 0.1)
+                        elif m == "runtime":
+                            raise RuntimeError("synthetic render error")
+                        else:
+                            raise ValueError("unexpected render crash")
+                    return _seeds
+
+                r.render_seeds = make_seeds(mode, seen)
+                got = scene_gate.run_cases(r, td_path, ["body-clock"], "a")
+                expect(f"render lock (c): held during {label}, then released with no pending file",
+                       seen["exclusive_in"] and not got["body-clock"][0]
+                       and not pending.exists() and flock_free(lock, exclusive=True),
+                       f"seen={seen}, got={got}")
+
+            # Opt-in via LIVING_GATE_RENDER_LOCK=1 + SLOP_RENDER_LOCK
+            seen = {"exclusive_in": False}
+            r1 = Runner("rl-one", {**os.environ, "LIVING_GATE_RENDER_LOCK": "1", "SLOP_RENDER_LOCK": str(lock)}, out_dir, reds_path)
+            r1.render_set = {"dir": str(td_path)}
+            r1.build_client = lambda root, log: 0
+
+            def _seeds_one(root, cases, tag, t0, res, log, env, check):
+                seen["exclusive_in"] = not flock_free(lock, exclusive=False)
+                for c in cases:
+                    res[c] = (True, "ok", 0.1)
+
+            r1.render_seeds = _seeds_one
+            scene_gate.run_cases(r1, td_path, ["body-clock"], "a")
+            expect("render lock: LIVING_GATE_RENDER_LOCK=1 uses SLOP_RENDER_LOCK",
+                   seen["exclusive_in"] and not pending.exists() and flock_free(lock, exclusive=True))
+
+            # Opt-out: unset LIVING_GATE_RENDER_LOCK never touches SLOP_RENDER_LOCK
+            optout_lock = td_path / "optout.lock"
+            env_optout = {k: v for k, v in os.environ.items() if k != "LIVING_GATE_RENDER_LOCK"}
+            env_optout["SLOP_RENDER_LOCK"] = str(optout_lock)
+            r_off = Runner("rl-off", env_optout, out_dir, reds_path)
+            r_off.render_set = {"dir": str(td_path)}
+            r_off.build_client = lambda root, log: 0
+            r_off.render_seeds = lambda root, cases, tag, t0, res, log, env, check: res.update({c: (True, "ok", 0.1) for c in cases})
+            scene_gate.run_cases(r_off, td_path, ["body-clock"], "a")
+            expect("render lock: unset LIVING_GATE_RENDER_LOCK never touches the lock",
+                   not optout_lock.exists() and not (td_path / "optout.pending").exists())
+
+            # (d) Non-render groups and runs with no render case selected never touch the lock
+            untouched_lock = td_path / "untouched.lock"
+            untouched_pending = td_path / "untouched.pending"
+            r_non = Runner("rl-non", {**os.environ, "LIVING_GATE_RENDER_LOCK": str(untouched_lock)}, out_dir, reds_path)
+            r_non.sh = lambda cmd, root, log, timeout, stdout=None, env=None: (Path(log).write_text(""), 0)[1]
+            r_non.render_smoke = lambda root, tag, t0: (True, "smoke", 0.1)
+            scene_gate.run_cases(r_non, td_path, ["mind-unit", "render-smoke"], "a")
+            expect("render lock (d): non-render groups (unit, render-smoke) never touch the lock",
+                   not untouched_lock.exists() and not untouched_pending.exists())
+
+            # Build failure before render_seeds does not touch the lock either
+            r_bf = Runner("rl-bf", {**os.environ, "LIVING_GATE_RENDER_LOCK": str(untouched_lock)}, out_dir, reds_path)
+            r_bf.render_set = {"dir": str(td_path)}
+            r_bf.build_client = lambda root, log: 1
+            scene_gate.run_cases(r_bf, td_path, ["body-clock"], "a")
+            expect("render lock (d): client build failure never touches the lock",
+                   not untouched_lock.exists() and not untouched_pending.exists())
+        finally:
+            scene_gate.render_set_link = real_link
+            scene_gate.say = real_say
+
+
 def main():
     check_run_part()
     check_genesis()
@@ -1140,6 +1362,7 @@ def main():
     check_render_logs()
     check_render_set()
     check_smoke_links()
+    check_render_lock()
     with tempfile.TemporaryDirectory(prefix="gate-reds-selftest-") as t:
         os.environ.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
         origin = os.path.join(t, "origin.git")
@@ -1193,8 +1416,12 @@ def main():
 
         # a gate run reads the list from the remote (spark's cache is stale until it runs)
         gate(b, cb, "reds", "--add", "late", "--skill", "verify-minds", "--who", "y", "--reason", "seen by the run")
-        code, out = gate(a, ca, "run", "--base", "HEAD", "--head", "HEAD")
+        no_render_lock = os.path.join(t, "no-render.lock")
+        code, out = gate(a, ca, "run", "--base", "HEAD", "--head", "HEAD",
+                         env_extra={"LIVING_GATE_RENDER_LOCK": no_render_lock})
         expect("a gate run (skipped) prints the list as on the remote", code == 0 and "skipped" in out and "late (verify-minds; owner y)" in out, out)
+        expect("render lock (d): a CLI run with no render case selected never touches the lock",
+               not os.path.exists(no_render_lock) and not os.path.exists(os.path.join(t, "no-render.pending")))
 
         # seed freshness through the CLI: a stale block fails unless the list holds it as a part
         tool = Path(a, "living/tools/seed_fresh.py")
