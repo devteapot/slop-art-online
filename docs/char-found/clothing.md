@@ -1,6 +1,6 @@
 # Character foundation · clothing
 
-The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). Iteration 1 adds a vented tunic and a shirt with trousers. Its motion checks found exposed skin and leggings crossing the tunic. [Iteration 1 and its evidence](#iteration-1).
+The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). The generator has a split riding tunic with a lined apron, and a short shirt with trousers. [Iteration 2](#iteration-2) records the current fit across the seven figures.
 
 ## Baseline
 
@@ -76,7 +76,9 @@ python3 living/tools/blender/found/cloth_sheet.py \
 
 ## Iteration 1
 
-Generator `d98db9699`. [Figures and budget](cloth-1.png) · [Edges and motion](cloth-1-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-1.json) · [Measured poses and checks](evidence/cloth-session-1.json).
+Neon scored iteration 1 **61/100**, up from 40. Design 12, fit 14, motion 7, craft 11, far 17. The woman’s arms-down slash and the elder’s seated lap were the two worst frames.
+
+Generator `d98db9699`. [Figures and budget](cloth-1.png) · [Edges and motion](cloth-1-edges.png) · [Lineup at iteration 1](https://github.com/devteapot/slop-art-online/blob/a8e0bfc67/docs/char-found/lineup.png) · [Tile manifest](cloth-1.json) · [Measured poses and checks](evidence/cloth-session-1.json).
 
 The madder tunic has two separate thigh panels, each with a turned hem and a slit at the front and back centre. Each follows its own thigh. Sleeve ease and the blouse above the sash scale with the local morphed ring. The woad shirt and trousers use the same fitted sleeves, belt, leggings and shoes, with the skirt panels removed. The final row of the figures sheet shows this alternative on all seven figures. Each export selects its own cloth, trim, hose and leather swatches through a palette.
 
@@ -101,3 +103,24 @@ Run the existing mixes and builds scripts with `OUTFIT=tunic PALETTE=madder` or 
 For a probe run, invoke Blender with `-b -t 3 --python-exit-code 1 -P living/tools/blender/found/cloth_probe.py -- FIGURE.glb OUTPUT.json` through render_lock.py. Omitting both paths after `--` runs the selftest alone. The sheets take `--body` for the outline, `--long` for a long-haired base GLB, `--shirt` for the shirt's near directory and `--evidence` for the printed measurements. The long-haired base uses the tunic body and the regular head and hands steps, with `--hair long` on the head step.
 
 **Open for review.** Skin exceeds the zero-near target on the woman, man, elder, child and heavy. All seven have leggings outside the panels in the ground sit. The elder's near seated skirt-hem p95 reaches 2.02 times its resting edge length. The short sleeves leave the elder's and slim figure's inner elbows exposed. The original man's side-nape waviness and the seated shin–ankle graze remain open. The leggings cover the lower legs but do not change their separation.
+
+
+## Iteration 2
+
+Generator `74f3e1fda`. [Figures, budget and moss shirt](cloth-2.png) · [Edges and motion](cloth-2-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-2.json) · [Checks and fit trials](evidence/cloth-session-2.json).
+
+**Where the first tunic failed.** At 2.4667 s in the woman's slash, all 182 outside vertices belonged to fingers or the hand against the skirt at upper-thigh height. The man's 11 were on the left thumb. On the elder, the worst frame also caught the right forearm at the hip and the upper arm against the flank. The child's fingers caught the thigh panels and its upper arm reached the chest or cuff. The heavy build had right hand and thumb contacts at the hip, with smaller forearm and upper-arm contacts. The base and slim had no skin crossings. The first-iteration region counts and the intermediate fits are retained in the evidence.
+
+**How the pattern changed.** The riding tunic has a high side vent and separate lower fronts. The underturn at each thigh is sewn into the leggings. The upper hip follows its own thigh progressively toward the side. The hems have 98% influence from their own thigh and 2% from the pelvis. The lined apron falls from the sash in two pieces. In the ground sit the two open sides expose the leggings. The lap close-up shows the turned edge around the thigh. Its inner edge sits closer to the body than the outer edge, and the slit opens toward the tip. This leaves space for the thumb in the slash and for the opposite thigh as the legs cross.
+
+The first test of the free panels with independent thigh weights brought the elder's seated hem p95 down to 0.99×, but up to 147 leggings vertices still emerged. Sewing the underturn removed that sling. Shortening the cuff moved its lip above the inner-elbow fold. The sash, open brass clasp, sleeve cuffs, collar and boot tops now have raised edges. The moss shirt has its own turned hem, gathered trouser legs and a cuff at the boot. Its waistband stays on the pelvis. During the first shirt probe, up to 35 trouser vertices emerged through the shirt in the sit. The medial gusset now follows the waistband progressively toward the crotch, which keeps the trousers below the hem when seated.
+
+**Budget.** The tunic adds 9,472 triangles near and 2,368 far, with one additional material for the lined fronts. The largest increases across the figures are 22.93% near, 20.13% far and 8.33% for materials. The shirt adds 6,144 triangles near and 1,536 far and uses the original 12 materials. Both use two embedded textures and one sidecar. Every figure is within the 25% allowance. Counts on both sheets give the individual increases relative to the body stage.
+
+**Measured motion and repeatability.** All seven tunics and all seven shirts measured zero skin and zero trousers outside at both levels, in walk, run, the ground sit, the slash and the two-arm reach. The elder's near seated hem went from p05/p95 of 0.63/2.02 to 0.966/0.996. The first stepped cuff had an overhead p95 of 1.75× on the child. Giving both sides of the short cuff the same upper-arm attachment removed that stretch. Each exported figure has 82 joints and 15 expressions. For each outfit, Blender played all 87 takes per export, each of 1,218 clip comparisons returned 0.00° and 0.0 cm, and the hands and skeleton checks passed.
+
+Independent regenerations matched byte for byte for all 14 GLBs and all 14 face sidecars of each outfit, including `none`. Every undressed GLB matched its body-stage hash, and the walk and run shoulder percentiles matched the body-stage measurements.
+
+A preliminary sheet completed its photographs and failed while hashing a shirt source that had moved during a rebuild. The sheet now takes its manifest hashes from the staged copies used for rendering and checks those hashes before reusing captures. The release sheet job exited 143 during the far play view. Its retry verified the completed capture groups against their input hashes and regenerated the unfinished views. A preliminary shirt repeat exited 143 before both build extremes. The release repeat covered all seven figures and both levels.
+
+**Scope.** The probe measures posed mesh intersections and registered vertices emerging through their garment, at 13 sample times per take and one staged two-arm reach. It includes the brass trim, leather sash, and the lining of the free panels. The split panels leave the leggings visible between the thighs in the ground sit. The inside elbow remains visible on the elder and slim. These garment tests do not establish that the bare elbow's volume, the man's side-nape waviness or the seated shin–ankle graze have been corrected.
