@@ -154,7 +154,7 @@ def main():
         "far": ("far", ["idle@1/front", "idle@1/180:0", f"walk@{stride['walk'][0]}/90:0", f"sit_ground@{stride['sit_ground'][0]}/40:0"], True, None),
         "play": ("near", ["idle@1/near@0", "idle@1/middle@0", f"walk@{stride['walk'][0]}/near@180", f"walk@{stride['walk'][0]}/near@90"], False, None),
         "raised": ("raised", ["two_arm_reach@0.5/front"], True, REACH_FRAME),
-        "play-far": ("far", ["idle@1/middle@0"], False, None),
+        "play-far": ("far", ["idle@1/middle@0", "idle@1/far@0"], False, None),
     }
     if a.shirt:
         groups["shirt"] = ("shirt", ["idle@1/front", "idle@1/90:0", f"run@{stride['run'][0]}/40:0", f"sit_ground@{stride['sit_ground'][0]}/40:0"], True, None)
@@ -176,7 +176,8 @@ def main():
             ("The play camera, 58° down · the screen's own pixels", [
                 ("Near", "play", 0, Photo.play, None), ("Middle", "play", 1, Photo.play, None),
                 ("walk · back", "play", 2, Photo.play, None), ("walk · side", "play", 3, Photo.play, None),
-                ("Middle · far level", "play-far", 0, Photo.play, None)]),
+                ("Middle · far level", "play-far", 0, Photo.play, None),
+                ("Far · far level", "play-far", 1, Photo.play, None)]),
             ("Far level · whole figures", [("front", "far", 0, whole, WHOLE[0]), ("back", "far", 1, whole, WHOLE[0])]),
         ],
         "-edges": [
