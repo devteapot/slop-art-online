@@ -305,3 +305,25 @@ The commitlog archives can go to the store later as their own unit, once the own
   - A test decompress listed the same file count as the source for all 11.
   - They total 93 MB, from 1.5 GB of records.
 - **Not run:** `speech.py`'s metrics path (the change is a lookup by name; the verify-core speech scene was not driven). The full compression measurement of the paid commitlogs also waits for the owner's decision on the plan.
+
+## 2026-12-03 MAINTENANCE — Spark trial server
+
+This was a maintenance window for `slop-trials-stdb` on SpacetimeDB 2.14.1, not a performance result. The merge queue was held and the nightly suite was inactive. The initial empty CLI list prompted a pause. The 03:00 deletion record confirmed that zero was expected. Before reclaim, no replica had been modified in the preceding two hours, 11,718 database write counters matched across two metrics scrapes, and the control metadata independently listed no databases or registered replicas.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Data volume (`du -sh`) | 226 GiB | 130 GiB |
+| Docker memory usage | 21.09 GiB | 47.37 MiB |
+| Server VmRSS | 21,295,644 KiB | 62,900 KiB |
+| Server open FDs | 1,315 | 13 |
+| Databases in control metadata | 0 | 0 |
+| Server nofile, soft / hard | 65,536 / 524,288 | 65,536 / 524,288 |
+| Root disk (`df -h /`) | 814 GiB used, 56 GiB available (94%) | 727 GiB used, 144 GiB available (84%) |
+
+The table uses the pre-apply sample at 11:04 and the final sample at 11:42 CET. The initial pre-inventory sample at 11:01 showed 19.61 GiB in Docker and 19,751,936 KiB VmRSS. Host free space is shared and is not an isolated measure of reclaim.
+
+The first guarded batch was capped by the available archive staging space. Both stops were graceful SIGINT exits with code 0. No forced stop was used. The last 2,000 pre-stop log lines had no error-level entries or panics and 96 warnings, most of them WebSocket resets. Docker emitted no lines in either shutdown interval. After the final restart, `/v1/ping` returned HTTP 200, the reapplied nofile limit verified, and a fresh control read found no databases to query.
+
+The two `trial_reclaim.py` applies removed 217 and 1,350 verification replicas, respectively. All 1,567 commitlogs were archived and checked against the stopped volume before removal. Reclaim accounted for **103,196,217,344 allocated bytes** removed. The compressed commitlog archives occupy 11,291,927,963 bytes separately. All 623 unclassified replicas were retained, including nine with archive matches. No live replica or Docker volume was removed.
+
+Evidence is in `~/slop-evidence/trials-maintenance-20261203.tar.zst` with its adjacent `.sha256`. The per-replica commitlog archives and checksums remain separately under `~/slop-evidence`.
