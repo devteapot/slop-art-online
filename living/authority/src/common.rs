@@ -2696,4 +2696,11 @@ pub(crate) fn reset_caches() {
     CHUNK_FEW.with(|c| *c.borrow_mut() = (u32::MAX, std::collections::BTreeMap::new()));
     CHUNK_BRIEF.with(|c| c.borrow_mut().clear());
     BYSTANDER.with(|c| c.borrow_mut().clear());
+    INV_COUNT.with(|c| *c.borrow_mut() = InvCountCache::new());
+    GLOW_BASE.with(|c| *c.borrow_mut() = ((0, 0, 0, 0), None));
+    WIDEST_LIGHT.with(|c| c.set((u32::MAX, 0.0)));
+    GLOW_PLAN.with(|c| *c.borrow_mut() = (u32::MAX, GlowPlan::Zero));
+    LIGHTS_REV.with(|c| c.set(0));
+    LIGHTS_WROTE.with(|c| c.set(0));
+    CHUNK_LIT.with(|c| c.borrow_mut().clear());
 }
