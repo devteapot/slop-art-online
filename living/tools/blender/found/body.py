@@ -12,6 +12,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
+from clothing import PALETTES, pattern, tailor
 from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, ELDER_ARM, FN, MORPHS, NT, NTOR, full, srgb, topology
 from merge_primitives import append_accessor, read_accessor, read_glb, write_glb
 
@@ -201,12 +202,18 @@ def generate(args):
     names = [doc["nodes"][i]["name"] for i in indices]
     joints = {name: axes(mats[i].translation) for i, name in zip(indices, names)}
     faces = topology()
+    anchors = {}
+    if args.outfit != "none":
+        faces, anchors = pattern(faces, args.outfit)
+        MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}
     faces = [([ids[k] for k in face], "band" if face[0][:2] == ("T", 2) else m) for face, m in faces]
 
     def coords(params):
         verts = full(params, joints)
+        if args.outfit != "none":
+            tailor(verts, anchors)
         return np.array([verts[k] for k in keys])
 
     height, mix = PRESETS[args.preset]
@@ -220,7 +227,7 @@ def generate(args):
         mix["Build_Heavy"] = max(args.build, 0)
         mix["Build_Slim"] = max(-args.build, 0)
     points = coords(BASE)
-    skin = [weights(k, p, mix) for k, p in zip(keys, points)]
+    skin = [weights(anchors.get(k, k), p, mix) for k, p in zip(keys, points)]
     ob, evaluate = subdivide(points, faces, skin, args.level)
 
     def surface(coords):
@@ -395,6 +402,8 @@ parser.add_argument("--level", type=int, choices=[1, 2], default=1)
 parser.add_argument("--preset", choices=list(PRESETS), default="base")
 parser.add_argument("--weight", action="append", default=[])
 parser.add_argument("--height", type=float)
+parser.add_argument("--outfit", choices=("tunic", "shirt", "none"), default="none")
+parser.add_argument("--palette", choices=PALETTES, default="madder")
 parser.add_argument("--build", type=float)
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 if (args.build is not None and not -1 <= args.build <= 1) or (

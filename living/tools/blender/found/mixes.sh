@@ -17,8 +17,12 @@ mkdir -p "$work" "$assets/near" "$assets/far"
 for mix in base woman man elder child; do
   for level in 2 1; do
     body="$work/$mix-body-l$level.glb"
-    if [ "${REUSE_BODIES:-0}" != 1 ] || [ ! -s "$body" ]; then
-      locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset "$mix" --level "$level" >/dev/null
+    outfit_key="${OUTFIT:-none}:${PALETTE:-madder}"
+    cached_key=none:madder
+    if [ -f "$body.outfit" ]; then read -r cached_key < "$body.outfit"; fi
+    if [ "${REUSE_BODIES:-0}" != 1 ] || [ ! -s "$body" ] || [ "$cached_key" != "$outfit_key" ]; then
+      locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset "$mix" --level "$level" --outfit "${OUTFIT:-none}" --palette "${PALETTE:-madder}" >/dev/null
+      echo "$outfit_key" > "$body.outfit"
     fi
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$mix.glb"
     # The intermediate's basename is the VRM title the head embeds.

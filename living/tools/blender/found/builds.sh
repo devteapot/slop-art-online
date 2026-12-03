@@ -19,7 +19,7 @@ for pair in heavy=1 slim=-1; do
   name=${pair%%=*}
   for level in 2 1; do
     body="$work/$name-body-l$level.glb"
-    locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset base --build "${pair#*=}" --level "$level" >/dev/null
+    locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset base --build "${pair#*=}" --level "$level" --outfit "${OUTFIT:-none}" --palette "${PALETTE:-madder}" >/dev/null
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$name.glb"
     # The intermediate's basename is the VRM title the head embeds.
     locked head python3 "$tool/head.py" "$body" "$work/$name-l$level.glb" $([ "$level" = 1 ] && echo --far)

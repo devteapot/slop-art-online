@@ -23,6 +23,9 @@ blender/found/body.py
 blender/found/body_sheet.py
 blender/found/builds.sh
 blender/found/cage.py
+blender/found/clothing.py
+blender/found/cloth_probe.py
+blender/found/cloth_evidence.py
 blender/found/checks.sh
 blender/found/cloth_sheet.py
 blender/found/hair_sheet.py

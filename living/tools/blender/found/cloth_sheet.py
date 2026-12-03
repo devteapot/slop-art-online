@@ -37,6 +37,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from cloth_probe import reach_copy
+import render_lock
 import body_sheet  # noqa: E402
 from body_sheet import ENV, FIGURES, GAP, LABEL, LOOKDEV, ROOT, STRIDE, VIEW, W, WHOLE, Photo, furthest  # noqa: E402
 from head_sheet import sha256  # noqa: E402
@@ -113,6 +115,9 @@ def main():
     parser.add_argument("--body", type=Path, help="the same figures undressed, for the outline on the silhouettes")
     parser.add_argument("--commit", help="generator commit to label (defaults to HEAD)")
     parser.add_argument("--captures", type=Path, help="keep the photographs here; a group already there is not taken again")
+    parser.add_argument("--shirt", type=Path, help="directory with the alternative shirt and trousers at near level")
+    parser.add_argument("--long", type=Path, help="base GLB fitted with long hair, in place of its bob for the nape row")
+    parser.add_argument("--evidence", type=Path, help="measurement JSON containing printed_rows")
     a = parser.parse_args()
     assets = a.assets.resolve()
     undressed = a.body.resolve() if a.body else assets
@@ -122,6 +127,11 @@ def main():
     commit = subprocess.check_output(["git", "rev-parse", "--verify", f"{a.commit or 'HEAD'}^{{commit}}"], cwd=ROOT, text=True).strip()
     sources = {level: [assets / level / f"{name}.glb" for name, _ in FIGURES] for level in ("near", "far")}
     sources["body"] = [undressed / "near" / f"{name}.glb" for name, _ in FIGURES]
+    sources["raised"] = sources["near"]
+    if a.shirt:
+        sources["shirt"] = [a.shirt.resolve() / f.name for f in sources["near"]]
+    if a.long:
+        sources["nape"] = [a.long.resolve(), *sources["near"][1:]]
     for f in sources["near"] + sources["far"] + sources["body"]:
         if not f.is_file() or not f.with_suffix(".face.png").is_file():
             parser.error(f"expected {f} and its .face.png sidecar")
@@ -141,11 +151,16 @@ def main():
                             f"sword_slash@{twist[1]}/front", f"sword_slash@{twist[1]}/135:0"], True, None),
         "reach": ("near", [f"sword_overhead@{over[1]}/front", f"sword_overhead@{over[1]}/135:0", f"wave@{wave[1]}/front"], True, REACH_FRAME),
         "far": ("far", ["idle@1/front", "idle@1/180:0", f"walk@{stride['walk'][0]}/90:0", f"sit_ground@{stride['sit_ground'][0]}/40:0"], True, None),
-        "play": ("near", ["idle@1/near@0", "idle@1/middle@0"], False, None),
+        "play": ("near", ["idle@1/near@0", "idle@1/middle@0", f"walk@{stride['walk'][0]}/near@180", f"walk@{stride['walk'][0]}/near@90"], False, None),
+        "raised": ("raised", ["two_arm_reach@0.5/front"], True, REACH_FRAME),
         "play-far": ("far", ["idle@1/middle@0"], False, None),
     }
+    if a.shirt:
+        groups["shirt"] = ("shirt", ["idle@1/front"], True, None)
+    if a.long:
+        groups["nape"] = ("nape", ["idle@1/150:0"], True, None)
     if undressed != assets:
-        groups["body"] = ("body", ["idle@1/front", "idle@1/90:0"], True, None)
+        groups["body"] = ("body", ["idle@1/front", "idle@1/90:0", "idle@1/180:0"], True, None)
     reference = "body" if undressed != assets else "still"
     whole = lambda p: p.whole()
     moving = lambda p: p.whole(STRIDE)
@@ -156,9 +171,10 @@ def main():
             ("Whole figures at one scale · idle clip · near level · level orthographic · the orange line is the undressed body", [
                 ("front", "still", 0, whole, WHOLE[0]), ("front · silhouette", "still", 0, "outlined", WHOLE[0]),
                 ("side", "still", 1, whole, WHOLE[0]), ("side · silhouette", "still", 1, "outlined", WHOLE[0]),
-                ("back", "still", 2, whole, WHOLE[0])]),
+                ("back", "still", 2, whole, WHOLE[0]), ("back · silhouette", "still", 2, "outlined", WHOLE[0])]),
             ("The play camera, 58° down · the screen's own pixels", [
                 ("Near", "play", 0, Photo.play, None), ("Middle", "play", 1, Photo.play, None),
+                ("walk · back", "play", 2, Photo.play, None), ("walk · side", "play", 3, Photo.play, None),
                 ("Middle · far level", "play-far", 0, Photo.play, None)]),
             ("Far level · whole figures", [("front", "far", 0, whole, WHOLE[0]), ("back", "far", 1, whole, WHOLE[0])]),
         ],
@@ -174,6 +190,9 @@ def main():
                 ("lower hem · back three-quarter", "still", 3, lambda p: at_height(p, 0.42, 0.56), 0.56),
                 ("shoe tops · front", "still", 0, feet, 0.5), ("shoe tops · side", "still", 1, feet, 0.5)]),
             ("Motion · where cloth fails first · near level", [
+                ("both arms overhead", "raised", 0, reaching, REACH[0]),
+                ("lap · sit", "motion", 4, lambda p: at_height(p, .32, .62), .62),
+                ("thigh hem · run", "motion", 2, lambda p: at_height(p, .44, .68), .68),
                 (f"sword_overhead @{over[1]} s · arm {over[2]}°", "reach", 0, reaching, REACH[0]),
                 ("sword_overhead · same frame · back three-quarter", "reach", 1, reaching, REACH[0]),
                 (f"wave @{wave[1]} s · arm {wave[2]}°", "reach", 2, reaching, REACH[0]),
@@ -190,6 +209,11 @@ def main():
         ],
     }
 
+    if a.shirt:
+        pages[""].append(("Shirt and trousers · woad palette", [("front", "shirt", 0, whole, WHOLE[0])]))
+    if a.long:
+        pages["-edges"][0][1].append(("nape · long hair on base", "nape", 0, lambda p: p.under_crown(.50, .09), .50))
+    evidence = json.loads(a.evidence.read_text()) if a.evidence else {}
     (ROOT / ".local").mkdir(exist_ok=True)
     manifest = []
     with tempfile.TemporaryDirectory(prefix="cloth-sheet-", dir=VIEW) as staged, \
@@ -204,6 +228,9 @@ def main():
                 for part in (f, f.with_suffix(".face.png")):
                     shutil.copyfile(part, staged / level / part.name)
                 copies[level].append(staged / level / f.name)
+        with render_lock.shared("clothing sheet two-arm reach copies"):
+            for f in copies["raised"]:
+                reach_copy(f, f)
         for group, (level, group_shots, ortho, frame) in groups.items():
             if not (captures / group / "done").is_file():
                 shutil.rmtree(captures / group, ignore_errors=True)
@@ -224,36 +251,40 @@ def main():
                 photos[key] = Photo(captures / group / name, index)
             return photos[key]
 
-        for suffix, sections in pages.items():
-            output = a.output.with_name(a.output.stem + suffix + ".png")
-            sheet = Image.new("RGB", (GAP + len(FIGURES) * pitch, 16000), (28, 30, 34))
-            draw = ImageDraw.Draw(sheet)
-            y = GAP
-            for title, rows in sections:
-                draw.text((GAP, y + 5), title, font=header, fill="white")
-                y += 32
-                for label, group, index, make, metres in rows:
-                    level, group_shots, ortho, frame = groups[group]
-                    tall = 0
-                    for column, (name, shown) in enumerate(FIGURES):
-                        taken = photo(group, name, index)
-                        if make == "outlined":
-                            tile, box = outlined(taken, photo(reference, name, index))
-                        else:
-                            tile, box = make(taken)
-                        x = GAP + column * pitch
-                        draw.text((x + 3, y + 5), f"{shown} · {label}"[:38], font=font, fill="white")
-                        sheet.paste(tile, (x, y + LABEL))
-                        tall = max(tall, tile.height)
-                        manifest.append({
-                            "page": output.name, "figure": shown, "view": label, "level": level, "shot": group_shots[index],
-                            "projection": "level orthographic" if ortho else "play camera", "capture_px_per_m": taken.scale,
-                            "tile_metres_across": metres, "crop_px": list(box), "sheet_xy_px": [x, y + LABEL],
-                        })
-                    y += tall + LABEL + GAP
-            output.parent.mkdir(parents=True, exist_ok=True)
-            sheet.crop((0, 0, sheet.width, y)).save(output)
-            print(f"Wrote {output}")
+        with render_lock.shared("clothing sheet composition"):
+            for suffix, sections in pages.items():
+                output = a.output.with_name(a.output.stem + suffix + ".png")
+                sheet = Image.new("RGB", (GAP + len(FIGURES) * pitch, 16000), (28, 30, 34))
+                draw = ImageDraw.Draw(sheet)
+                y = GAP
+                for line in evidence.get("printed_rows", []):
+                    draw.text((GAP, y), line, font=font, fill="white")
+                    y += 20
+                for title, rows in sections:
+                    draw.text((GAP, y + 5), title, font=header, fill="white")
+                    y += 32
+                    for label, group, index, make, metres in rows:
+                        level, group_shots, ortho, frame = groups[group]
+                        tall = 0
+                        for column, (name, shown) in enumerate(FIGURES):
+                            taken = photo(group, name, index)
+                            if make == "outlined":
+                                tile, box = outlined(taken, photo(reference, name, index))
+                            else:
+                                tile, box = make(taken)
+                            x = GAP + column * pitch
+                            draw.text((x + 3, y + 5), f"{shown} · {label}"[:38], font=font, fill="white")
+                            sheet.paste(tile, (x, y + LABEL))
+                            tall = max(tall, tile.height)
+                            manifest.append({
+                                "page": output.name, "figure": shown, "view": label, "level": level, "shot": group_shots[index],
+                                "projection": "level orthographic" if ortho else "play camera", "capture_px_per_m": taken.scale,
+                                "tile_metres_across": metres, "crop_px": list(box), "sheet_xy_px": [x, y + LABEL],
+                            })
+                        y += tall + LABEL + GAP
+                output.parent.mkdir(parents=True, exist_ok=True)
+                sheet.crop((0, 0, sheet.width, y)).save(output)
+                print(f"Wrote {output}")
     record = {
         "commit": commit,
         "light": {"scene": "look-dev (lookdev_shoot.py's characters stage)", "LIVING_GAME_VIEW_ENV": ENV} | LOOKDEV,
@@ -261,6 +292,8 @@ def main():
         "inputs_sha256": {f"{f.parent.name}/{f.name}": sha256(f) for f in sources["near"] + sources["far"]},
         "frames": {"sword_overhead arm": over, "wave arm": wave, "sword_slash twist": twist} | {f"{clip} thigh": v for clip, v in stride.items()},
         "tiles": manifest,
+        "measurements": evidence,
+        "variant_sha256": {group: {f.name: sha256(f) for f in sources[group]} for group in ("shirt", "nape") if group in sources},
     }
     a.output.with_suffix(".json").write_text(json.dumps(record, indent=2) + "\n")
     print(f"Wrote {a.output.with_suffix('.json')}")
