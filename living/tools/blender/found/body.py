@@ -12,7 +12,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
-from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, FN, MORPHS, NT, NTOR, full, srgb, topology
+from cage import ARM, ARMALPHA, BASE, CHILD_ARM, CHILD_LEG, ELDER_ARM, FN, MORPHS, NT, NTOR, full, srgb, topology
 from merge_primitives import append_accessor, read_accessor, read_glb, write_glb
 
 PRESETS = {
@@ -260,7 +260,7 @@ def generate(args):
         node = doc["nodes"][i]
         n = node["name"].split("_")[-1]
         if n == "UpperArm":
-            node["scale"] = [ARM * (1 - CHILD_ARM * child)] * 3
+            node["scale"] = [ARM * (1 - CHILD_ARM * child) * (1 - ELDER_ARM * mix.get("Age_Elder", 0))] * 3
         elif n == "UpperLeg" and child:
             node["scale"] = [1 - CHILD_LEG * child] * 3
     elder = mix.get("Age_Elder", 0)
