@@ -35,7 +35,7 @@
 //! look-dev's 1.4 and 3.6 m/s with their clips' own lengths.
 //!
 //! `LIVING_GAME_FEET=<file>` writes, every frame, where your character's toes and ankles (an
-//! animal's paw tips: `LIVING_GAME_PLAYER=beast:wolf` in look-dev) are and the ground under them, the hips' place (`hips_at`), the clip that shows most and, through `anim.rs`, the shared phase and
+//! animal's paw tips: `LIVING_GAME_PLAYER=beast:wolf` in look-dev) are and the ground under them, the hips' place (`hips_at`), the head's pitch (`head_pitch`), the clip that shows most and, through `anim.rs`, the shared phase and
 //! each foot's marker contact (JSON lines), for measuring foot slide
 //! (`living/tools/foot_slide.py`) and checking markers.
 
@@ -828,6 +828,14 @@ fn record(
             "hips_at": at[0].and_then(|b| bones.get(b).ok()).map(|(_, g)| g.translation().to_array()),
             "chest_yaw": bone_yaw(at[1]),
             "head_yaw": bone_yaw(at[2]),
+            // The head's pitch as drawn (degrees above level, + up), the gaze that clip levelling
+            // sets (docs/CHARACTERS.md, "The head's level"): the elevation of the face's forward,
+            // the bone's −Z as in the file (VRM 0.x faces −Z; +Z, the yaws' axis, is the back of
+            // the head, whose elevation is the pitch negated).
+            "head_pitch": at[2].and_then(|b| bones.get(b).ok()).map(|(_, g)| {
+                let f = g.rotation() * Vec3::NEG_Z;
+                f.y.atan2(f.x.hypot(f.z)).to_degrees()
+            }),
             "id": id,
             "look": look.filter(|_| is_me),
             "heading": mine.and_then(|(_, h)| h).map(|h| h.to_degrees()),
