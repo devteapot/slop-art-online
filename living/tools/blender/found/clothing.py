@@ -137,7 +137,7 @@ def garment_weights(key, anchor, point, outfit, original):
             # fold below it. Keep the medial gusset with that waistband.
             share = np.interp(abs(point[0]), [0.016, 0.055, 0.10], [0.12, 0.76, 0.98])
             if anchor[2] in (0, 1, 2, 3):
-                share *= 0.30
+                share *= 0.10
             if anchor[1] == 2:
                 share = 0.32 + 0.68 * share
             return {f"J_Bip_{side}_UpperLeg": share, "J_Bip_C_Hips": 1 - share}
@@ -163,12 +163,19 @@ def tailor(v, anchors, outfit):
         center = np.mean(ring, axis=0)
         for q, p in enumerate(ring):
             if r < 3:
-                if outfit == "shirt" and r == 1:
-                    # At a rolled edge the extra subdivision loop otherwise
-                    # preserves the polygon cage's outer hip corner.
-                    arc = abs(math.sin(q*2*math.pi/NT))
-                    p[:2] += 0.55 * arc**2 * (v["T",0,q] + v["T",2,q] - 2*p)[:2]
-                    p[2] += 0.031*arc**4
+                if outfit == "shirt" and r in (0, 1):
+                    angle = q * math.tau / NT
+                    lateral = math.sin(angle)
+                    p[0] += 0.006 * lateral**3
+                    if r == 1:
+                        # The longer front and back tails turn up at the side
+                        # vent. Ease the rolled edge around the polygonal hip.
+                        arc = abs(lateral)
+                        curvature = v["T", 0, q] + v["T", 2, q] - 2 * p
+                        p[:2] += 0.67 * arc**2 * curvature[:2]
+                        p[2] += 0.060 * arc**4 - 0.031 * (1 - arc**2)
+                        depth = p[1] - center[1]
+                        p[1] += 0.006 * depth / max(abs(depth), 0.01) * (1 - arc**2)
                 continue
             lateral = abs(math.sin(q * 2 * math.pi / NT))
             side_ease = ease * (1 - lateral**4) if r <= 7 else ease
@@ -246,6 +253,7 @@ def tailor(v, anchors, outfit):
             travel = v[tag, r + 1, q] - v[anchor]
             if name == "shirthem":
                 radial[0] *= 0.8
+                radial[1] *= 1 - math.sin(q * math.tau / NT)**2
             if name in ("belt", "shirthem"):
                 side_arc = abs(math.sin(q * 2 * math.pi / NT))
                 radial[0] *= 1 - side_arc ** 3
@@ -259,3 +267,37 @@ def tailor(v, anchors, outfit):
         p += 0.09 * (lower - p)
         p[:2] += radial[:2] * 0.025
         v[key] = p
+
+
+def fit_shirt_vent(points, js, ws, names, reference, poses):
+    """Shape the right hip vent over the body's walking arc with the binding held at the waist."""
+    from mathutils.bvhtree import BVHTree
+
+    body, faces, body_js, body_ws = reference
+    trunk = np.array([name.endswith(("_UpperLeg", "_Hips", "_Spine", "_Chest")) for name in names])
+    faces = faces[trunk[body_js[:, 0]][faces].all(axis=1)]
+    surface = BVHTree.FromPolygons(body.tolist(), faces.tolist(), all_triangles=True)
+
+    def smoothstep(x):
+        x = np.clip(x, 0, 1)
+        return x*x*(3-2*x)
+
+    x, y = points[:, 0], points[:, 1]
+    strength = smoothstep((x - 0.07)/0.04) * smoothstep((y - 0.76)/0.065) * smoothstep((1.03 - y)/0.055)
+    offsets = np.zeros_like(points)
+    for i in np.flatnonzero(strength * trunk[js[:, 0]]):
+        near, _, k, distance = surface.find_nearest(points[i], 0.06)
+        if near is None:
+            continue
+        tri = faces[k]
+        a, b, c = body[tri]
+        u, v = np.linalg.lstsq(np.array([b-a, c-a]).T, np.asarray(near)-a, rcond=None)[0]
+        barycentric = np.array([1-u-v, u, v])
+        body_matrices = np.einsum("ij,tijkl->tikl", body_ws[tri], poses[:, body_js[tri]])
+        body_pose = np.einsum("i,tijk,ik->tj", barycentric, body_matrices,
+                              np.column_stack((body[tri], np.ones(3))))
+        fabric = np.einsum("j,tjkl->tkl", ws[i], poses[:, js[i]])
+        fitted = np.linalg.solve(fabric, body_pose[..., None])[:, :3, 0].mean(axis=0)
+        delta = strength[i] * (fitted - points[i])
+        offsets[i] = delta * min(1.0, 0.008 / max(np.linalg.norm(delta), 1e-10))
+    return offsets
