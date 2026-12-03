@@ -315,6 +315,15 @@ So the `seen_stock` difference is the sweep-order noise of the comparison itself
 | `die_unseen` | `census` | `census` +1 | pk | none | per death | one row |
 | `set_player` | `line_seen` (`by_observer_shown`, the old character, both values) | deletes them | `by_observer_shown` | the person's `my_experience` (already moved) | per join with another character | ≤ 64 rows per person |
 
+## 8. Acceptance rule for 216 performance changes (the general coordinator, 2026-12-03)
+
+**Any change claimed to make the 216 gate case faster includes a short 216 relay run on X925 in its acceptance, before merge.** Five minutes with the full fixture, compared with the current main under the same recipe, is enough. The run must be made with every check law off (`regard_cache_check` and the other `*_check` laws), and its report states ticks/s, p99 and steps over 25 ms per minute beside main's.
+
+- **Micro-measures don't count as this run.** An A725 micro-measure, or a fixture with no player input load, doesn't stand in for it.
+- **Check-law runs don't count either.** A run with a check law on recomputes every cached answer, so its rate says nothing about the change. If such a run reads far below main's rate, the report names the number, and the law-off run settles it before merge.
+
+**Why:** `tick-tail-hotpath` was merged (main `4224f6cc9`) on an A725 micro-measure with no player input load. Its only 30-minute 216 relay run had `regard_cache_check` on and read 0.89 ticks/s. That number wasn't reported or followed up. The first law-off 216 window on main `4224f6cc9` read 41.6 and 43.5 ticks/s (relay arm, p99 about 50 ms, 35–40% of steps over 25 ms from the first minute), against 59.83 on main `ac5350370` with the same recipe (`~/slop-evidence/gate216-ticktail-20261203.tar.zst`, `~/slop-evidence/tick-tail-safety-20261203.tar.zst` `relay-30m-check/battle-viewers.json`). A bisect against the det-active-players merge (`51830c857`) follows.
+
 ## Evidence
 
 - **Runs:** `~/slop-growth-diag/out/runs/{long-relay,long-main,long-relayfix,smoke-main}/`. Each holds `prof.jsonl`, `spans.json`, `ticks.json`, `mem.jsonl`, `cores.jsonl`, `ticks-watch.csv` (the marker), `battle-viewers.json` and the replica's module logs. Plus `out/driver.log` and the server logs.
