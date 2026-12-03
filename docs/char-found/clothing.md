@@ -1,6 +1,6 @@
 # Character foundation · clothing
 
-The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). This page holds the stage's baseline, the rubric proposed for it and the plan for the first garment. Nothing of the garment is built yet: the session that made the baseline ended here (2026-12-03), and the next one starts from this page.
+The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). Iteration 1 adds a vented tunic and a shirt with trousers. Its motion checks found exposed skin and leggings crossing the tunic. [Iteration 1 and its evidence](#iteration-1).
 
 ## Baseline
 
@@ -14,17 +14,17 @@ Today's singlet and shorts are paint, not garments. They are material tags (`top
 - **The edges and the motion:** the neckline, the sleeves and armpits, the waist, the lower hem at the thigh and the shoe tops, close up. Then the frames where cloth fails first: the arm at its highest (`sword_overhead`, `wave`), the widest stride of walk and run, the ground sit, the furthest twist of `sword_slash`; and the far level's walk and sit.
 - **The light** is the look-dev scene's, as for the [body](body.md#baseline). The [lineup](lineup.png) is the body stage's last: taken again for this baseline, it came out the same file, byte for byte.
 
-## Rubric, proposed
+## Agreed rubric
 
-Five criteria of 20; a pass at 80 with none below 14, as for the other stages. The critic has not yet agreed it.
+Neon scored the placeholder 40/100 (design 3, fit 9, motion 10, craft 4, far 14). The pass is 80/100 with a floor of 14/20 on every criterion.
 
-1. **Design and silhouette:** the outfit reads as clothes and as a person's standing at Middle in the play camera; the silhouette differs from the undressed body where a garment should.
-2. **Fit across the figures:** the five mixes and the two builds at rest; no clipping, no skin showing through, no garment floating off the body; collars against the hair at the nape.
-3. **Deformation in motion:** the arm at its highest, the widest strides, the ground sit and the twist; hems hold their shape, nothing pokes through, strain inside the garment's bands.
-4. **Toon craft:** hems, folds, trim and palette in the look-dev light, against the head's and hair's bar.
-5. **Far parity and budget:** the far level keeps the outfit's read; counts within +25% of the hair stage.
+1. Design and silhouette. Judge separation of tunic, belt, leggings and shoes at level and Middle, including breaks outside the undressed outline.
+2. Fit. Preserve each figure's identity under the ease. Inspect the long hairstyle and ponytail against the collar.
+3. Motion. Target zero near skin vertices outside the garment. Inspect garment strain and the centre of the skirt for webbing and pinching.
+4. Toon craft. Inspect hull lines at hems and belt steps, double lines, blobs and cel shadows on folds.
+5. Far parity and budget. Judge the far garment alongside near, with the per-figure counts and +25% flags on the sheet.
 
-## The first garment: a belted tunic over leggings
+## Baseline proposal for the first garment
 
 One plain villager's outfit of our own design: a short-sleeved tunic to the upper thigh, a belt, close leggings and the shoes there are.
 
@@ -72,3 +72,32 @@ python3 living/tools/blender/found/cloth_sheet.py \
 ```
 
 [cloth_sheet.py](../../living/tools/blender/found/cloth_sheet.py) runs the game six times (still, motion, the reach with its taller frame, far, play, play at the far level) and takes the [render lock](hair.md#regenerating) for each; with `--body DIR` it photographs the undressed figures once more for the outline. Its photographs and tiles are [body_sheet.py](../../living/tools/blender/found/body_sheet.py)'s.
+
+
+## Iteration 1
+
+Generator `d98db9699`. [Figures and budget](cloth-1.png) · [Edges and motion](cloth-1-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-1.json) · [Measured poses and checks](evidence/cloth-session-1.json).
+
+The madder tunic has two separate thigh panels, each with a turned hem and a slit at the front and back centre. Each follows its own thigh. Sleeve ease and the blouse above the sash scale with the local morphed ring. The woad shirt and trousers use the same fitted sleeves, belt, leggings and shoes, with the skirt panels removed. The final row of the figures sheet shows this alternative on all seven figures. Each export selects its own cloth, trim, hose and leather swatches through a palette.
+
+Run the existing mixes and builds scripts with `OUTFIT=tunic PALETTE=madder` or `OUTFIT=shirt PALETTE=woad`, specifying distinct asset and work directories. The same choices are available per figure through body.py's `--outfit` and `--palette` (`madder`, `woad`, `moss`). The default is `--outfit none`.
+
+**Rig and repeats.** Both dressed outfits passed checks.sh on seven figures at two levels. Each tunic export has 82 joints, 87 takes, 15 facial expressions and matching hand fits. All 1,218 clip comparisons returned 0.00° and 0.0 cm. Independent repeats of the tunic and undressed GLBs and face sidecars matched byte for byte. All 14 undressed GLBs matched the body-stage hashes, and the walk and run shoulder percentiles matched the body-stage evidence. The elder's undressed near run p05 is still 0.7013.
+
+**Budget.** The tunic adds 2,048 triangles near and 512 far per figure. All 14 exports retain 12 materials, two embedded textures and one sidecar each. The largest triangle increases are 4.96% near and 4.35% far.
+
+**Motion.** These are maximum distinct outside vertices in one sampled pose across the seven figures. The probe counts skin (including the neck) against the tunic and trim, and leggings against the lower tunic separately.
+
+| Pose | Skin near | Skin far | Leggings near | Leggings far |
+|---|---:|---:|---:|---:|
+| Walk | 134 | 69 | 0 | 0 |
+| Run | 73 | 42 | 0 | 2 |
+| Ground sit | 0 | 0 | 82 | 47 |
+| Sword slash | 182 | 93 | 0 | 3 |
+| Both arms overhead | 0 | 0 | 0 | 0 |
+
+[cloth_probe.py](../../living/tools/blender/found/cloth_probe.py) applies the export's morphs, skin weights and joint transforms at 13 sample times per take (nearest authored key per channel) and one symmetric reach. It registers vertices within 4 cm under a garment triangle at bind and tests their signed position against that triangle at the sample. It also finds fresh triangle crossings in Blender's BVH and counts their outside vertices. The union removes duplicates. The known-answer test covers a single crossing, a fully inside triangle and a registered triangle emerging completely. The measurements cover the sampled poses. The diagnostic reach exists only on the sheet's staged copies.
+
+For a probe run, invoke Blender with `-b -t 3 --python-exit-code 1 -P living/tools/blender/found/cloth_probe.py -- FIGURE.glb OUTPUT.json` through render_lock.py. Omitting both paths after `--` runs the selftest alone. The sheets take `--body` for the outline, `--long` for a long-haired base GLB, `--shirt` for the shirt's near directory and `--evidence` for the printed measurements. The long-haired base uses the tunic body and the regular head and hands steps, with `--hair long` on the head step.
+
+**Open for review.** Skin exceeds the zero-near target on the woman, man, elder, child and heavy. All seven have leggings outside the panels in the ground sit. The elder's near seated skirt-hem p95 reaches 2.02 times its resting edge length. The short sleeves leave the elder's and slim figure's inner elbows exposed. The original man's side-nape waviness and the seated shin–ankle graze remain open. The leggings cover the lower legs but do not change their separation.
