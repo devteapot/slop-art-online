@@ -257,12 +257,16 @@ def positions(P, joints):
             rx *= 1.26 * P["neck"]
             f *= 1.15 * P["neck"]
             b *= 1.15 * P["neck"]
-        # Ease the rib cage forward and settle the shoulder girdle into the back curve.
-        bend = {"chest": 0.35, "sh": 0.75, "nb": 0.95, "neck": 1.10}.get(g, 0.0)
+        # Ease the rib cage forward and settle the shoulder girdle into the back curve. The chest's
+        # rings lean ring by ring: one step for the whole chest pressed its top ring up under the
+        # shoulders' first, a corner at the shoulder blades.
+        bend = {"sh": 0.75, "nb": 0.95, "neck": 1.10}.get(g, 0.0)
+        if g == "chest":
+            bend = (0.20, 0.40, 0.58)[k - 5]
         st = -P["stoop"] * bend
         if 3 <= k <= 12:
             # A long curve from the waist to the base of the neck: a peak under the neck reads as a hump.
-            b += P["stoop"] * (0.04, 0.27, 0.62, 0.90, 1.06, 1.11, 1.07, 0.93, 0.70, 0.40)[k - 3]
+            b += P["stoop"] * (0.04, 0.20, 0.60, 0.90, 1.14, 1.27, 1.15, 0.93, 0.70, 0.40)[k - 3]
         if g in ("chest", "sh"):
             f -= P["stoop"] * 0.32
         for j in range(NT):
