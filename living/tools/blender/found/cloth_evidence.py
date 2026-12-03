@@ -35,6 +35,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--trials", type=Path, help="sampled fit experiments and the first iteration's contacts")
     parser.add_argument("--shirt", type=Path, help="checked alternate garments, near and far")
+    parser.add_argument("--shirt-repeat", type=Path, help="independent repeat of the alternate garment")
     a = parser.parse_args()
     baseline = read(a.baseline)["inputs_sha256"]
     body_stage = read(a.baseline.parent / "evidence/body-session-2.json")["checks"]
@@ -80,6 +81,11 @@ def main():
             figures[key]["shirt_checks_exit_zero"] = shirt_checks
             figures[key]["shirt_budget_flags"] = [field for field in ("triangles","materials","embedded_textures","sidecar_textures")
                                                   if shirt[field] > 1.25*original[field]]
+            if a.shirt_repeat:
+                first, second = a.shirt / key, a.shirt_repeat / key
+                equal = all(sha(first.with_suffix(s)) == sha(second.with_suffix(s)) for s in (".glb",".face.png"))
+                assert equal, key
+                figures[key]["repeat_bytes_equal"]["shirt"] = equal
             probe_dir = a.work / "shirt-probe"
             if probe_dir.is_dir():
                 shirt_probe = read(probe_dir / f"{level}-{name}.json")
