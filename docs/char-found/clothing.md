@@ -295,3 +295,20 @@ A trial that cut the skirt horizontally gave a straighter binding but stretched 
 | Man, elder | 42,114 / 11,806 | 47,378 / 13,214 | 45,058 / 12,542 |
 
 All 14 tunic exports passed skeleton, hand, strain and clip checks. Each has 82 joints, 15 expressions, 12 materials, two embedded textures and a face sidecar. Each played 87 clips. All 1,218 clip comparisons gave 0.00° and 0.0 cm. Independent tunic repeats matched every GLB and sidecar byte for byte. All 14 regenerated shirts and all 14 undressed figures matched their previously checked exports, including their sidecars. The matching shirts carry the iteration 4 clip and motion evidence. The undressed shoulder strain matches the body stage. Maximum triangle growth remains 12.75% for the tunic and 7.13% for the shirt.
+
+## Result and open list
+
+Neon scored iteration 5 at 82/100 and passed the stage: 16 design, 16 fit, 17 motion, 15 craft and 18 far, with no criterion below the floor of 14. The scores across the session were 40 (baseline), 61, 69, 76, 79 and 82. The stage merged into main as `2a261192f` on 2026-12-03.
+
+The play preview's tarball dresses base, woman and elder in the madder tunic and man and child in the moss shirt. These are the two outfit and palette pairs verified on all five mixes at the pass. Woad and the other pairings have no iteration 5 verification.
+
+**Open, not scheduled.** These become the next character stage's brief after the owner has seen the clothed characters in play-test 12; the owner's reaction sets their order.
+
+- The man's short front pleat tip shows above the forward thigh in the run.
+- The gold border widens into uneven wedges where it crosses the centre overlap.
+- A faint seam bleed shows at the bottom of the belt on the base figure's back.
+- In the ground sit, the pelvis-weighted centre facing hangs vertically below the seat (elder, child, slim).
+- On the front lineup, the facing's gold lower edge and the gap between the thighs read together as a pale vertical slit (base, woman, man, elder). Neon judged it acceptable for play: from the 58° Near camera, only a 1×2 px gold fleck over a hem notch of about 2 px shows, and it disappears at Middle.
+- One lower-layer vertex each on the near child and slim in the ground sit, where the lower leg meets the thigh.
+- Carried over from the body stage: the man's side nape, the exposed inner elbows of the elder and slim, and the seated shin–ankle graze.
+- With the runtime arm clearance (`arm_clear.py`, main `4ff25c4c6`), the man's forearm meets the tunic's thigh surface in the sit (24 vertices at frame 438), and the woman's hand meets the shirt's hip and thigh in the slash (80 vertices at frame 49). Neither enters the closed skin. A wide, rigid legwear weighted entirely to UpperLeg would count as thigh for the clearance; spot-check such outfits with `arm_clear.py`.
