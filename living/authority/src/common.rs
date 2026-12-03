@@ -1998,10 +1998,39 @@ fn chronicle_newest(ctx: &ReducerContext, now: u64) -> Vec<Chronicle> {
     chronicle_newest_full(ctx, now)
 }
 
+/// Per-tick bystander wake counts, recorded only while profiling (`tick_meta`).
+#[derive(Clone, Copy, Default)]
+pub struct TickBystanderStats {
+    pub due: u32,
+    pub woken: u32,
+    pub cadence: u32,
+    pub imm: u32,
+    pub def: u32,
+}
+
 thread_local! {
     /// Bystanders' wakes (docs/BATTLE_SCALE.md, fix 3): when each was last woken by what it saw,
     /// and when a wake held back since is due.
     static BYSTANDER: RefCell<std::collections::HashMap<u32, (u64, Option<u64>)>> = RefCell::new(std::collections::HashMap::new());
+    static TICK_BW: std::cell::Cell<TickBystanderStats> = const { std::cell::Cell::new(TickBystanderStats { due: 0, woken: 0, cadence: 0, imm: 0, def: 0 }) };
+}
+
+pub fn reset_tick_bystander_stats() {
+    TICK_BW.with(|s| s.set(TickBystanderStats::default()));
+}
+
+pub fn take_tick_bystander_stats() -> TickBystanderStats {
+    TICK_BW.with(|s| s.replace(TickBystanderStats::default()))
+}
+
+fn note_bw(f: impl FnOnce(&mut TickBystanderStats)) {
+    if PROFILE.with(|p| p.get()) {
+        TICK_BW.with(|s| {
+            let mut v = s.get();
+            f(&mut v);
+            s.set(v);
+        });
+    }
 }
 
 /// Wake `id`, a bystander of what it just saw (not party to it): at once unless it was woken by
@@ -2014,10 +2043,12 @@ pub fn wake_bystander(ctx: &ReducerContext, id: u32, now: u64) {
     // "Part B"): off, one on the combat cadence turns to it at its own next cadence evaluation.
     if !l.fighter_bystander_wakes && on_cadence(ctx, id, now) {
         diag(|| "wake:fighter_left_to_cadence", 1);
+        note_bw(|s| s.cadence += 1);
         return;
     }
     let ms = l.witness_wake_ms as u64;
     if ms == 0 {
+        note_bw(|s| s.imm += 1);
         wake(ctx, id);
         return;
     }
@@ -2033,8 +2064,10 @@ pub fn wake_bystander(ctx: &ReducerContext, id: u32, now: u64) {
         }
     });
     if now_wake {
+        note_bw(|s| s.imm += 1);
         wake(ctx, id);
     } else {
+        note_bw(|s| s.def += 1);
         diag(|| "wake:deferred", 1);
     }
 }
@@ -2062,6 +2095,7 @@ pub fn due_bystander_wakes(ctx: &ReducerContext, now: u64, tick: u64) {
     // turn depends on the tick count alone, the same in every build ("Wake order").
     let mut due = due;
     due.sort_unstable();
+    note_bw(|s| s.due += due.len() as u32);
     let start = wake_rotation(tick, due.len());
     if laws(ctx).det_clock && !due.is_empty() {
         log::info!("det wakes tick={tick} due={due:?} start={start}");
@@ -2071,9 +2105,11 @@ pub fn due_bystander_wakes(ctx: &ReducerContext, now: u64, tick: u64) {
     for id in due {
         if to_cadence && on_cadence(ctx, id, now) {
             diag(|| "wake:fighter_left_to_cadence", 1);
+            note_bw(|s| s.cadence += 1);
             continue;
         }
         diag(|| "wake:due", 1);
+        note_bw(|s| s.woken += 1);
         wake(ctx, id);
     }
 }

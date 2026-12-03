@@ -584,6 +584,7 @@ pub fn forget(ctx: &ReducerContext, id: u32) {
     if let Some(e) = VIEWERS.with(|v| v.borrow_mut().remove(&id)) {
         unnear(id, &e.near);
     }
+    let _detail = common::detail_span("frame.forget_lines");
     release_lines(ctx, id);
 }
 
@@ -1760,6 +1761,7 @@ fn release_lines(ctx: &ReducerContext, id: u32) {
 /// character of that person lives (the death screen). So `line_seen` holds at most
 /// [`LINES_SHOWN`] rows per person, not per character ever played (growth-fix, 2026-11-23).
 pub fn forget_lines(ctx: &ReducerContext, id: u32) {
+    let _detail = common::detail_span("frame.clear_lines");
     for shown in [false, true] {
         for l in ctx.db.line_seen().by_observer_shown().filter((id, shown)).map(|l| l.id).collect::<Vec<_>>() {
             ctx.db.line_seen().id().delete(l);
@@ -1781,6 +1783,7 @@ pub fn lines_resync(ctx: &ReducerContext, who: Identity, character: Option<u32>)
     if !common::laws(ctx).lines_table_on {
         return 0;
     }
+    let _detail = common::detail_span("frame.lines_resync");
     for r in ctx.db.experience_copy().viewer().filter(who).collect::<Vec<_>>() {
         ctx.db.experience_copy().id().delete(r.id);
     }

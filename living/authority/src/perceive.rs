@@ -156,6 +156,7 @@ fn percept_doer(ctx: &ReducerContext, observer: &Character, id: u32, now: u64) -
 /// now), else as a stranger by their kind and stage.
 #[allow(clippy::too_many_arguments)]
 pub fn witnessed_owned(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subject: u32, owner: u32, owned: &str, template: &str, salience: f32, exclude: &[u32]) {
+    let _detail = common::detail_span("perceive.witnessed_owned");
     witnessed_as(ctx, now, at, kind, subject, owner, template, salience, exclude, Some(owned))
 }
 
@@ -220,6 +221,7 @@ fn witnessed_as(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subj
 /// The sight rule and the labels are `witnessed`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn witnessed_shot(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subject: u32, object: u32, seen: &str, unseen: &str, salience: f32, exclude: &[u32]) {
+    let _detail = common::detail_span("perceive.witnessed_shot");
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);

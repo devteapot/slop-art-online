@@ -2416,6 +2416,7 @@ impl<'a> Ev<'a> {
             };
             let text = format!("You notice a {kind}{wide}{by}, {dist:.0} tiles {}.", direction(at, pos));
             // Whose it is, only as the line names them (house-owner-label).
+            let _percept = common::detail_span("noticed.percept");
             crate::perceive::percept_owned(self.ctx, &self.me, now, "saw", if whose.is_some() { *owner } else { 0 }, 0, pos, text, 0.35);
         }
         self.finish_counted_remains(now, at, counted);
@@ -2435,6 +2436,7 @@ impl<'a> Ev<'a> {
             }
             let (_, pos, dist, _) = nearest;
             let text = living_rules::remains::counted_line(&groups, (*dist, direction(at, *pos)));
+            let _percept = common::detail_span("noticed.percept");
             crate::perceive::percept_seen(self.ctx, &self.me, now, "saw", 0, 0, *pos, text, 0.8, false);
         }
     }
@@ -2443,6 +2445,7 @@ impl<'a> Ev<'a> {
         let label = common::label_for(self.ctx, &self.me, owner);
         let direction = direction(self.at, pos);
         let text = format!("You notice a remains — the remains of {label}, {dist:.0} tiles {direction}.");
+        let _percept = common::detail_span("noticed.percept");
         crate::perceive::percept_seen(self.ctx, &self.me, self.now, "saw", owner, 0, pos, text, 0.8, false);
     }
 

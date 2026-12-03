@@ -43,6 +43,9 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
     let k_tick = k.tick;
     common::set_profiling(k.profile);
     common::set_profile_detail(k.profile && common::laws(ctx).profile_detail);
+    if common::profiling() {
+        common::reset_tick_bystander_stats();
+    }
     let _timer = common::span("tick");
 
     // 1. Steering updates that are due (events and cadence of moving bodies).
@@ -93,20 +96,28 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
     common::due_bystander_wakes(ctx, now, k_tick);
     drop(due_wakes);
     let mut done = HashSet::new();
+    let (mut wakes_eval, mut wakes_fight, mut wakes_calm, mut wakes_rounds) = (0u32, 0u32, 0u32, 0u32);
     for _ in 0..3 {
         let wakes: Vec<u32> = ctx.db.wake().iter().map(|w| w.id).collect();
         if wakes.is_empty() {
             break;
         }
+        wakes_rounds += 1;
         common::diag(|| "wake:round", 1);
         for id in wakes {
             ctx.db.wake().id().delete(id);
             if done.insert(id) {
+                wakes_eval += 1;
                 common::diag(|| "eval:wake", 1);
                 // While profiling with detail: woken evaluations of those in a fight (on the
                 // combat cadence) apart from the rest.
                 let _detail = if common::profiling() {
                     let fighting = ctx.db.mind_state().id().find(id).is_some_and(|m| m.fast_until >= now);
+                    if fighting {
+                        wakes_fight += 1;
+                    } else {
+                        wakes_calm += 1;
+                    }
                     common::diag(move || if fighting { "eval:wake:fight" } else { "eval:wake:calm" }, 1);
                     common::detail_span(if fighting { "wake.eval.fight" } else { "wake.eval.calm" })
                 } else {
@@ -124,9 +135,12 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
     let every = common::laws(ctx).combat_every_ticks();
     let turn = cadence_turn(k_tick, every);
     let fighting: Vec<u32> = ctx.db.mind_state().fast_until().filter(now..).map(|m| m.id).filter(|id| (turn[(*id as u64 % every) as usize] + k_tick) % every == 0).collect();
+    let combat_due = fighting.len() as u32;
+    let mut combat_eval = 0u32;
     common::diag(|| "eval:combat_due", fighting.len() as u64);
     for id in fighting {
         if done.insert(id) {
+            combat_eval += 1;
             common::diag(|| "eval:combat", 1);
             // While profiling with detail: each cadence evaluation (docs/COMBAT_PHASE.md).
             let _detail = common::detail_span("eval.combat");
@@ -153,8 +167,10 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
     drop(phase);
     let phase = common::span("tick.slots");
     let slot_ids: Vec<u32> = ctx.db.mind_state().slot().filter(slot).map(|m| m.id).collect();
+    let mut slots_eval = 0u32;
     for id in slot_ids {
         if done.insert(id) {
+            slots_eval += 1;
             common::diag(|| "eval:slot", 1);
             // While profiling with detail: each slot evaluation, fighters' apart (docs/COMBAT_PHASE.md).
             let _detail = if common::profiling() {
@@ -182,6 +198,28 @@ pub fn tick(ctx: &ReducerContext, _t: TickTimer) -> Result<(), String> {
         }
     }
     ctx.db.clock().id().update(k);
+    if common::profiling() {
+        let bw = common::take_tick_bystander_stats();
+        log::info!(
+            "tick_meta tick={} start_us={} now_ms={} motions={} bw_due={} bw_woken={} bw_cadence={} bw_imm={} bw_def={} wakes={} wakes_fight={} wakes_calm={} wakes_rounds={} combat_due={} combat_eval={} slots_eval={}",
+            k_tick,
+            ctx.timestamp.to_micros_since_unix_epoch(),
+            now,
+            motions,
+            bw.due,
+            bw.woken,
+            bw.cadence,
+            bw.imm,
+            bw.def,
+            wakes_eval,
+            wakes_fight,
+            wakes_calm,
+            wakes_rounds,
+            combat_due,
+            combat_eval,
+            slots_eval,
+        );
+    }
     if det {
         crate::det::trace(ctx, k_tick);
         crate::det::stop_at(ctx, k_tick, common::laws(ctx).det_stop);
