@@ -1,6 +1,6 @@
 # Character foundation · clothing
 
-The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). The generator has a split riding tunic with a lined apron, and a short shirt with trousers. [Iteration 2](#iteration-2) records the current fit across the seven figures.
+The clothing stage of the [character foundation](README.md), after the [head](head.md), the [hair](hair.md) and the [body](body.md). The generator has a pleated tunic over leggings and a vented shirt over trousers. The [iteration 5 sheet](cloth-5.png) shows both outfits on the seven figures.
 
 ## Baseline
 
@@ -205,7 +205,7 @@ The undressed cells give peak hand and forearm vertices and the first zero-based
 
 ## Iteration 4 — skirt binding, centre facing and shirt tails
 
-The generator is `e2ef29ee0`. The photographed tree is `3223d0ac1`, which merges the arm-clearance client from main at `4ff25c4c6`. The renderer used asset set `57513442ed24`. Its own-clips GLB and clip metadata are byte-identical to the iteration 3 set `49f8c5b91ac4`. [Figures and budget](cloth-4.png) · [Edges and motion](cloth-4-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-4.json) · [Checks, fit trials and pose samples](evidence/cloth-session-4.json).
+The generator is `e2ef29ee0`. The photographed tree is `3223d0ac1`, which merges the arm-clearance client from main at `4ff25c4c6`. The renderer used asset set `57513442ed24`. Its own-clips GLB and clip metadata are byte-identical to the iteration 3 set `49f8c5b91ac4`. [Figures and budget](cloth-4.png) · [Edges and motion](cloth-4-edges.png) · [Lineup at iteration 4](https://github.com/devteapot/slop-art-online/blob/2bc4f59a7/docs/char-found/lineup.png) · [Tile manifest](cloth-4.json) · [Checks, fit trials and pose samples](evidence/cloth-session-4.json).
 
 Four short pleats follow their own thigh around a recessed front and back facing. The facing closes the standing centre and carries the centre binding on the pelvis. The side binding is cut on the subdivided thigh surface. Its back curves away from the hanging fingers, and the rear pleats face outward in the renderer. The far mesh ends the binding before its medial tip. The longer curved binding in an earlier far trial reached 1.125× at the elder’s seated hem and added one leggings contact on the heavy. A deeper wrap and broader centre folds introduced contacts in walk and run.
 
@@ -276,3 +276,22 @@ The undressed cells give peak hand and forearm vertices and the first zero-based
 | Heavy shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | Slim tunic | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | Slim shirt | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+
+## Iteration 5 — woven tunic border and elder collar
+
+Neon scored iteration 4 at 79/100, with 16 design, 16 fit, 17 motion, 13 craft and 17 far. The tunic generator changes are `deccdccaa` and `52a43207a`. The latter is the photographed tree. [Figures and budget](cloth-5.png) · [Edges and motion](cloth-5-edges.png) · [Lineup](lineup.png) · [Tile manifest](cloth-5.json) · [Checks and pose samples](evidence/cloth-session-5.json).
+
+The near front leaves turn inward at the tip, and the free pleat ends finish 13 mm higher on the base cage. The far leaves keep their original fit to clear the woman’s left hand at 0.6167 s in the slash. The gold border follows the lower edges of the panels and centre facing, sampled separately from the front and back of each standing figure. Each export writes its cloth and trim colours into a spare strip of the existing face atlas. The binding uses the existing skin weights and triangles at both detail levels. The rear pleats and their identity morphs blend toward the facing normal at their inner edges. On the elder, the collar retains its seated clearance and its front shading follows the slope of the upper chest.
+
+A trial that cut the skirt horizontally gave a straighter binding but stretched the seated hem and introduced lower-layer contacts. Bringing the collar inward caused up to 13 neck crossings in the elder’s ground sit. Moving the rear facing outward introduced lower-layer crossings in the run. Lowering its binding by 22 mm also added crossings in the walk and run. The trial measurements are included in the evidence JSON.
+
+
+**Motion and counts.** Every sampled tunic skin and lower-layer count matched iteration 4, including every sit and slash sample on all seven figures at both levels. Garment-caused skin crossings were zero. The only lower-layer contacts were one vertex each on the near child and slim in the ground sit. The pose-matched intrinsic counts also reproduced the [iteration 4 tables](#iteration-4--skirt-binding-centre-facing-and-shirt-tails). The elder's near seated hem measured 0.953× at p05 and 1.046× at p95. The gold is widest where the front leaves overlap the centre facing. A shaded rear fold remains in back three-quarter. The running man still shows a short pleat tip in profile above his forward thigh.
+
+| Figures | Body and hair near / far | Tunic near / far | Moss shirt near / far |
+|---|---:|---:|---:|
+| Base, child, heavy, slim | 42,402 / 11,886 | 47,666 / 13,294 | 45,346 / 12,622 |
+| Woman | 41,302 / 11,762 | 46,566 / 13,170 | 44,246 / 12,498 |
+| Man, elder | 42,114 / 11,806 | 47,378 / 13,214 | 45,058 / 12,542 |
+
+All 14 tunic exports passed skeleton, hand, strain and clip checks. Each has 82 joints, 15 expressions, 12 materials, two embedded textures and a face sidecar. Each played 87 clips. All 1,218 clip comparisons gave 0.00° and 0.0 cm. Independent tunic repeats matched every GLB and sidecar byte for byte. All 14 regenerated shirts and all 14 undressed figures matched their previously checked exports, including their sidecars. The matching shirts carry the iteration 4 clip and motion evidence. The undressed shoulder strain matches the body stage. Maximum triangle growth remains 12.75% for the tunic and 7.13% for the shirt.
