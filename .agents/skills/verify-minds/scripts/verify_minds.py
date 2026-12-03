@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -536,7 +537,7 @@ def basic_case(run, case):
                                      if 'decided: gather' in e['text'] or 'did not work out: gather' in e['text'] or f'#{rid}' in e['text']],
                               'outcome of the act at a resource id', 90)
             # A resolved target is labelled by its kind ("gather → boulder (+1 stone)").
-            assert not any(f'no #{rid} in sight' in e['text'] for e in told), [e['text'] for e in told]
+            assert not any(f'no #{rid} in sight' in e['text'] or 'not in sight' in e['text'] for e in told), [e['text'] for e in told]
             assert any('You did what you had decided: gather' in e['text'] for e in told), [e['text'] for e in told]
     elif case == 'prune':
         assert all('teleport' not in r['graph'] for r in routines)
@@ -919,6 +920,68 @@ def answers_case(run):
     outcomes = [e['text'] for e in run.private(f'SELECT * FROM experience WHERE observer = {actor}', 'actor-experiences') if e['kind'] == 'act']
     return {'status': 'pass', 'offer': offer['id'], 'record': rec['id'], 'record_status': declined[0]['status'],
             'proposer_told': told[0]['text'], 'outcomes': outcomes[-4:], 'deliberations_with_ids': len(with_ids)}
+
+
+@case('bond-decline')
+def bond_decline_case(run):
+    """A real mind declines an incoming bond offer and withdraws its own outgoing bond offer
+    through deliberate acts (`decline` with `"bond": id`), while seeing an unknown suitor only
+    by its perceived label (no leaked stranger name; prompt parity)."""
+    run.harness('launch')
+    run.harness('doctor')
+    # Spawn two fresh well-fed strangers so neither knows the other's name and hunger is low.
+    before = {c['id'] for c in run.sql('SELECT id FROM character', 'chars-before')}
+    run.admin('spawn_crowd', 2, True)
+    spawned = sorted(
+        [c for c in run.sql('SELECT id, name FROM character', 'chars-after') if c['id'] not in before],
+        key=lambda c: c['id'],
+    )
+    actor, other = spawned[0]['id'], spawned[1]['id']
+    other_name = spawned[1]['name']
+    run.admin('set_behavior', other, json.dumps({'wait': 180}))
+    run.admin('set_behavior', actor, json.dumps({'wait': 180}))
+    run.admin('place_near', other, actor)
+
+    # 1. Stranger `other` offers to start a family with `actor`.
+    run.admin('mind_act', other, [json.dumps({'do': 'conceive', 'target': {'id': actor}})], 'verify-minds')
+    bo = run.wait(lambda: [o for o in run.private('SELECT * FROM bond_offer', 'bond-in') if o['from'] == other and o['to'] == actor], 'incoming bond offer', 30)[0]
+
+    decline_reply = basic_reply(acts=[{'do': 'decline', 'target': {'id': other}, 'bond': bo['id']}])
+    withdraw_reply = basic_reply(acts=[{'do': 'decline', 'target': {'id': other}}])
+    script = {
+        'replies': {
+            'think': {'thought': 'I will handle this family offer.', 'intend': ['decline'], 'say': None},
+            'deliberate': basic_reply(),
+        },
+        'rules': [
+            {'purpose': 'deliberate', 'contains': f'(bond {bo["id"]})', 'reply': decline_reply, 'times': 1},
+            {'purpose': 'deliberate', 'contains': 'decline toward them to withdraw', 'reply': withdraw_reply, 'times': 1},
+        ],
+    }
+    models = model(run, script)
+    run.start(models, [actor])
+    # Wait for mind to decline `bo` (bond() already requested deliberation for `actor`).
+    run.wait(lambda: not [o for o in run.private('SELECT * FROM bond_offer', 'bond-in-after') if o['id'] == bo['id']], 'mind declined incoming bond offer', 90)
+    told_dec = run.wait(lambda: [e for e in run.private(f'SELECT * FROM experience WHERE observer = {other}', 'maker-told') if e['kind'] == 'record' and 'declined your offer to start a family.' in e['text']], 'maker told of decline', 30)
+
+    # Verify prompt parity on the incoming offer deliberation: shows bond id, does NOT leak stranger name.
+    sent = [e for e in shared.rows(run.directory / 'fake-requests.jsonl') if e['purpose'] == 'deliberate']
+    in_reqs = [json.dumps(e) for e in sent if re.search(r'\\"bond\\": ?%d\b' % bo['id'], json.dumps(e))]
+    assert in_reqs, 'deliberation scene included the incoming bond id'
+    assert all(other_name not in r for r in in_reqs), f'stranger real name {other_name!r} leaked into mind prompt!'
+
+    # 2. Now `actor` makes an outgoing bond offer to `other`, deliberates, and withdraws it via a deliberate act.
+    run.admin('mind_act', actor, [json.dumps({'do': 'conceive', 'target': {'id': other}})], 'verify-minds')
+    bo2 = run.wait(lambda: [o for o in run.private('SELECT * FROM bond_offer', 'bond-out') if o['from'] == actor and o['to'] == other], 'outgoing bond offer', 30)[0]
+    run.request(actor, 'withdraw-bond')
+    run.wait(lambda: not [o for o in run.private('SELECT * FROM bond_offer', 'bond-out-after') if o['id'] == bo2['id']], 'mind withdrew outgoing bond offer', 90)
+    told_wd = run.wait(lambda: [e for e in run.private(f'SELECT * FROM experience WHERE observer = {other}', 'receiver-told') if e['kind'] == 'record' and 'withdrew their offer to start a family.' in e['text']], 'receiver told of withdraw', 30)
+    sent2 = [e for e in shared.rows(run.directory / 'fake-requests.jsonl') if e['purpose'] == 'deliberate']
+    out_reqs = [json.dumps(e) for e in sent2 if re.search(r'\\"bond\\": ?%d\b' % bo2['id'], json.dumps(e))]
+    assert out_reqs, 'deliberation scene included the outgoing bond id'
+    assert all(other_name not in r for r in out_reqs), f'stranger real name {other_name!r} leaked into withdraw prompt!'
+    return {'status': 'pass', 'bond_declined': bo['id'], 'maker_told': told_dec[0]['text'],
+            'bond_withdrawn': bo2['id'], 'receiver_told': told_wd[0]['text'], 'no_stranger_leak': True}
 
 
 def _direction_word(a, b):
@@ -4871,6 +4934,425 @@ def seen_remains_case(run):
     }
     return {'status': 'pass' if all(checks.values()) else 'fail', 'checks': checks,
             'field_ids': sorted(field.values()), 'scene_structures': structures}
+
+
+@case('prompts')
+def prompts_case(run):
+    """Under `prompt_parity`, minds' prompts omit or degrade what a player cannot perceive:
+    others' hunger (seen or unseen), private rhythm, structure contents, and sub-windup `about to
+    release` timing — while keeping the mind's own state and a bond offer made to it (its player
+    sees that in `my_bond_offers`)."""
+    import difflib
+
+    run.harness('launch')
+    run.harness('doctor')
+    spots = wall_spots(run)
+    rhythm_ids = {r['id'] for r in run.private('SELECT id FROM rhythm', 'rhythm-ids')}
+    sex_map = {r['id']: r['sex'] for r in run.private('SELECT id, sex FROM sex', 'sex-rows')}
+    people = sorted(run.sql("SELECT * FROM character WHERE kind = 'person'", 'people'), key=lambda p: p['id'])
+    adults = [p for p in people if p['ai'] and p['alive'] and p['stage'] == 2]
+    actor = next((p['id'] for p in adults if p['id'] in rhythm_ids), adults[0]['id'])
+    actor_sex = sex_map.get(actor)
+    suitor = next((p['id'] for p in adults if p['id'] != actor and sex_map.get(p['id']) != actor_sex),
+                  next(p['id'] for p in adults if p['id'] != actor))
+    for who in (actor, suitor):
+        run.admin('set_behavior', who, json.dumps({'wait': 300}))
+    run.admin('place_at', actor, *spots['eye'])
+    run.admin('place_at', suitor, *spots['open'])
+    # Spawn two starving strangers while paused so their forager graph never eats their starting berries.
+    before = {r['id'] for r in run.sql('SELECT id FROM character', 'before-starve')}
+    run.admin('set_paused', True)
+    try:
+        run.admin('set_world_law', 'spawn_hunger', '95.0')
+        try:
+            run.admin('spawn_crowd', 2, True)
+        finally:
+            run.admin('set_world_law', 'spawn_hunger', '25.0')
+        starving_seen, starving_unseen = sorted(r['id'] for r in run.sql('SELECT id FROM character', 'after-starve') if r['id'] not in before)
+        for who in (starving_seen, starving_unseen):
+            run.admin('set_behavior', who, json.dumps({'wait': 300}))
+    finally:
+        run.admin('set_paused', False)
+    run.admin('place_at', starving_seen, *spots['open'])
+    run.admin('place_at', starving_unseen, *spots['hidden'])
+    # Place a storage structure and a shelter in sight and stage a private bond_offer toward actor.
+    run.admin('place_structure', actor, 'storage')
+    run.admin('place_structure', suitor, 'shelter')
+    run.admin('grant_items', suitor, 'cooked_meat', 4)
+    run.admin('mind_act', suitor, [json.dumps({'do': 'conceive', 'target': {'id': actor}})], 'verify-prompts')
+    run.wait(lambda: run.private(f'SELECT * FROM bond_offer WHERE to = {actor}', 'bond-offer'), 'bond_offer row', 30)
+
+    script = {'replies': {
+        'think': {'thought': 'I take in what is around me.', 'intend': [], 'say': None},
+        'deliberate': basic_reply({'wait': 300}),
+    }}
+    run.start(model(run, script), [actor])
+
+    requests = lambda: shared.rows(run.directory / 'fake-requests.jsonl')
+    msgs_of = lambda e: [(m.get('role', ''), str(m.get('content', ''))) for m in e['body'].get('messages', [])]
+    find_pair = lambda marker: [
+        (next((c for r, c in msgs_of(e) if r == 'system'), ''),
+         next((c for r, c in msgs_of(e) if r == 'user'), ''))
+        for e in requests()
+        if any(marker in c for _, c in msgs_of(e))
+    ]
+
+    # Phase 1: prompt_parity OFF (shipped default)
+    run.request(actor, 'parity-off')
+    off_pairs = run.wait(lambda: p if len(p := find_pair('verify parity-off')) >= 2 else None, 'parity-off think+deliberate', 75)
+    think_off_sys, think_off_user = off_pairs[0]
+    delib_off_sys, delib_off_user = off_pairs[1]
+    scene_off = json.loads(scene_part(think_off_user))
+
+    # Phase 2: turn prompt_parity ON and wait for the mind to compile the new script revision.
+    rev_before = run.sql("SELECT revision FROM script WHERE name = 'skills'", 'rev-before')[0]['revision']
+    run.admin('set_world_law', 'prompt_parity', 'true')
+    rev_after = run.wait(lambda: r if (r := run.sql("SELECT revision FROM script WHERE name = 'skills'", 'rev-after')[0]['revision']) > rev_before else None, 'script revision bump', 20)
+    run.wait(lambda: f'rules revision {rev_after}:' in (run.directory / 'mind.log').read_text(errors='replace'), 'mind observed new script revision', 20)
+    run.admin('mind_act', suitor, [json.dumps({'do': 'conceive', 'target': {'id': actor}})], 'verify-prompts-on')
+    run.request(actor, 'parity-on')
+    on_pairs = run.wait(lambda: p if len(p := find_pair('verify parity-on')) >= 2 else None, 'parity-on think+deliberate', 75)
+    think_on_sys, think_on_user = on_pairs[0]
+    delib_on_sys, delib_on_user = on_pairs[1]
+    scene_on = json.loads(scene_part(think_on_user))
+
+    # Confirm both starving characters are genuinely starving in authority vitals.
+    v_seen = run.private(f'SELECT hunger FROM vitals WHERE id = {starving_seen}', 'v-seen')[0]['hunger']
+    v_unseen = run.private(f'SELECT hunger FROM vitals WHERE id = {starving_unseen}', 'v-unseen')[0]['hunger']
+    seen_off = next((c for c in scene_off.get('creatures', []) if c.get('id') == starving_seen), None)
+    seen_on = next((c for c in scene_on.get('creatures', []) if c.get('id') == starving_seen), None)
+    storage_off = [s for s in scene_off.get('structures', []) if s.get('kind') == 'storage']
+    storage_on = [s for s in scene_on.get('structures', []) if s.get('kind') == 'storage']
+
+    diff_text = ''.join(difflib.unified_diff(
+        (think_off_user + '\n---DELIB-SYS---\n' + delib_off_sys).splitlines(keepends=True),
+        (think_on_user + '\n---DELIB-SYS---\n' + delib_on_sys).splitlines(keepends=True),
+        fromfile='prompt_parity=false', tofile='prompt_parity=true', n=2,
+    ))
+    (run.directory / 'prompts-diff.txt').write_text(diff_text)
+    (run.directory / 'prompts-before-after.json').write_text(json.dumps({
+        'off': {'scene': scene_off, 'think_user': think_off_user, 'delib_sys': delib_off_sys},
+        'on': {'scene': scene_on, 'think_user': think_on_user, 'delib_sys': delib_on_sys},
+    }, indent=2))
+
+    checks = {
+        'both staged targets are starving in vitals': v_seen >= 85.0 and v_unseen >= 85.0,
+        'law off: seen starving character leaks starving in looks': bool(seen_off and 'starving' in seen_off.get('looks', '')),
+        'law off: rhythm appears in persona': 'Your days: you usually rise about' in think_off_user,
+        'law off: bond_offer appears in scene': 'to start a family' in json.dumps(scene_off.get('you', {})),
+        'law off: storage exposes contents in scene': bool(storage_off) and any('contents' in s for s in storage_off),
+        'law off: deliberate grammar mentions about to release, bedtime, suitor':
+            all(w in delib_off_sys for w in ('about to release', '"bedtime"', '"suitor"', '"courted"')),
+        'law on: seen starving character omits hunger/starving from looks':
+            bool(seen_on) and 'starving' not in seen_on.get('looks', '') and 'hungry' not in seen_on.get('looks', ''),
+        'law on: unseen starving character absent from scene and prompt':
+            all(c.get('id') != starving_unseen for c in scene_on.get('creatures', []))
+            and f'#{starving_unseen}' not in think_on_user,
+        'law on: mind keeps its own hunger and felt body':
+            'hunger' in scene_on.get('you', {}) and 'How your body feels:' in think_on_user,
+        'law on: private rhythm omitted from persona': 'Your days: you usually rise about' not in think_on_user,
+        'law on: a bond offer to the mind stays in its scene (as my_bond_offers shows its player)':
+            'to start a family' in json.dumps(scene_on.get('you', {})),
+        'law on: storage contents omitted from scene': bool(storage_on) and all('contents' not in s for s in storage_on),
+        'law on: deliberate grammar degrades about to release and omits private rhythm terms, keeps suitor/courted':
+            'winding up' in delib_on_sys
+            and all(w not in delib_on_sys for w in ('about to release', '"bedtime"', '"evening"', '"work_hours"'))
+            and all(w in delib_on_sys for w in ('"suitor"', '"courted"')),
+    }
+    return {'status': 'pass' if all(checks.values()) else 'fail', 'checks': checks,
+            'actor': actor, 'starving_seen': starving_seen, 'starving_unseen': starving_unseen}
+
+
+# ---- the learned-body pilot's plumbing (docs/NEURAL_BODY.md, "Built (pilot plumbing)") ----------
+
+def _http(path, body=None, token=None):
+    """A call or SQL over HTTP as `token` (None: anonymous): (status, text)."""
+    req = urllib.request.Request(shared.STDB_URL + path, data=json.dumps(body).encode() if body is not None else (b'' if path == '/v1/identity' else None),
+                                 method='POST' if body is not None or path == '/v1/identity' else 'GET')
+    req.add_header('Content-Type', 'application/json')
+    if token:
+        req.add_header('Authorization', f'Bearer {token}')
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def _fresh_identity():
+    code, text = _http('/v1/identity')
+    assert code == 200, (code, text)
+    v = json.loads(text)
+    return v['identity'], v['token']
+
+
+def _sql_as(run, token, query):
+    """Rows of `query` as `token`, or the refusal's text."""
+    req = urllib.request.Request(f'{shared.STDB_URL}/v1/database/{run.db}/sql', data=query.encode(), method='POST')
+    if token:
+        req.add_header('Authorization', f'Bearer {token}')
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            out = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.read().decode()
+    res = out[0]
+    names = [c['name']['some'] if isinstance(c['name'], dict) else c['name'] for c in res['schema']['elements']]
+    return [dict(zip(names, row)) for row in res['rows']]
+
+
+@case('delegate-body')
+def delegate_body_case(run):
+    """The learned-body pilot's plumbing (docs/NEURAL_BODY.md, "Built (pilot plumbing)"), with the
+    scripted placeholder policy and no model for the body:
+
+    - **Law off (as shipped):** a graph with a `delegate` leaf, a brief and a body session are refused
+      in the law's words, and nothing is written.
+    - **The brief** (`mind_body_brief`, law on): refused truthfully for a wrong revision, an unknown
+      goal, an out-of-range value, a lifetime past the law, and a target the character does not
+      perceive (the same words for a hidden creature and an id that does not exist), and for a caller
+      that does not control the character; the accepted brief holds revision 1.
+    - **The player input path** (over HTTP, fresh identities): no session, no input; a session bound by
+      `body_open` (epoch 1) moves its character with `human_move` while the leaf is delegated, is
+      refused a skill outside the leaf's scope, reads its own character's `my_body` and none of the
+      private body rows; a new `body_open` (epoch 2) fences the first identity; a session left without
+      beats lapses (its character stands; its next input is refused as lapsed).
+    - **The worker** (`living-mind body`, the `HoldDistance` placeholder) drives the subject in an
+      R2-heavy-like duel (a spear foe opening with its heavy `attack`, then 2–3 s pauses): the subject
+      moves and uses skills only through the player path (`skill_use.source = body`), its plan is the
+      installed one throughout, and every decision, reply and outcome is captured. A stall past the
+      lease (SIGSTOP) lapses the session and the subject stands; on SIGCONT the worker opens a new
+      epoch with a new identity and inputs resume.
+    - **Read-back:** the owning mind's think prompt shows "# Your body" with the brief and the step."""
+    run.harness('launch')
+    run.harness('doctor')
+    subject, foe = prepare(run)
+    s, f = subject['id'], foe['id']
+    result = {'subject': s, 'foe': f}
+    admin_token = re.findall(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', subprocess.run([str(ROOT / 'living/tools/stdb'), 'login', 'show', '--token'], cwd=ROOT, capture_output=True, text=True, check=True, timeout=20).stdout)[0]
+
+    class Out:
+        def __init__(self, code, text):
+            self.returncode, self.stdout, self.stderr = (0 if code == 200 else code), text, ''
+
+    def stdb(reducer, *args):
+        # The owner's call over HTTP (the reply's words kept in the run's log, never the token).
+        code, text = _http(f'/v1/database/{run.db}/call/{reducer}', list(args), admin_token)
+        run.note(f'owner {reducer}{json.dumps(args)} -> {code} {text.strip()[:300]}')
+        return Out(code, text)
+    ident = lambda i: {'__identity__': i if i.startswith('0x') else '0x' + i}
+    brief = lambda **kw: {'some': {**{'goal': 'engage', 'target': 0, 'stance': 'even', 'risk': 0.5, 'style': 0.5, 'ttl_s': 120.0, 'rationale': 'keep the spear distance', 'traits': [0.3, -0.2]}, **kw}}
+    graph = {'first': [{'delegate': {'goal': 'engage', 'target': {'id': f}, 'skills': ['strike', 'dodge'], 'exit': {'health': {'below': 15}}}}, {'wait': 5}]}
+    law_words = 'the body_delegate_on law is off'
+    checks = {}
+    # Law off: everything refused, nothing written.
+    out = stdb('set_behavior', s, json.dumps(graph))
+    checks['law_off_graph_refused'] = out.returncode != 0 and 'a `delegate` leaf cannot be installed' in out.stdout + out.stderr
+    out = stdb('mind_body_brief', s, 0, brief(target=f))
+    checks['law_off_brief_refused'] = out.returncode != 0 and law_words in out.stdout + out.stderr
+    checks['law_off_nothing_written'] = not run.private(f'SELECT * FROM body_brief WHERE actor = {s}', 'brief-off') and not run.private(f'SELECT * FROM body_slot WHERE actor = {s}', 'slot-off')
+    try:
+        run.admin('set_world_law', 'body_delegate_on', 'true')
+        assert own_laws(lambda q: run.sql(q, 'world-law')).get('body_delegate_on') == 'true'
+        # The duel's ground: an open line, 3 m apart; spears; the foe's heavy opening and pauses.
+        line = open_line(run, 14)
+        run.admin('place_at', s, *line[4])
+        run.admin('place_at', f, *line[7])
+        for who in (s, f):
+            run.admin('grant_items', who, 'spear', 1)
+            run.admin('admin_set_vitals', who, 100.0)
+        run.admin('grant_know_how', f, 'wound_tending')
+        pause = {'first': [{'if': {'cond': {'chance': 0.5}, 'then': {'wait': 2}}}, {'wait': 3}]}
+        foe_graph = {'first': [{'seq': [{'do': {'skill': 'attack', 'target': {'id': s}}},
+                                         {'if': {'cond': {'health': {'below': 70}}, 'then': {'first': [{'seq': [{'do': {'skill': 'heal', 'target': 'self'}}, pause]}, pause]}, 'else': pause}}]}]}
+        run.admin('set_behavior', f, json.dumps({'wait': 120}))
+        # A hidden creature: an adult far from the subject (not perceived).
+        far = next(c for c in run.sql("SELECT * FROM character WHERE kind = 'person'", 'people-far') if c['alive'] and c['id'] not in (s, f))
+        # The subject's plan: the delegated step (installed now the law holds).
+        out = stdb('set_behavior', s, json.dumps(graph))
+        checks['law_on_graph_installed'] = out.returncode == 0
+        run.wait(lambda: run.private(f'SELECT * FROM body_slot WHERE actor = {s}', 'slot-on'), 'the delegated leaf in body_slot', 20)
+        slot = run.private(f'SELECT * FROM body_slot WHERE actor = {s}', 'slot-on')[0]
+        checks['slot_names_target_and_scope'] = slot['target'] == f and slot['skills'] == ['strike', 'dodge'] and slot['goal'] == 'engage' and slot['role'] == 'person'
+        # The brief's refusals, then one accepted.
+        refusals = {}
+        for name, args, words in [
+            ('revision', (s, 5, brief(target=f)), 'the brief is at revision 0, not 5'),
+            ('goal', (s, 0, brief(goal='dance')), "a brief's goal is one of engage, hold, withdraw"),
+            ('risk', (s, 0, brief(risk=1.5)), "a brief's risk is a number from 0 to 1"),
+            ('ttl', (s, 0, brief(ttl_s=99999.0)), 'a brief lasts from 1 to 300 seconds'),
+            ('traits_range', (s, 0, brief(traits=[1.5])), "a brief's traits are numbers from -1 to 1"),
+            ('traits_count', (s, 0, brief(traits=[0.0] * 9)), 'a brief has at most 8 traits'),
+            ('nonexistent', (s, 0, brief(target=4_000_000)), '#4000000 is not someone you perceive now'),
+        ]:
+            out = stdb('mind_body_brief', *args)
+            refusals[name] = {'refused': out.returncode != 0, 'words': words in out.stdout + out.stderr}
+        # The hidden creature: placed far, then the same words as for no one at all.
+        stdb('place_at', far['id'], line[0][0], line[0][1] - 120.0 if line[0][1] > 130 else line[0][1] + 120.0)
+        time.sleep(1.0)
+        hidden_at = run.private(f"SELECT x, y FROM body WHERE id = {far['id']}", 'hidden-at')[0]
+        result['hidden_distance_m'] = round(math.dist((hidden_at['x'], hidden_at['y']), line[4]), 1)
+        out = stdb('mind_body_brief', s, 0, brief(target=far['id']))
+        # Hidden only if it is really far (place_at may put it on the nearest walkable ground).
+        if result['hidden_distance_m'] > 60:
+            refusals['hidden'] = {'refused': out.returncode != 0, 'words': f"#{far['id']} is not someone you perceive now" in out.stdout + out.stderr}
+        else:
+            result['hidden_skipped'] = 'the far creature could not be put out of sight'
+        pid, ptok = _fresh_identity()
+        code, text = _http(f'/v1/database/{run.db}/call/mind_body_brief', [s, 0, brief(target=f)], ptok)
+        refusals['not_controller'] = {'refused': code != 200, 'words': 'not your character' in text}
+        result['brief_refusals'] = refusals
+        checks['brief_refusals_truthful'] = all(r['refused'] and r['words'] for r in refusals.values())
+        out = stdb('mind_body_brief', s, 0, brief(target=f))
+        row = run.private(f'SELECT * FROM body_brief WHERE actor = {s}', 'brief-accepted')
+        checks['brief_accepted'] = out.returncode == 0 and row and row[0]['revision'] == 1 and row[0]['target'] == f and [round(t, 3) for t in row[0]['traits']] == [0.3, -0.2]
+        # The player input path, by hand, with fresh identities.
+        a_id, a_tok = _fresh_identity()
+        call = lambda tok, reducer, args: _http(f'/v1/database/{run.db}/call/{reducer}', args, tok)
+        code, text = call(a_tok, 'human_move', [1.0, 0.0, False])
+        checks['no_session_no_input'] = code != 200 and 'you have no living character' in text
+        stdb('body_open', s, ident(a_id))
+        sess = run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-1')
+        checks['epoch_1_live'] = bool(sess) and sess[0]['epoch'] == 1 and sess[0]['live']
+        # A body row's x, y is its segment's start: where it is now follows its velocity since t_ms.
+        def here(label):
+            b = run.private(f'SELECT x, y, vx, vy, t_ms FROM body WHERE id = {s}', label)[0]
+            dt = max(0.0, (time.time() * 1000 - b['t_ms']) / 1000)
+            return {'x': b['x'] + b['vx'] * dt, 'y': b['y'] + b['vy'] * dt}
+        x0 = here('pos-0')
+        code, text = call(a_tok, 'human_move', [-1.0, 0.0, False])
+        checks['body_input_accepted'] = code == 200
+        # Each probe beats first: the harness's own SQL between probes can take longer than the lease.
+        probes = result.setdefault('probes', {})
+        call(a_tok, 'body_beat', [1])
+        code, text = call(a_tok, 'use_skill', ['block', f, 0.0, 0.0])
+        probes['out_of_scope'] = [code, text[:200]]
+        checks['out_of_scope_refused'] = code != 200 and 'block is not among the skills the plan delegated' in text
+        call(a_tok, 'body_beat', [1])
+        mine = _sql_as(run, a_tok, 'SELECT * FROM my_body')
+        probes['my_body'] = mine if isinstance(mine, str) else [r.get('id') for r in mine]
+        checks['body_reads_its_own_character'] = isinstance(mine, list) and [r['id'] for r in mine] == [s]
+        private = {t: _sql_as(run, a_tok, f'SELECT * FROM {t}') for t in ('body_brief', 'body_slot', 'body_session', 'brain', 'heed_policy')}
+        checks['body_reads_no_private_rows'] = all(not isinstance(v, list) for v in private.values())
+        result['private_as_body'] = {k: (v if isinstance(v, str) else f'{len(v)} rows') for k, v in private.items()}
+        for _ in range(8):
+            call(a_tok, 'body_beat', [1])
+            time.sleep(0.2)
+        x1 = here('pos-1')
+        checks['body_moved_by_input'] = math.dist((x0['x'], x0['y']), (x1['x'], x1['y'])) > 0.5
+        brain = run.private(f'SELECT * FROM brain WHERE id = {s}', 'brain-after-input')[0]
+        checks['plan_kept'] = 'delegate' in brain['graph'] and brain['plan'] != 'moving yourself'
+        b_id, b_tok = _fresh_identity()
+        stdb('body_open', s, ident(b_id))
+        code, text = call(a_tok, 'human_move', [1.0, 0.0, False])
+        probes['old_epoch'] = [code, text[:200]]
+        # The older identity holds nothing now: it is answered as any identity without a character.
+        checks['old_epoch_fenced'] = code != 200 and 'you have no living character' in text
+        code, text = call(b_tok, 'human_move', [1.0, 0.0, False])
+        probes['epoch_2'] = [code, text[:200]]
+        sess = run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-2')
+        checks['epoch_2_accepted'] = code == 200 and sess[0]['epoch'] == 2
+        time.sleep(1.6)
+        code, text = call(b_tok, 'human_move', [1.0, 0.0, False])
+        sess = run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-lapsed')
+        checks['lapse_refused'] = code != 200 and 'lapsed' in text and not sess[0]['live']
+        time.sleep(0.8)
+        p2 = run.private(f'SELECT x, y, vx, vy FROM body WHERE id = {s}', 'pos-lapsed')[0]
+        checks['lapsed_stands'] = abs(p2['vx']) < 1e-3 and abs(p2['vy']) < 1e-3
+        # The worker in a duel.
+        run.admin('admin_set_vitals', s, 100.0)
+        run.admin('admin_set_vitals', f, 100.0)
+        run.admin('place_at', s, *line[4])
+        run.admin('place_at', f, *line[8])
+        run.admin('set_behavior', f, json.dumps(foe_graph))
+        cap = run.directory / 'capture'
+        env = dict(os.environ, LIVING_ROOT=str(ROOT), LIVING_SERVER=shared.STDB_URL, LIVING_DB=run.db, LIVING_TOKEN=admin_token,
+                   LIVING_BODY_ONLY=str(s), LIVING_BODY_CAPTURE=str(cap), RUST_LOG='info,spacetimedb_sdk=warn')
+        stream = (run.directory / 'body.log').open('a')
+        run.streams.append(stream)
+        worker = subprocess.Popen([str(shared.MIND_BIN), 'body'], cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT)
+        run.processes.append(worker)
+        live_epoch = lambda: [r for r in run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-w') if r['live'] and r['epoch'] >= 3]
+        e3 = run.wait(live_epoch, 'the worker opening epoch 3', 30)[0]
+        uses_q = f'SELECT * FROM skill_use WHERE actor = {s}'
+        start_ms = int(time.time() * 1000)
+        positions = []
+        for i in range(24):
+            positions.append(here('pos-w'))
+            if i % 6 == 5:
+                # Both keep fighting: the foe's death would end the delegated leaf (its target gone).
+                run.admin('admin_set_vitals', f, 100.0)
+                run.admin('admin_set_vitals', s, 100.0)
+            time.sleep(0.5)
+        uses = [u for u in run.private(uses_q, 'uses-duel') if u['at_ms'] >= start_ms]
+        result['duel_uses'] = {src: sum(1 for u in uses if u['source'] == src) for src in {u['source'] for u in uses}}
+        checks['duel_uses_through_player_path'] = bool(uses) and all(u['source'] == 'body' for u in uses)
+        checks['duel_some_accepted'] = any(u['accepted_ms'] for u in uses)
+        checks['duel_moved'] = max(math.dist((p['x'], p['y']), (positions[0]['x'], positions[0]['y'])) for p in positions) > 0.5
+        brain = run.private(f'SELECT * FROM brain WHERE id = {s}', 'brain-duel')[0]
+        checks['duel_plan_kept'] = 'delegate' in brain['graph'] and brain['source'] != 'human'
+        # The stall: past the lease, the session lapses and the subject stands (the foe kept alive, so
+        # the delegated leaf, and with it the slot, stays).
+        run.admin('admin_set_vitals', f, 100.0)
+        run.admin('set_behavior', f, json.dumps({'wait': 120}))
+        worker.send_signal(signal.SIGSTOP)
+        stop_ms = int(time.time() * 1000)
+        time.sleep(2.5)
+        sess = run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-stall')[0]
+        p_stall = run.private(f'SELECT x, y, vx, vy FROM body WHERE id = {s}', 'pos-stall')[0]
+        checks['stall_lapses'] = not sess['live'] and sess['epoch'] == e3['epoch']
+        checks['stall_stands'] = abs(p_stall['vx']) < 1e-3 and abs(p_stall['vy']) < 1e-3
+        late = [u for u in run.private(uses_q, 'uses-stall') if u['source'] == 'body' and u['at_ms'] > stop_ms + 100]
+        checks['stall_no_new_inputs'] = not late
+        worker.send_signal(signal.SIGCONT)
+        resume_ms = int(time.time() * 1000)
+        e4 = run.wait(lambda: [r for r in run.private(f'SELECT * FROM body_session WHERE actor = {s}', 'session-r') if r['live'] and r['epoch'] > e3['epoch']], 'a new epoch after the stall', 30)[0]
+        checks['recovery_new_epoch_new_identity'] = e4['identity'] != e3['identity']
+        time.sleep(8.0)
+        after = [u for u in run.private(uses_q, 'uses-after') if u['source'] == 'body' and u['at_ms'] > resume_ms]
+        moved = here('pos-after')
+        checks['recovery_inputs_resume'] = bool(after) or math.dist((moved['x'], moved['y']), (p_stall['x'], p_stall['y'])) > 0.3
+        # SIGTERM: a background job of a non-interactive shell inherits SIGINT ignored.
+        worker.send_signal(signal.SIGTERM)
+        worker.wait(timeout=10)
+        # The capture: decisions, replies, outcomes; every reply to an old epoch after the resume refused.
+        recs = [json.loads(l) for p in sorted(cap.glob('body-*.jsonl')) for l in p.read_text().splitlines()]
+        kinds = {k: sum(1 for r in recs if r['kind'] == k) for k in {r['kind'] for r in recs}}
+        result['capture'] = kinds
+        checks['capture_has_decisions_replies_outcomes'] = all(kinds.get(k) for k in ('decision', 'reply', 'session'))
+        checks['capture_encoded_fixed_length'] = all(len(r['encoded']) == r['len'] for r in recs if r['kind'] == 'decision')
+        # Cloning data: the flat input is the encoded observation and the memory read; the role and
+        # the policy's version; the traits in the brief; memory reset at each new epoch.
+        layout = next(r for r in recs if r['kind'] == 'layout')
+        decisions = [r for r in recs if r['kind'] == 'decision']
+        checks['capture_flat_is_encoded_and_memory'] = all(len(r['flat']) == layout['encoded'] + layout['memory'] and r['flat'][:r['len']] == r['encoded'] and r['flat'][r['len']:] == r['memory'] for r in decisions)
+        checks['capture_role_version_traits'] = all(r['role'] == 'person' and r['policy_version'] and (r['brief'] is None or len(r['brief']['traits']) == 2) for r in decisions)
+        resets = [r for r in recs if r['kind'] == 'memory']
+        epochs = sorted({r['epoch'] for r in decisions})
+        checks['memory_reset_per_epoch'] = {r['epoch'] for r in resets} >= set(epochs) and all(not any(d['memory'][16:]) for d in decisions if d['seq'] == 1)
+        result['capture_epochs'] = epochs
+        stale = [r for r in recs if r['kind'] == 'reply' and r.get('epoch') == e3['epoch'] and r['wall_ms'] > resume_ms + 200 and r.get('ok')]
+        checks['old_epoch_replies_after_resume_refused'] = not stale
+        # Read-back: the owning mind's think prompt (the real mind with the fake model).
+        script = {'replies': {'think': {'thought': 'I hold.', 'intend': ['wait'], 'say': None}, 'deliberate': basic_reply()}}
+        run.admin('set_behavior', f, json.dumps({'wait': 120}))
+        run.start(model(run, script), [s])
+        run.admin('set_behavior', s, json.dumps({'seq': [{'think': 'I finished my plan. verify body-read'}, graph]}))
+        requests = lambda: [e for e in shared.rows(run.directory / 'fake-requests.jsonl') if e['purpose'] == 'think']
+        msgs = lambda e: {x.get('role'): str(x.get('content', '')) for x in e['body'].get('messages', [])}
+        asked = run.wait(lambda: [msgs(e) for e in requests() if 'verify body-read' in msgs(e).get('user', '')], 'the think prompt', 90)[0]
+        user = asked.get('user', '')
+        (run.directory / 'body-prompt.txt').write_text(user)
+        checks['readback_brief'] = '# Your body' in user and 'What you asked of your body (revision 1): engage' in user
+        result['readback_leaf_shown'] = 'The step of your plan your body carries out now' in user
+    finally:
+        run.admin('set_world_law', 'body_delegate_on', 'false')
+        result['checks'] = checks
+        (run.directory / 'body-checks.json').write_text(json.dumps(result, indent=1))
+    result['checks'] = checks
+    (run.directory / 'body-checks.json').write_text(json.dumps(result, indent=1))
+    failed = [k for k, v in checks.items() if not v]
+    return {'status': 'fail' if failed else 'pass', 'failed': failed, 'checks': len(checks)}
 
 
 def main():

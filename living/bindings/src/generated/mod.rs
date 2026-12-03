@@ -30,6 +30,16 @@ pub mod background_type;
 pub mod belief_in_type;
 pub mod belief_table;
 pub mod belief_type;
+pub mod body_beat_reducer;
+pub mod body_brief_in_type;
+pub mod body_brief_table;
+pub mod body_brief_type;
+pub mod body_close_reducer;
+pub mod body_open_reducer;
+pub mod body_session_table;
+pub mod body_session_type;
+pub mod body_slot_table;
+pub mod body_slot_type;
 pub mod body_table;
 pub mod body_type;
 pub mod bond_offer_table;
@@ -205,6 +215,7 @@ pub mod membership_table;
 pub mod membership_type;
 pub mod mind_act_checked_procedure;
 pub mod mind_act_reducer;
+pub mod mind_body_brief_reducer;
 pub mod mind_consolidated_reducer;
 pub mod mind_cursor_table;
 pub mod mind_cursor_type;
@@ -257,6 +268,7 @@ pub mod my_places_table;
 pub mod my_readiness_table;
 pub mod my_record_type;
 pub mod my_records_table;
+pub mod my_seen_stores_table;
 pub mod my_senses_table;
 pub mod my_senses_v_2_table;
 pub mod my_sex_table;
@@ -350,8 +362,11 @@ pub mod seen_fighter_cue_type;
 pub mod seen_fighters_far_table;
 pub mod seen_fighters_near_table;
 pub mod seen_fighters_table;
+pub mod seen_pasture_table;
 pub mod seen_stock_table;
 pub mod seen_stock_type;
+pub mod seen_store_table;
+pub mod seen_store_type;
 pub mod seen_structures_table;
 pub mod seen_structures_type;
 pub mod seen_throng_table;
@@ -451,6 +466,16 @@ pub use background_type::Background;
 pub use belief_in_type::BeliefIn;
 pub use belief_table::*;
 pub use belief_type::Belief;
+pub use body_beat_reducer::body_beat;
+pub use body_brief_in_type::BodyBriefIn;
+pub use body_brief_table::*;
+pub use body_brief_type::BodyBrief;
+pub use body_close_reducer::body_close;
+pub use body_open_reducer::body_open;
+pub use body_session_table::*;
+pub use body_session_type::BodySession;
+pub use body_slot_table::*;
+pub use body_slot_type::BodySlot;
 pub use body_table::*;
 pub use body_type::Body;
 pub use bond_offer_table::*;
@@ -626,6 +651,7 @@ pub use membership_table::*;
 pub use membership_type::Membership;
 pub use mind_act_checked_procedure::mind_act_checked;
 pub use mind_act_reducer::mind_act;
+pub use mind_body_brief_reducer::mind_body_brief;
 pub use mind_consolidated_reducer::mind_consolidated;
 pub use mind_cursor_table::*;
 pub use mind_cursor_type::MindCursor;
@@ -678,6 +704,7 @@ pub use my_places_table::*;
 pub use my_readiness_table::*;
 pub use my_record_type::MyRecord;
 pub use my_records_table::*;
+pub use my_seen_stores_table::*;
 pub use my_senses_table::*;
 pub use my_senses_v_2_table::*;
 pub use my_sex_table::*;
@@ -771,8 +798,11 @@ pub use seen_fighter_cue_type::SeenFighterCue;
 pub use seen_fighters_far_table::*;
 pub use seen_fighters_near_table::*;
 pub use seen_fighters_table::*;
+pub use seen_pasture_table::*;
 pub use seen_stock_table::*;
 pub use seen_stock_type::SeenStock;
+pub use seen_store_table::*;
+pub use seen_store_type::SeenStore;
 pub use seen_structures_table::*;
 pub use seen_structures_type::SeenStructures;
 pub use seen_throng_table::*;
@@ -861,6 +891,16 @@ pub enum Reducer {
         hp: f32,
     },
     BackfillSex,
+    BodyBeat {
+        epoch: u32,
+    },
+    BodyClose {
+        actor: u32,
+    },
+    BodyOpen {
+        actor: u32,
+        body: __sdk::Identity,
+    },
     ClientConnected,
     ClientDisconnected,
     CoverStep {
@@ -930,6 +970,11 @@ pub enum Reducer {
         actor: u32,
         acts: Vec<String>,
         source: String,
+    },
+    MindBodyBrief {
+        actor: u32,
+        expected: u32,
+        brief: Option<BodyBriefIn>,
     },
     MindConsolidated {
         actor: u32,
@@ -1100,6 +1145,9 @@ impl __sdk::Reducer for Reducer {
         match self {
             Reducer::AdminSetVitals { .. } => "admin_set_vitals",
             Reducer::BackfillSex => "backfill_sex",
+            Reducer::BodyBeat { .. } => "body_beat",
+            Reducer::BodyClose { .. } => "body_close",
+            Reducer::BodyOpen { .. } => "body_open",
             Reducer::ClientConnected => "client_connected",
             Reducer::ClientDisconnected => "client_disconnected",
             Reducer::CoverStep { .. } => "cover_step",
@@ -1121,6 +1169,7 @@ impl __sdk::Reducer for Reducer {
             Reducer::JoinAs { .. } => "join_as",
             Reducer::Kill { .. } => "kill",
             Reducer::MindAct { .. } => "mind_act",
+            Reducer::MindBodyBrief { .. } => "mind_body_brief",
             Reducer::MindConsolidated { .. } => "mind_consolidated",
             Reducer::MindFastDone { .. } => "mind_fast_done",
             Reducer::MindFight { .. } => "mind_fight",
@@ -1173,6 +1222,22 @@ impl __sdk::Reducer for Reducer {
             }
             Reducer::BackfillSex => {
                 __sats::bsatn::to_vec(&backfill_sex_reducer::BackfillSexArgs {})
+            }
+            Reducer::BodyBeat { epoch } => {
+                __sats::bsatn::to_vec(&body_beat_reducer::BodyBeatArgs {
+                    epoch: epoch.clone(),
+                })
+            }
+            Reducer::BodyClose { actor } => {
+                __sats::bsatn::to_vec(&body_close_reducer::BodyCloseArgs {
+                    actor: actor.clone(),
+                })
+            }
+            Reducer::BodyOpen { actor, body } => {
+                __sats::bsatn::to_vec(&body_open_reducer::BodyOpenArgs {
+                    actor: actor.clone(),
+                    body: body.clone(),
+                })
             }
             Reducer::ClientConnected => {
                 __sats::bsatn::to_vec(&client_connected_reducer::ClientConnectedArgs {})
@@ -1271,6 +1336,15 @@ impl __sdk::Reducer for Reducer {
                 actor: actor.clone(),
                 acts: acts.clone(),
                 source: source.clone(),
+            }),
+            Reducer::MindBodyBrief {
+                actor,
+                expected,
+                brief,
+            } => __sats::bsatn::to_vec(&mind_body_brief_reducer::MindBodyBriefArgs {
+                actor: actor.clone(),
+                expected: expected.clone(),
+                brief: brief.clone(),
             }),
             Reducer::MindConsolidated { actor, upto } => {
                 __sats::bsatn::to_vec(&mind_consolidated_reducer::MindConsolidatedArgs {
@@ -1552,6 +1626,9 @@ pub struct DbUpdate {
     background: __sdk::TableUpdate<Background>,
     belief: __sdk::TableUpdate<Belief>,
     body: __sdk::TableUpdate<Body>,
+    body_brief: __sdk::TableUpdate<BodyBrief>,
+    body_session: __sdk::TableUpdate<BodySession>,
+    body_slot: __sdk::TableUpdate<BodySlot>,
     bond_offer: __sdk::TableUpdate<BondOffer>,
     brain: __sdk::TableUpdate<Brain>,
     census: __sdk::TableUpdate<Census>,
@@ -1645,6 +1722,7 @@ pub struct DbUpdate {
     my_places: __sdk::TableUpdate<Place>,
     my_readiness: __sdk::TableUpdate<Readiness>,
     my_records: __sdk::TableUpdate<MyRecord>,
+    my_seen_stores: __sdk::TableUpdate<SeenStore>,
     my_senses: __sdk::TableUpdate<CharacterSenses>,
     my_senses_v_2: __sdk::TableUpdate<AppliedGaze>,
     my_sex: __sdk::TableUpdate<MySex>,
@@ -1689,7 +1767,9 @@ pub struct DbUpdate {
     seen_fighters: __sdk::TableUpdate<Fighter>,
     seen_fighters_far: __sdk::TableUpdate<Fighter>,
     seen_fighters_near: __sdk::TableUpdate<Fighter>,
+    seen_pasture: __sdk::TableUpdate<Pasture>,
     seen_stock: __sdk::TableUpdate<SeenStock>,
+    seen_store: __sdk::TableUpdate<SeenStore>,
     seen_structures: __sdk::TableUpdate<SeenStructures>,
     seen_throng: __sdk::TableUpdate<SeenThrong>,
     settlement: __sdk::TableUpdate<Settlement>,
@@ -1761,6 +1841,15 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "body" => db_update
                     .body
                     .append(body_table::parse_table_update(table_update)?),
+                "body_brief" => db_update
+                    .body_brief
+                    .append(body_brief_table::parse_table_update(table_update)?),
+                "body_session" => db_update
+                    .body_session
+                    .append(body_session_table::parse_table_update(table_update)?),
+                "body_slot" => db_update
+                    .body_slot
+                    .append(body_slot_table::parse_table_update(table_update)?),
                 "bond_offer" => db_update
                     .bond_offer
                     .append(bond_offer_table::parse_table_update(table_update)?),
@@ -2040,6 +2129,9 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "my_records" => db_update
                     .my_records
                     .append(my_records_table::parse_table_update(table_update)?),
+                "my_seen_stores" => db_update
+                    .my_seen_stores
+                    .append(my_seen_stores_table::parse_table_update(table_update)?),
                 "my_senses" => db_update
                     .my_senses
                     .append(my_senses_table::parse_table_update(table_update)?),
@@ -2172,9 +2264,15 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "seen_fighters_near" => db_update
                     .seen_fighters_near
                     .append(seen_fighters_near_table::parse_table_update(table_update)?),
+                "seen_pasture" => db_update
+                    .seen_pasture
+                    .append(seen_pasture_table::parse_table_update(table_update)?),
                 "seen_stock" => db_update
                     .seen_stock
                     .append(seen_stock_table::parse_table_update(table_update)?),
+                "seen_store" => db_update
+                    .seen_store
+                    .append(seen_store_table::parse_table_update(table_update)?),
                 "seen_structures" => db_update
                     .seen_structures
                     .append(seen_structures_table::parse_table_update(table_update)?),
@@ -2318,6 +2416,15 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.body = cache
             .apply_diff_to_table::<Body>("body", &self.body)
             .with_updates_by_pk(|row| &row.id);
+        diff.body_brief = cache
+            .apply_diff_to_table::<BodyBrief>("body_brief", &self.body_brief)
+            .with_updates_by_pk(|row| &row.actor);
+        diff.body_session = cache
+            .apply_diff_to_table::<BodySession>("body_session", &self.body_session)
+            .with_updates_by_pk(|row| &row.actor);
+        diff.body_slot = cache
+            .apply_diff_to_table::<BodySlot>("body_slot", &self.body_slot)
+            .with_updates_by_pk(|row| &row.actor);
         diff.bond_offer = cache
             .apply_diff_to_table::<BondOffer>("bond_offer", &self.bond_offer)
             .with_updates_by_pk(|row| &row.id);
@@ -2618,6 +2725,9 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.seen_stock = cache
             .apply_diff_to_table::<SeenStock>("seen_stock", &self.seen_stock)
             .with_updates_by_pk(|row| &row.id);
+        diff.seen_store = cache
+            .apply_diff_to_table::<SeenStore>("seen_store", &self.seen_store)
+            .with_updates_by_pk(|row| &row.id);
         diff.seen_structures = cache
             .apply_diff_to_table::<SeenStructures>("seen_structures", &self.seen_structures)
             .with_updates_by_pk(|row| &row.id);
@@ -2754,6 +2864,9 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.my_readiness =
             cache.apply_diff_to_table::<Readiness>("my_readiness", &self.my_readiness);
         diff.my_records = cache.apply_diff_to_table::<MyRecord>("my_records", &self.my_records);
+        diff.my_seen_stores = cache
+            .apply_diff_to_table::<SeenStore>("my_seen_stores", &self.my_seen_stores)
+            .with_updates_by_pk(|row| &row.id);
         diff.my_senses = cache
             .apply_diff_to_table::<CharacterSenses>("my_senses", &self.my_senses)
             .with_updates_by_pk(|row| &row.id);
@@ -2798,6 +2911,9 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.seen_fighters_near = cache
             .apply_diff_to_table::<Fighter>("seen_fighters_near", &self.seen_fighters_near)
             .with_updates_by_pk(|row| &row.id);
+        diff.seen_pasture = cache
+            .apply_diff_to_table::<Pasture>("seen_pasture", &self.seen_pasture)
+            .with_updates_by_pk(|row| &row.chunk);
 
         diff
     }
@@ -2840,6 +2956,15 @@ impl __sdk::DbUpdate for DbUpdate {
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "body" => db_update
                     .body
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "body_brief" => db_update
+                    .body_brief
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "body_session" => db_update
+                    .body_session
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "body_slot" => db_update
+                    .body_slot
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "bond_offer" => db_update
                     .bond_offer
@@ -3120,6 +3245,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "my_records" => db_update
                     .my_records
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "my_seen_stores" => db_update
+                    .my_seen_stores
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "my_senses" => db_update
                     .my_senses
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
@@ -3252,8 +3380,14 @@ impl __sdk::DbUpdate for DbUpdate {
                 "seen_fighters_near" => db_update
                     .seen_fighters_near
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "seen_pasture" => db_update
+                    .seen_pasture
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "seen_stock" => db_update
                     .seen_stock
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "seen_store" => db_update
+                    .seen_store
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "seen_structures" => db_update
                     .seen_structures
@@ -3385,6 +3519,15 @@ impl __sdk::DbUpdate for DbUpdate {
                 "body" => db_update
                     .body
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "body_brief" => db_update
+                    .body_brief
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "body_session" => db_update
+                    .body_session
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "body_slot" => db_update
+                    .body_slot
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "bond_offer" => db_update
                     .bond_offer
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -3664,6 +3807,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "my_records" => db_update
                     .my_records
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "my_seen_stores" => db_update
+                    .my_seen_stores
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "my_senses" => db_update
                     .my_senses
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -3796,8 +3942,14 @@ impl __sdk::DbUpdate for DbUpdate {
                 "seen_fighters_near" => db_update
                     .seen_fighters_near
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "seen_pasture" => db_update
+                    .seen_pasture
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "seen_stock" => db_update
                     .seen_stock
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "seen_store" => db_update
+                    .seen_store
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "seen_structures" => db_update
                     .seen_structures
@@ -3907,6 +4059,9 @@ pub struct AppliedDiff<'r> {
     background: __sdk::TableAppliedDiff<'r, Background>,
     belief: __sdk::TableAppliedDiff<'r, Belief>,
     body: __sdk::TableAppliedDiff<'r, Body>,
+    body_brief: __sdk::TableAppliedDiff<'r, BodyBrief>,
+    body_session: __sdk::TableAppliedDiff<'r, BodySession>,
+    body_slot: __sdk::TableAppliedDiff<'r, BodySlot>,
     bond_offer: __sdk::TableAppliedDiff<'r, BondOffer>,
     brain: __sdk::TableAppliedDiff<'r, Brain>,
     census: __sdk::TableAppliedDiff<'r, Census>,
@@ -4000,6 +4155,7 @@ pub struct AppliedDiff<'r> {
     my_places: __sdk::TableAppliedDiff<'r, Place>,
     my_readiness: __sdk::TableAppliedDiff<'r, Readiness>,
     my_records: __sdk::TableAppliedDiff<'r, MyRecord>,
+    my_seen_stores: __sdk::TableAppliedDiff<'r, SeenStore>,
     my_senses: __sdk::TableAppliedDiff<'r, CharacterSenses>,
     my_senses_v_2: __sdk::TableAppliedDiff<'r, AppliedGaze>,
     my_sex: __sdk::TableAppliedDiff<'r, MySex>,
@@ -4044,7 +4200,9 @@ pub struct AppliedDiff<'r> {
     seen_fighters: __sdk::TableAppliedDiff<'r, Fighter>,
     seen_fighters_far: __sdk::TableAppliedDiff<'r, Fighter>,
     seen_fighters_near: __sdk::TableAppliedDiff<'r, Fighter>,
+    seen_pasture: __sdk::TableAppliedDiff<'r, Pasture>,
     seen_stock: __sdk::TableAppliedDiff<'r, SeenStock>,
+    seen_store: __sdk::TableAppliedDiff<'r, SeenStore>,
     seen_structures: __sdk::TableAppliedDiff<'r, SeenStructures>,
     seen_throng: __sdk::TableAppliedDiff<'r, SeenThrong>,
     settlement: __sdk::TableAppliedDiff<'r, Settlement>,
@@ -4105,6 +4263,13 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<Background>("background", &self.background, event);
         callbacks.invoke_table_row_callbacks::<Belief>("belief", &self.belief, event);
         callbacks.invoke_table_row_callbacks::<Body>("body", &self.body, event);
+        callbacks.invoke_table_row_callbacks::<BodyBrief>("body_brief", &self.body_brief, event);
+        callbacks.invoke_table_row_callbacks::<BodySession>(
+            "body_session",
+            &self.body_session,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<BodySlot>("body_slot", &self.body_slot, event);
         callbacks.invoke_table_row_callbacks::<BondOffer>("bond_offer", &self.bond_offer, event);
         callbacks.invoke_table_row_callbacks::<Brain>("brain", &self.brain, event);
         callbacks.invoke_table_row_callbacks::<Census>("census", &self.census, event);
@@ -4310,6 +4475,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             event,
         );
         callbacks.invoke_table_row_callbacks::<MyRecord>("my_records", &self.my_records, event);
+        callbacks.invoke_table_row_callbacks::<SeenStore>(
+            "my_seen_stores",
+            &self.my_seen_stores,
+            event,
+        );
         callbacks.invoke_table_row_callbacks::<CharacterSenses>(
             "my_senses",
             &self.my_senses,
@@ -4442,7 +4612,9 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             &self.seen_fighters_near,
             event,
         );
+        callbacks.invoke_table_row_callbacks::<Pasture>("seen_pasture", &self.seen_pasture, event);
         callbacks.invoke_table_row_callbacks::<SeenStock>("seen_stock", &self.seen_stock, event);
+        callbacks.invoke_table_row_callbacks::<SeenStore>("seen_store", &self.seen_store, event);
         callbacks.invoke_table_row_callbacks::<SeenStructures>(
             "seen_structures",
             &self.seen_structures,
@@ -5154,6 +5326,9 @@ impl __sdk::SpacetimeModule for RemoteModule {
         background_table::register_table(client_cache);
         belief_table::register_table(client_cache);
         body_table::register_table(client_cache);
+        body_brief_table::register_table(client_cache);
+        body_session_table::register_table(client_cache);
+        body_slot_table::register_table(client_cache);
         bond_offer_table::register_table(client_cache);
         brain_table::register_table(client_cache);
         census_table::register_table(client_cache);
@@ -5247,6 +5422,7 @@ impl __sdk::SpacetimeModule for RemoteModule {
         my_places_table::register_table(client_cache);
         my_readiness_table::register_table(client_cache);
         my_records_table::register_table(client_cache);
+        my_seen_stores_table::register_table(client_cache);
         my_senses_table::register_table(client_cache);
         my_senses_v_2_table::register_table(client_cache);
         my_sex_table::register_table(client_cache);
@@ -5291,7 +5467,9 @@ impl __sdk::SpacetimeModule for RemoteModule {
         seen_fighters_table::register_table(client_cache);
         seen_fighters_far_table::register_table(client_cache);
         seen_fighters_near_table::register_table(client_cache);
+        seen_pasture_table::register_table(client_cache);
         seen_stock_table::register_table(client_cache);
+        seen_store_table::register_table(client_cache);
         seen_structures_table::register_table(client_cache);
         seen_throng_table::register_table(client_cache);
         settlement_table::register_table(client_cache);
@@ -5333,6 +5511,9 @@ impl __sdk::SpacetimeModule for RemoteModule {
         "background",
         "belief",
         "body",
+        "body_brief",
+        "body_session",
+        "body_slot",
         "bond_offer",
         "brain",
         "census",
@@ -5426,6 +5607,7 @@ impl __sdk::SpacetimeModule for RemoteModule {
         "my_places",
         "my_readiness",
         "my_records",
+        "my_seen_stores",
         "my_senses",
         "my_senses_v_2",
         "my_sex",
@@ -5470,7 +5652,9 @@ impl __sdk::SpacetimeModule for RemoteModule {
         "seen_fighters",
         "seen_fighters_far",
         "seen_fighters_near",
+        "seen_pasture",
         "seen_stock",
+        "seen_store",
         "seen_structures",
         "seen_throng",
         "settlement",

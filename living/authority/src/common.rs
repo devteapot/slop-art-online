@@ -1369,6 +1369,9 @@ thread_local! {
     /// Bodies written (`body_written`) since the chunk cache's instant began: their cached
     /// position may be older than their row, so [`cached_body_current`] says no for them.
     static WRITTEN: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
+    /// Bumped on every `body_written` or `invalidate_bodies`, so same-tick callers can prove no
+    /// body changed between two reads.
+    static BODY_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn chunk_bodies(ctx: &ReducerContext, chunk: u32, now: u64) -> Rc<Vec<CachedBody>> {
@@ -1392,11 +1395,18 @@ fn chunk_bodies(ctx: &ReducerContext, chunk: u32, now: u64) -> Rc<Vec<CachedBody
 /// Forget cached bodies (after a body is removed or moved to another chunk this instant).
 pub fn invalidate_bodies() {
     CHUNK_BODIES.with(|c| c.borrow_mut().0 = (0, 0));
+    BODY_WRITES.with(|s| s.set(s.get().wrapping_add(1)));
 }
 
 /// A body row was written: a position the chunk cache already holds for it may be older.
 pub fn body_written(id: u32) {
     WRITTEN.with(|w| w.borrow_mut().insert(id));
+    BODY_WRITES.with(|s| s.set(s.get().wrapping_add(1)));
+}
+
+/// Monotonic count of body writes and body-cache invalidations in this instance.
+pub fn body_writes_seq() -> u64 {
+    BODY_WRITES.with(std::cell::Cell::get)
 }
 
 /// Whether the position [`creatures_near`] gave for body `id` at `now` in this transaction is
@@ -1404,6 +1414,11 @@ pub fn body_written(id: u32) {
 /// cache's instant began (it then holds the same row it read).
 pub fn cached_body_current(id: u32, now: u64) -> bool {
     CHUNK_BODIES.with(|c| c.borrow().0 == (tx_seq(), now)) && !WRITTEN.with(|w| w.borrow().contains(&id))
+}
+
+/// Whether any body in the current chunk cache may be stale relative to its DB row.
+pub fn any_body_written(now: u64) -> bool {
+    CHUNK_BODIES.with(|c| c.borrow().0 != (tx_seq(), now)) || WRITTEN.with(|w| !w.borrow().is_empty())
 }
 
 /// Every creature [`creatures_near`] gathers within `r` of `at`, in chunk order (not sorted), each
@@ -1453,7 +1468,7 @@ const SCENT_MOVE: f32 = 4.0;
 /// body reads afresh at most `scent_hz` times a second, or when it has moved `SCENT_MOVE`
 /// tiles; in between, distances are taken from where it is now to where the creatures were.
 pub fn smelled_near(ctx: &ReducerContext, who: u32, kind: &str, at: (f32, f32), sight: f32, now: u64) -> Vec<NearCreature> {
-    let Some(scent) = scent_of(kind).filter(|s| s.radius > sight) else { return Vec::new() };
+    let Some(scent) = scent_for(ctx, kind).filter(|s| s.radius > sight) else { return Vec::new() };
     let _t = span("scent.query");
     let every_ms = (1000.0 / laws(ctx).scent_hz) as u64;
     let kept = SMELLED.with(|m| {
@@ -1677,19 +1692,27 @@ impl ChunkBrief {
         let dy = (at.1 - self.lo.1).abs().max((self.hi.1 - at.1).abs());
         (dx * dx + dy * dy).sqrt()
     }
+
+    /// The nearest distance from `at` to any point of the box (0 when `at` lies inside it).
+    pub fn nearest(&self, at: (f32, f32)) -> f32 {
+        let dx = (self.lo.0 - at.0).max(0.0).max(at.0 - self.hi.0);
+        let dy = (self.lo.1 - at.1).max(0.0).max(at.1 - self.hi.1);
+        (dx * dx + dy * dy).sqrt()
+    }
 }
 
 thread_local! {
-    /// Per chunk, the brief of its cached list, drawn again whenever the list is (a `BTreeMap`:
-    /// no `RandomState`, see `CHUNK_FEW`).
-    static CHUNK_BRIEF: RefCell<std::collections::BTreeMap<u32, (ChunkList, Option<ChunkBrief>)>> = const { RefCell::new(std::collections::BTreeMap::new()) };
+    /// Per chunk, the brief of its cached list and its `(id, index)` pairs sorted by id, drawn
+    /// again whenever the list is (a `BTreeMap`: no `RandomState`, see `CHUNK_FEW`).
+    static CHUNK_BRIEF: RefCell<std::collections::BTreeMap<u32, (ChunkList, Option<ChunkBrief>, Rc<Vec<(u64, usize)>>)>> = const { RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-/// `chunk`'s cached structures and their brief.
-pub fn chunk_brief(ctx: &ReducerContext, chunk: u32) -> (ChunkList, Option<ChunkBrief>) {
+/// `chunk`'s cached structures, their brief, and `(id, index)` sorted by `id` for binary-search
+/// tail scans when only a few new structures were added since a resident's last look.
+pub fn chunk_brief(ctx: &ReducerContext, chunk: u32) -> (ChunkList, Option<ChunkBrief>, Rc<Vec<(u64, usize)>>) {
     let all = chunk_structures(ctx, chunk);
-    if let Some(b) = CHUNK_BRIEF.with(|c| c.borrow().get(&chunk).filter(|(src, _)| Rc::ptr_eq(src, &all)).map(|(_, b)| *b)) {
-        return (all, b);
+    if let Some((b, by_id)) = CHUNK_BRIEF.with(|c| c.borrow().get(&chunk).filter(|(src, _, _)| Rc::ptr_eq(src, &all)).map(|(_, b, idx)| (*b, idx.clone()))) {
+        return (all, b, by_id);
     }
     let b = all.iter().fold(None, |b: Option<ChunkBrief>, s| {
         Some(match b {
@@ -1697,8 +1720,11 @@ pub fn chunk_brief(ctx: &ReducerContext, chunk: u32) -> (ChunkList, Option<Chunk
             Some(b) => ChunkBrief { max_id: b.max_id.max(s.id), lo: (b.lo.0.min(s.x), b.lo.1.min(s.y)), hi: (b.hi.0.max(s.x), b.hi.1.max(s.y)) },
         })
     });
-    CHUNK_BRIEF.with(|c| c.borrow_mut().insert(chunk, (all.clone(), b)));
-    (all, b)
+    let mut by_id: Vec<(u64, usize)> = all.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+    by_id.sort_unstable_by_key(|&(id, _)| id);
+    let by_id = Rc::new(by_id);
+    CHUNK_BRIEF.with(|c| c.borrow_mut().insert(chunk, (all.clone(), b, by_id.clone())));
+    (all, b, by_id)
 }
 
 /// [`structures_near`] of only the structures `which` reads: the same rows in the same order
@@ -1813,6 +1839,17 @@ pub fn label_for(ctx: &ReducerContext, observer: &Character, id: u32) -> String 
     crate::perception::label(ctx, observer, id, now_ms(ctx))
 }
 
+/// How `observer` refers to `id` without visual-distance `far` blur (for out-of-sight refusals
+/// and dealings whose other party walked away).
+pub fn known_label(ctx: &ReducerContext, observer: &Character, id: u32) -> String {
+    crate::perception::label_known(ctx, observer, id)
+}
+
+/// The same, to begin a sentence with.
+pub fn known_label_cap(ctx: &ReducerContext, observer: &Character, id: u32) -> String {
+    capitalized(&known_label(ctx, observer, id))
+}
+
 /// Whose a structure is, as `observer` is told it (owner-known): the owner's name when the
 /// world's `owner_shown` law says so (it knows the owner's name, `perception::knows_name`, the
 /// shared answer; or the structure shows its owner, its kind's `shows_owner`), else `None`, and
@@ -1896,6 +1933,14 @@ pub fn species(kind: &str) -> Option<living_rules::species::Species> {
 /// A species' scent, if it has one (without cloning the whole profile).
 pub fn scent_of(kind: &str) -> Option<living_rules::species::Scent> {
     SPECIES.with(|s| s.get(kind).and_then(|sp| sp.scent.clone()))
+}
+
+/// A body's scent in this world: its species' (`scent_of`), except that under the
+/// `perceived_private_on` law (perception parity) a person has none, whatever a seed's species
+/// say: smell stays an animal's sense, and no player has a view of what it smells. The law is
+/// read only for a person with a scent (none in the shipped species).
+pub fn scent_for(ctx: &ReducerContext, kind: &str) -> Option<living_rules::species::Scent> {
+    scent_of(kind).filter(|_| kind != "person" || !laws(ctx).perceived_private_on)
 }
 
 /// The people who have died in this world (`census`, what `stats.deaths` reports), made by one

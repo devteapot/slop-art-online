@@ -7,7 +7,8 @@
 //!   unseen ground looks (memory by default, grey, wash, lantern, shadows, hatch), facing sight
 //!   (on/off, its five values and its switch where the launcher allows it: `ui/facing.rs`), the
 //!   film (soft by default, full as before film-1, or none: `post::Film`), the hair shine (crown
-//!   by default, soft, or today's ring: `style::HAIR_SHINES`), the
+//!   by default, soft, or today's ring: `style::HAIR_SHINES`), the light (classic by default, or
+//!   look-dev: `style::Look`) and its character rim (`style::CharRim`), the
 //!   weapon drawing itself when something attacks you, and key hints and first-time tips (with
 //!   "Show tips again").
 //! - **Controls:** the skill-key preset ("Q E R, plus 1–9", "1–9 only", "My own") and every
@@ -136,6 +137,10 @@ pub fn spawn(mut commands: Commands, bodies: Query<(Entity, &WinBody), Added<Win
                 row(pg, f, "Unseen ground", "How ground you don't see now looks, with \"not seen now\"", |c| kit::seg(c, f, "settings:look", &crate::sightedge::Look::ALL.map(|l| (l.label(), l.name()))));
                 row(pg, f, "Film", "The warm haze from the top of the screen. Soft keeps dark colours; Full lifts them too", |c| kit::seg(c, f, "settings:film", &crate::post::Film::ALL.map(|m| (m.label(), m.name()))));
                 row(pg, f, "Hair shine", "The highlight on hair. Crown lies over the crown and stays off a fringe", |c| kit::seg(c, f, "settings:hair", &crate::style::HairShine::choices()));
+                row(pg, f, "Light", "Look-dev: sky and ground fill, deeper shadows, warm skin, highlights on metal and glass", |c| kit::seg(c, f, "settings:light", &crate::style::Look::ALL.map(|l| (l.label(), l.name()))));
+                row(pg, f, "Character rim", "With the look-dev light: a rim of light on people's sun side", |c| kit::seg(c, f, "settings:char_rim", &crate::style::CharRim::ALL.map(|r| (r.label(), r.name()))));
+                row(pg, f, "Outline weight", "With the look-dev light: how heavy character outlines draw", |c| kit::seg(c, f, "settings:outline_weight", &crate::style::OutlineWeight::ALL.map(|w| (w.label(), w.name()))));
+                row(pg, f, "Colour grade", "With the look-dev light: contrast, shadow coolness and highlight warmth", |c| kit::seg(c, f, "settings:grade", &crate::post::Grade::ALL.map(|g| (g.label(), g.name()))));
                 row(pg, f, "Weapon", "Draw it by itself when something attacks you", |c| kit::toggle(c, "settings:auto_draw"));
                 row(pg, f, "Combat timing", "Play attack animations live during the windup, or on the old delayed clock", |c| kit::seg(c, f, "settings:combat_timing", &[("Live (default)", "live"), ("Old (delayed)", "old")]));
                 row(pg, f, "Windup glint", "Brief flash halfway through a hostile windup", |c| kit::toggle(c, "settings:windup_glint"));
@@ -150,6 +155,7 @@ pub fn spawn(mut commands: Commands, bodies: Query<(Entity, &WinBody), Added<Win
                     kit::toggle(c, "settings:tips");
                     kit::button(c, f, "Show tips again", "settings:tips_again", true);
                 });
+                graphics_rows(pg, f);
             });
             body.spawn((PageBody(Page::Camera), Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, display: Display::None, ..default() }, Pickable::IGNORE)).with_children(|pg| {
                 row(pg, f, "Top-down rotation", "Middle drag or twist two fingers. Middle tap snaps north.", |c| kit::toggle(c, "settings:camera_rotate"));
@@ -240,7 +246,19 @@ pub fn update(
     (mut input, mut edge, mut tips, mut lw): (ResMut<crate::controls::Input>, Option<ResMut<crate::sightedge::SightEdge>>, ResMut<super::tips::Tips>, ResMut<crate::twist::LookWalk>),
     (keys, mouse, time, pointer): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<Time>, Res<crate::pointer::Pointer>),
     open: Res<super::win::Windows>,
-    (mut theme, mut film, mut shine): (ResMut<super::ThemeState>, ResMut<crate::post::Film>, ResMut<crate::style::HairShine>),
+    (mut theme, mut film, mut shine, mut quality, mut render_scale): (
+        ResMut<super::ThemeState>,
+        ResMut<crate::post::Film>,
+        ResMut<crate::style::HairShine>,
+        ResMut<crate::graphics::Quality>,
+        ResMut<crate::graphics::RenderScale>,
+    ),
+    (mut light, mut rim, mut outline_weight, mut grade): (
+        ResMut<crate::style::Look>,
+        ResMut<crate::style::CharRim>,
+        ResMut<crate::style::OutlineWeight>,
+        ResMut<crate::post::Grade>,
+    ),
 ) {
     let mut changed = false;
     if !open.is_open(Win::Settings) {
@@ -359,10 +377,58 @@ pub fn update(
                     changed = true;
                 }
             }
+            "settings:light" => {
+                if let Some(l) = crate::style::Look::parse(value) {
+                    info!("settings: light: {value}");
+                    *light = l;
+                    prefs.light = Some(value.into());
+                    changed = true;
+                }
+            }
+            "settings:char_rim" => {
+                if let Some(r) = crate::style::CharRim::parse(value) {
+                    info!("settings: character rim: {value}");
+                    *rim = r;
+                    prefs.char_rim = Some(value.into());
+                    changed = true;
+                }
+            }
+            "settings:outline_weight" => {
+                if let Some(w) = crate::style::OutlineWeight::parse(value) {
+                    info!("settings: outline weight: {value}");
+                    *outline_weight = w;
+                    prefs.outline_weight = Some(value.into());
+                    changed = true;
+                }
+            }
+            "settings:grade" => {
+                if let Some(g) = crate::post::Grade::parse(value) {
+                    info!("settings: colour grade: {value}");
+                    *grade = g;
+                    prefs.grade = Some(value.into());
+                    changed = true;
+                }
+            }
             "settings:combat_timing" => {
                 if let Some(m) = crate::combat::CombatTiming::parse(value) {
                     info!("settings: combat timing: {}", m.name());
                     prefs.combat_timing = m;
+                    changed = true;
+                }
+            }
+            "settings:quality" => {
+                if let Some(q) = crate::graphics::Quality::parse(value) {
+                    info!("settings: quality: {}", q.name());
+                    *quality = q;
+                    prefs.quality = Some(q.name().into());
+                    changed = true;
+                }
+            }
+            "settings:render_scale" => {
+                if let Some(s) = crate::graphics::RenderScale::parse(value) {
+                    info!("settings: render scale: {}", s.name());
+                    *render_scale = s;
+                    prefs.render_scale = Some(s.name().into());
                     changed = true;
                 }
             }
@@ -428,6 +494,8 @@ pub fn update(
     let control = if input.control == crate::controls::Control::Cursor { "cursor" } else { "travel" };
     let (pg, preset, theme_now, look_walk, film_now) = (*page, binds.preset.name(), theme.name.key(), lw.base().to_string(), film.name());
     let shine_now = shine.name();
+    let (light_now, rim_now, outline_now, grade_now) = (light.name(), rim.name(), outline_weight.name(), grade.name());
+    let (quality_now, scale_now) = (quality.name(), render_scale.name());
     kit::light(&mut lit, |t| {
         let (what, value) = t.rsplit_once(':').unwrap_or((t, ""));
         match what {
@@ -448,7 +516,13 @@ pub fn update(
             "settings:look_walk" => Some(value == look_walk),
             "settings:film" => Some(value == film_now),
             "settings:hair" => Some(value == shine_now),
+            "settings:light" => Some(value == light_now),
+            "settings:char_rim" => Some(value == rim_now),
+            "settings:outline_weight" => Some(value == outline_now),
+            "settings:grade" => Some(value == grade_now),
             "settings:combat_timing" => Some(value == prefs.combat_timing.name()),
+            "settings:quality" => Some(value == quality_now),
+            "settings:render_scale" => Some(value == scale_now),
             _ => match t {
                 "settings:camera_rotate" => Some(prefs.camera_rotate),
                 "settings:camera_rotate_invert" => Some(prefs.camera_rotate_invert),
@@ -669,9 +743,27 @@ pub(super) fn camera_controls(
 
 /// The settings file's Play settings, once at start, unless the environment sets them
 /// (`LIVING_GAME_CONTROL`, `LIVING_SIGHT_EDGE`, `LIVING_GAME_LOOK_WALK`, `LIVING_GAME_FILM`,
-/// `LIVING_GAME_HAIR_SHINE`, used by
+/// `LIVING_GAME_HAIR_SHINE`, `LIVING_GAME_LOOK`, `LIVING_GAME_CHAR_RIM`, used by
 /// headless captures).
-pub fn apply_prefs(prefs: Res<Prefs>, mut input: ResMut<crate::controls::Input>, edge: Option<ResMut<crate::sightedge::SightEdge>>, mut lw: ResMut<crate::twist::LookWalk>, mut film: ResMut<crate::post::Film>, mut shine: ResMut<crate::style::HairShine>, mut done: Local<bool>) {
+pub fn apply_prefs(
+    prefs: Res<Prefs>,
+    mut input: ResMut<crate::controls::Input>,
+    edge: Option<ResMut<crate::sightedge::SightEdge>>,
+    mut lw: ResMut<crate::twist::LookWalk>,
+    (mut film, mut shine, mut quality, mut render_scale): (
+        ResMut<crate::post::Film>,
+        ResMut<crate::style::HairShine>,
+        ResMut<crate::graphics::Quality>,
+        ResMut<crate::graphics::RenderScale>,
+    ),
+    (mut light, mut rim, mut outline_weight, mut grade): (
+        ResMut<crate::style::Look>,
+        ResMut<crate::style::CharRim>,
+        ResMut<crate::style::OutlineWeight>,
+        ResMut<crate::post::Grade>,
+    ),
+    mut done: Local<bool>,
+) {
     if *done {
         return;
     }
@@ -688,6 +780,24 @@ pub fn apply_prefs(prefs: Res<Prefs>, mut input: ResMut<crate::controls::Input>,
     if let (Some(s), None) = (prefs.hair_shine.as_deref().and_then(crate::style::HairShine::parse), crate::style::HairShine::from_env()) {
         *shine = s;
     }
+    if let (Some(l), None) = (prefs.light.as_deref().and_then(crate::style::Look::parse), crate::style::Look::from_env()) {
+        *light = l;
+    }
+    if let (Some(r), None) = (prefs.char_rim.as_deref().and_then(crate::style::CharRim::parse), crate::style::CharRim::from_env()) {
+        *rim = r;
+    }
+    if let (Some(w), None) = (prefs.outline_weight.as_deref().and_then(crate::style::OutlineWeight::parse), crate::style::OutlineWeight::from_env()) {
+        *outline_weight = w;
+    }
+    if let (Some(g), None) = (prefs.grade.as_deref().and_then(crate::post::Grade::parse), crate::post::Grade::from_env()) {
+        *grade = g;
+    }
+    if let (Some(q), None) = (prefs.quality.as_deref().and_then(crate::graphics::Quality::parse), crate::graphics::Quality::from_env()) {
+        *quality = q;
+    }
+    if let (Some(s), None) = (prefs.render_scale.as_deref().and_then(crate::graphics::RenderScale::parse), crate::graphics::RenderScale::from_env()) {
+        *render_scale = s;
+    }
     let Some(mut e) = edge else { return };
     if let (Some(m), true) = (prefs.sight_edge.as_deref().and_then(crate::sightedge::Mode::parse), std::env::var("LIVING_SIGHT_EDGE").is_err()) {
         e.mode = m;
@@ -695,6 +805,15 @@ pub fn apply_prefs(prefs: Res<Prefs>, mut input: ResMut<crate::controls::Input>,
     if let (Some(l), true) = (prefs.sight_look.as_deref().and_then(crate::sightedge::Look::parse), std::env::var("LIVING_SIGHT_LOOK").is_err()) {
         e.look = l;
     }
+}
+
+fn graphics_rows(pg: &mut ChildSpawnerCommands, f: &Fonts) {
+    row(pg, f, "Quality", "Bloom, shadow filtering and shadow-map detail", |c| {
+        kit::seg(c, f, "settings:quality", &crate::graphics::Quality::ALL.map(|q| (q.label(), q.name())));
+    });
+    row(pg, f, "3D render scale", "Scales the 3D view while keeping the interface sharp; Auto caps near 1440p", |c| {
+        kit::seg(c, f, "settings:render_scale", &crate::graphics::RenderScale::ALL.map(|s| (s.label(), s.name())));
+    });
 }
 
 /// Heed's rows shown only while the world's laws let players heed (`heed::Heed::on`); right after

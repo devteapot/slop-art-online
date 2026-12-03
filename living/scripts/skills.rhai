@@ -119,6 +119,21 @@ fn laws() {
         // by someone one perceives (sight, its line, its field), as a player sees it; off, any
         // move aimed at one, seen or not (sight checked only under `fov_on`).
         perceived_threat_on: false,
+        // Perception parity: a store's contents known only as seen inside it.
+        perceived_holds_on: false,
+        // Perception parity: a sound out of sight known only by its way and band, as heard.
+        perceived_sound_on: false,
+        // Perception parity: no fact a player has no view of (being the only one alive who
+        // knows a technique, a person's scent).
+        perceived_private_on: false,
+        // Perception parity: a commotion only as seen, never through walls.
+        perceived_commotion_on: false,
+        // What a graph's `can` decides on (perception parity, docs/PERCEPTION_PARITY_AUDIT.md): on,
+        // the world as the actor perceives it, as a player's client does (another's health by its
+        // band, what it carries assumed to be what is asked, what it knows and its sex unknown, a
+        // yield only when seen, whoever struck one only when seen; a predator counts the people it
+        // sees by its prey); the act itself is still checked on the truth and refused if wrong.
+        perceived_can_on: false,
         // Whom one fights (relation-fight, docs/WORLD_RULES.md "Whom one fights"): a graph's
         // `relation: enemy`/`friend` takes what the character said (`relation_fight`), then a
         // personal relation only when it is clear (trust -25 or less or a hostile word; 25 or more
@@ -243,6 +258,8 @@ fn laws() {
         // ...and for players too (with heed_on): their perceived set is whom they heed, the rest of
         // their sight a counted throng. Off until its own play-test.
         heed_players: false,
+        // docs/NEURAL_BODY.md
+        body_delegate_on: false, body_lease_ms: 750.0, body_brief_max_s: 300.0,
         // A test switch (docs/PERCEPTION.md, "Module memory and rollback"), 0 in play: a step the
         // world fails on purpose, to prove nothing kept in module memory outlives a failed one.
         memory_test: 0.0,
@@ -274,6 +291,16 @@ fn laws() {
         // thinking now; on, what just happened is shown beside what it perceives, and it thinks
         // about whatever matters to it now (the neutral framing, replayed as N2).
         think_framing: false,
+        // Perception parity for outsider/throng/heed relations (off as shipped): on, `outsider`
+        // requires known or visible affiliation, `count` skips throng on relation filters, and
+        // `heed` gates candidate relations on `made_out`.
+        outsider_parity: false,
+        // Perception parity for mind prompts: off, prompts carry the full scene and background as
+        // before; on, minds' prompts omit or degrade facts a player of the same character cannot
+        // perceive (others' hunger and yielded countdown, sub-windup "about to release" timing,
+        // private rhythm and join_request tables, structure contents, far kinship, and the global
+        // know_how scan behind `sole`; bond offers stay, as players see them in my_bond_offers).
+        prompt_parity: false,
         // Earshot (docs/COMMUNICATION.md §17): a person's scene says whom a line said now would
         // reach, at each way, among the people they perceive, and a player's `my_earshot` the
         // same. On as shipped since earshot-on (2026-11-13); off, neither is told.
@@ -1952,8 +1979,14 @@ fn smoke_ui() { making_look(making_grid("smoke", "Smoking {item}"), "pot") }
 // A player faces where it looks (the cursor scheme, `human_face`), so face is in no list of
 // theirs (play-test 5: F offered it and the rules refused it seven times); minds keep it.
 fn face_ui() { #{ on: [], tip: "You face where you look." } }
-// Saying no to an offer looks like dealing (the trade icon); what it does is its spec and check.
-fn decline_ui() { #{ on: ["person", "thing", "offer"], look: #{ icon: "trade" } } }
+// Saying no to an offer looks like dealing (the trade icon); it answers trade/terms offers
+// (`offer`), incoming courting offers (`bond`), and withdraws one's own courting offer
+// (`own_bond`, where it reads "Withdraw"). What it does is its spec and check.
+fn decline_ui() { #{ on: ["person", "thing", "offer", "bond", "own_bond"], labels: #{ own_bond: "Withdraw" }, look: #{ icon: "trade" } } }
+// Conceive is also an answer on a courting offer's card (their window): toward the offer's
+// maker, the card's first button ("Accept", `order: 0`; decline's spec comes first). It keeps its
+// default places (person, thing); what it does is its spec, check and done.
+fn conceive_ui() { #{ on: ["person", "thing", "bond"], order: 0, labels: #{ bond: "Accept" } } }
 // The person wheel's acts look as they read (an icon each; what they do is their spec and check).
 fn give_ui() { #{ look: #{ icon: "give" } } }
 fn offer_ui() { #{ look: #{ icon: "trade" } } }
@@ -2105,15 +2138,28 @@ fn accept_done(a) {
      #{ op: "witness", text: "{a} and {b} came to an agreement." }]
 }
 
-// Saying no to what a person asked of you: the trade offer or proposal the act names, or
-// without a name the one accept would take (their terms first, then their trade). It ends it;
-// the one who made it is told, and onlookers see it.
+// Saying no to what a person asked of you (their terms, their trade offer or their offer to
+// start a family), or withdrawing your own standing family offer to them. With an id (`offer`,
+// `record` or `bond`) only that one is ended; without, their terms first, then their trade,
+// then their family offer, then your own family offer to them. It ends it; the other side is
+// told, and onlookers see a decline.
 fn decline_check(a) {
     if a.target.class != "creature" || a.target.kind != "person" { return "no one to answer"; }
-    answer_refused(a)
+    let why = answer_refused(a);
+    if why != "" { return why; }
+    if a.bond_id != 0 { return bond_answer_refused(a); }
+    if a.offer_id == 0 && a.record_id == 0 && proposal_from(a) == () && (a.offer == () || !a.offer.open) {
+        if a.bond != () && !a.bond.open { return "that offer has expired"; }
+    }
+    ""
 }
 fn decline_duration(a) { 1000 }
 fn decline_done(a) {
+    if a.bond_id != 0 {
+        let b = a.bond;
+        if b == () || b.id != a.bond_id { return [#{ op: "decline", bond: a.bond_id }]; }
+        return decline_bond(a, b);
+    }
     let r = if a.record_id != 0 { named_record(a) } else if a.offer_id != 0 { () } else { proposal_from(a) };
     if r != () {
         let t = r.terms;
@@ -2122,13 +2168,44 @@ fn decline_done(a) {
                 #{ op: "tell", to: a.actor.id, text: `declined {target}'s terms (${terms_line(t, "to")})` },
                 #{ op: "witness", text: "{a} turned down what {b} proposed." }];
     }
-    // Their trade offer (the engine refuses when none stands for you).
+    // Their trade offer (when named, or standing and open).
     let o = a.offer;
-    if o == () || (a.offer_id != 0 && o.id != a.offer_id) { return [#{ op: "decline", offer: a.offer_id }]; }
-    [#{ op: "decline", offer: o.id },
-     #{ op: "tell", to: o.from, salience: 0.7, text: `{actor} declined your offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}.` },
-     #{ op: "tell", to: a.actor.id, text: `declined {target}'s offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}` },
+    if a.offer_id != 0 {
+        if o == () || o.id != a.offer_id { return [#{ op: "decline", offer: a.offer_id }]; }
+        return [#{ op: "decline", offer: o.id },
+                #{ op: "tell", to: o.from, salience: 0.7, text: `{actor} declined your offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}.` },
+                #{ op: "tell", to: a.actor.id, text: `declined {target}'s offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}` },
+                #{ op: "witness", text: "{a} turned down {b}'s offer." }];
+    }
+    if o != () && o.open && o.to == a.actor.id && o.from == a.target.id {
+        return [#{ op: "decline", offer: o.id },
+                #{ op: "tell", to: o.from, salience: 0.7, text: `{actor} declined your offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}.` },
+                #{ op: "tell", to: a.actor.id, text: `declined {target}'s offer of ${o.give_qty} ${o.give} for ${o.want_qty} ${o.want}` },
+                #{ op: "witness", text: "{a} turned down {b}'s offer." }];
+    }
+    // A standing family offer between us: theirs to decline, else mine to withdraw.
+    let b = a.bond;
+    if b != () && b.open { return decline_bond(a, b); }
+    [#{ op: "decline", offer: 0 }]
+}
+fn decline_bond(a, b) {
+    if b.from == a.actor.id && b.to == a.target.id {
+        return [#{ op: "decline", bond: b.id },
+                #{ op: "tell", to: b.to, salience: 0.7, text: `{actor} withdrew their offer to start a family.` },
+                #{ op: "tell", to: a.actor.id, text: `withdrew your offer to start a family with {target}` }];
+    }
+    [#{ op: "decline", bond: b.id },
+     #{ op: "tell", to: b.from, salience: 0.7, text: `{actor} declined your offer to start a family.` },
+     #{ op: "tell", to: a.actor.id, text: `declined {target}'s offer to start a family` },
      #{ op: "witness", text: "{a} turned down {b}'s offer." }]
+}
+fn bond_answer_refused(a) {
+    let b = a.bond;
+    if b == () || b.id != a.bond_id { return "that offer is gone"; }
+    if b.from != a.actor.id && b.to != a.actor.id { return "that offer is not yours"; }
+    if (b.to == a.actor.id && b.from != a.target.id) || (b.from == a.actor.id && b.to != a.target.id) { return "that offer is not with them"; }
+    if !b.open { return "that offer has expired"; }
+    ""
 }
 
 // The proposal an answer names, among the actor's own records (closed ones are kept a while).
@@ -2139,6 +2216,7 @@ fn named_record(a) {
 // Why an answer cannot be given to what it names (empty: it can). Without a name nothing is
 // refused here: accept and decline take what stands, as they always have.
 fn answer_refused(a) {
+    if a.bond_id != 0 && (a.offer_id != 0 || a.record_id != 0) { return "name one thing to answer: the offer, the proposal or the family offer"; }
     if a.offer_id != 0 && a.record_id != 0 { return "name one thing to answer: the offer or the proposal"; }
     if a.record_id != 0 {
         let r = named_record(a);
@@ -2778,9 +2856,9 @@ fn accept_spec() {
        takes: "a standing proposal from them to you", gives: "the swap done, or the agreement made" }
 }
 fn decline_spec() {
-    #{ target: true, args: ["offer", "record"], reach: 3.0, talk: true,
-       about: "Say no to what a person beside you proposed to you: their swap (offer) or their terms (offer_terms). It ends that proposal, and they are told you declined. offer or record: the id of the one you decline; without, the one accept would take. Not answering lets a proposal run out; declining says so now.",
-       takes: "a standing proposal from them to you", gives: "it ended; they know you declined" }
+    #{ target: true, args: ["offer", "record", "bond"], reach: 3.0, talk: true,
+       about: "Say no to what a person beside you proposed to you — their swap (offer), their terms (offer_terms), or their offer to start a family (conceive) — or withdraw your own family offer to them. It ends that offer, and the other person is told. offer, record or bond: the id of the one you end; without, their terms first, then their swap, then their family offer, then your own family offer to them. Not answering lets an offer run out; declining says so now.",
+       takes: "a standing proposal between you and them", gives: "it ended; the other person is told" }
 }
 fn offer_terms_spec() {
     #{ target: true, item: true, items: ["lodging"], args: ["qty", "want", "want_qty", "text"], reach: 3.0, talk: true,
@@ -3281,6 +3359,10 @@ fn law_about(l, name) {
         "longing_after_min" => `a grown person longs for a child ${short(l.longing_after_min)} minutes after its own birth or its youngest child's (the most nurturing sooner)`,
         "longing_food" => if l.longing_food > 0.0 { `and only while carrying at least ${short(l.longing_food)} food` } else { "whatever food it carries" },
         "relation_fight_on" => if l.relation_fight_on { "whom one fights: what one said (enemy or spare) first, then a clear feeling about them, then how one's people stand with theirs" } else { "whom one fights: how one feels about someone, if one has any feeling about them, else how one's people stand with theirs" },
+        "perceived_holds_on" => if l.perceived_holds_on { "one knows what a store holds only from looking inside it" } else { "one knows what every store holds" },
+        "perceived_sound_on" => if l.perceived_sound_on { "a sound out of sight is known only by its way and how far, as one hears it" } else { "a sound out of sight is known exactly where it is" },
+        "perceived_private_on" => if l.perceived_private_on { "no one knows whether anyone else alive knows what they know, and people do not smell" } else { "one knows whether anyone else alive knows what one knows" },
+        "perceived_commotion_on" => if l.perceived_commotion_on { "a fight or death draws only those who see it" } else { "a fight or death draws anyone within sight of it, walls or not" },
         "stranger_by_name" => if l.stranger_by_name { "in a routine, a stranger is someone whose name one does not know" } else { "in a routine, a stranger is someone one has no feelings about yet" },
         "cues_on" => if l.cues_on { "what one wrote one would watch for brings one to think when one perceives it" } else { "one thinks when something happens to one, not because one watches for it" },
         "cue_cooldown_s" => `the same thing seen again brings no new thought from what one watches for within ${short(l.cue_cooldown_s)} s`,
@@ -3289,6 +3371,8 @@ fn law_about(l, name) {
         "earshot" => if l.earshot { "one knows whom one's words would reach if one spoke now, among the people one sees" } else { "one judges for oneself whom one's words would reach" },
         "first_sight_gap_s" => `a first sight brings one to think at most once in ${short(l.first_sight_gap_s)} s`,
         "think_framing" => if l.think_framing { "a mind is shown what just happened and thinks about whatever matters to it now" } else { "a mind starts from why one is thinking now" },
+        "outsider_parity" => if l.outsider_parity { "outsider and crowd relation checks use only known or visible affiliation" } else { "outsider checks membership directly as before" },
+        "prompt_parity" => if l.prompt_parity { "a mind's prompts keep to what a player of the same character could perceive" } else { "a mind's prompts carry the full scene and background as before" },
         "heard_first_rethinks" => if l.heard_first_rethinks { "a line you decided to say to someone, when you hear another address them before you speak, waits while you think again" } else { "a line you decided to say is said when it comes due, whoever spoke to them meanwhile" },
         "cue_check_s" => `what one watches for is looked for every ${short(l.cue_check_s)} s`,
         "witness_fold_ms" => if l.witness_fold_ms > 0.0 { `what one watches of others' fights is told together every ${short(l.witness_fold_ms)} ms: every blow seen, who struck whom, how many landed, and who fell` } else { "of others' fights one is told each fight's first blow, at once" },
@@ -3303,6 +3387,9 @@ fn law_about(l, name) {
         "familiar_regard" => if l.familiar_regard { "strangers are forgotten first, the known never" } else { "the oldest is forgotten first" },
         "heed_trace" => "A test switch that logs how each mind's character keeps track of others in a fight; it is off in play.",
         "heed_players" => if l.heed_players { "a player keeps track of only so many others as individuals too; everyone else in sight is a throng" } else { "a player perceives everyone in sight as an individual" },
+        "body_delegate_on" => if l.body_delegate_on { "a plan may hand a step's moves to the body" } else { "a plan makes its own moves" },
+        "body_lease_ms" => `a body unheard ${short(l.body_lease_ms)} ms stands`,
+        "body_brief_max_s" => `a body's brief lasts ${short(l.body_brief_max_s)} s at most`,
         "far_cap" => if l.far_cap > 0.0 { `a player sees at most ${short(l.far_cap)} others at once, the nearest` } else { "a player sees everyone in sight" },
         "crowd_sweep_n" => if l.crowd_sweep_n > 0.0 { `what a player sees is looked at again less often in a crowd of more than ${short(l.crowd_sweep_n)}` } else { "what a player sees is looked at again at the same pace in any crowd" },
         "crowd_frame_max_ms" => if l.crowd_frame_max_ms > 0.0 { `in a crowd, a player's view of others follows at least every ${short(l.crowd_frame_max_ms)} ms` } else { "in a crowd, a player's view of others follows at least every 100 ms" },
@@ -3361,6 +3448,7 @@ fn law_about(l, name) {
         "force_outcomes" => if l.force_outcomes { "whoever strikes, shoots or casts learns how it came out, as far as they see" } else { "a blow, shot or bolt tells its maker how it came out only when it fails, or for a few skills" },
         "alert_after_hit_s" => `a body struck within the last ${short(l.alert_after_hit_s)} s cannot fall asleep`,
         "perceived_threat_on" => if l.perceived_threat_on { "one sees a blow or a threat coming only from someone one sees" } else { "one knows of every blow or threat aimed at one, seen or not" },
+        "perceived_can_on" => if l.perceived_can_on { "one judges what one can do to another from what one sees of them" } else { "one judges what one can do to another from what is true of them" },
         "renew_in_place" => if l.renew_in_place { "a rest, a sleep or work is still seen while it is taken up again" } else { "between one rest, sleep or piece of work and the next, nothing is seen for a moment" },
         "alert_while_attacker_near" => if l.alert_while_attacker_near { "nor while the one who struck it is close and the fight is on" } else { "even with the one who struck it close by" },
         "gaze_on" => "whether creatures can change their gaze band",

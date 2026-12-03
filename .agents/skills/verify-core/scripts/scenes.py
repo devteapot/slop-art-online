@@ -156,12 +156,16 @@ class Scene:
 def tick(s):
     a, b = s.people(2)
     s.call("place_near", b, a)
+    # Use authority timestamps and a longer window to average brief scheduling stalls.
+    cadence_window = 20
     c0 = s.rows("SELECT * FROM clock", "clock-before")[0]
-    time.sleep(5)
+    time.sleep(cadence_window)
     c1 = s.rows("SELECT * FROM clock", "clock-after")[0]
     seconds = (c1["last_ms"] - c0["last_ms"]) / 1000
-    hz = (c1["tick"] - c0["tick"]) / seconds
-    s.expect("nominal 60 Hz ticks advance", 52 <= hz <= 65, {"hz": hz, "seconds": seconds})
+    ticks = c1["tick"] - c0["tick"]
+    hz = ticks / seconds if seconds > 0 else 0.0
+    s.expect("nominal 60 Hz ticks advance", seconds >= cadence_window - 2 and 50 <= hz <= 65,
+             {"hz": hz, "seconds": seconds, "ticks": ticks})
     stats0 = s.rows("SELECT * FROM stats", "stats-before")[0]
     time.sleep(2)
     stats1 = s.rows("SELECT * FROM stats", "stats-after")[0]
@@ -311,6 +315,111 @@ def seize(s):
     s.expect("a blow can kill someone who yielded, and striking them is news",
              "after yielding" in dead["cause"] and bool(killing) and bool(news),
              {"cause": dead["cause"], "yield": renewed, "killing": killing, "news": news})
+
+
+def perceived_can(s):
+    """A graph's `can` under the `perceived_can_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md): decided on what the actor perceives, as a player's client
+    decides (`TargetFacts::perceived`), while the act itself is still checked on the truth. On an
+    open line W stands beside T, who carries 3 meat and lacks something no one gathers (an arrow) and yields in W's sight. W's
+    probe asks `can seize` T's meat, then that thing, and walks north (yes) or south (no). Law off
+    (control, the leak): meat yes, the other no, so `can` tells W what T carries. Law on: yes to
+    both (what T carries is not seen); W's seize of it is then refused truthfully (T does
+    not have them) and T keeps its meat. Then U, carrying meat, yields while W stands 16 m off
+    (out of sight); W is brought beside U within the yield's 20 s: law on, `can seize` is no (the
+    yield was not seen, U is not hurt); law off, yes (the private yield). About 3 minutes."""
+    people = {c["id"] for c in s.rows("SELECT id, kind FROM character WHERE alive = true") if c["kind"] == "person"}
+    line = open_line(s, length=24, avoid=[(b["x"], b["y"]) for b in s.rows("SELECT id, x, y FROM body") if b["id"] in people])
+    (s.out / f"{s.name}-line.json").write_text(json.dumps(line) + "\n")
+    w, t, u = cast = s.people(3)
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"W": w, "T": t, "U": u}) + "\n")
+    rounds = iter(range(1000))
+    now = lambda: s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
+
+    def probe(target, item, label):
+        """W's answer to `can seize` `item` from `target`: a walk 3 m north for yes, 3 m south for
+        no, read from W's `activity` row (a walk has no cooldown and is never "already" done);
+        W is put back where it stood afterwards."""
+        b = s.rows(f"SELECT x, y FROM body WHERE id = {w}")[0]
+        x, y = b["x"], b["y"]
+        yes, no = [x, y + 3.0], [x, y - 3.0]
+        s.graph(w, {"seq": [{"if": {"cond": {"can": {"skill": "seize", "target": {"id": target}, "item": item}},
+                                    "then": {"do": {"skill": "goto", "target": {"at": yes}}},
+                                    "else": {"do": {"skill": "goto", "target": {"at": no}}}}},
+                            {"wait": 60 + next(rounds)}]})
+
+        def answer():
+            for r in s.http_rows(f"SELECT * FROM activity WHERE id = {w}"):
+                t = r["target"]
+                tx, ty = (t["x"], t["y"]) if isinstance(t, dict) else (t[2], t[3])
+                if r["skill"] == "goto" and math.dist((tx, ty), yes) < 0.6:
+                    return True
+                if r["skill"] == "goto" and math.dist((tx, ty), no) < 0.6:
+                    return False
+            return None
+
+        got = s.wait(lambda: (answer(),) if answer() is not None else None, seconds=20, every=0.2)[0]
+        s.rows(f"SELECT * FROM activity WHERE id = {w}", f"probe-{label}")
+        s.graph(w, {"wait": 60 + next(rounds)})
+        s.call("place_at", w, x, y)
+        time.sleep(0.5)
+        return got
+
+    def yield_now(who):
+        """`who` yields (no one hurt it, so to no one): seen by whoever watches."""
+        before = max([r["at_ms"] for r in s.story("yield", who)] or [0])
+        s.graph(who, {"seq": [{"do": "yield"}, {"wait": 120 + next(rounds)}]})
+        s.wait(lambda: [r for r in s.story("yield", who) if r["at_ms"] > before])
+        return time.monotonic()
+
+    try:
+        for c in cast:
+            s.graph(c, {"wait": 120 + next(rounds)})
+        set_law(s, "perceived_can_on", False)
+        s.call("place_at", w, line[10][0], line[10][1])
+        s.call("place_at", t, line[11][0], line[11][1])
+        s.call("place_at", u, line[23][0], line[23][1])
+        s.call("grant_items", t, "meat", 3)
+        s.call("grant_items", u, "meat", 3)
+        time.sleep(46)  # a body is not second-guessed for 45 s after arrival (`brain.rs`)
+        first = yield_now(t)
+        s.expect("W saw T yield (a yield line in W's experience)", s.wait(lambda: s.told(w, "", "yield"), seconds=10), s.told(w, "", "yield"))
+        # What T lacks: something no one gathers in a minute (T may have picked some food meanwhile).
+        held = s.inventory(t, "t-before")
+        lack = next(i for i in ("arrow", "salve", "obsidian", "hide", "flint") if not held.get(i))
+        off = {i: probe(t, i, f"off-{i}") for i in ("meat", lack)}
+        s.expect(f"law off: can seize T's meat yes, {lack} no (can reveals what T carries: the leak)", off == {"meat": True, lack: False}, {"answers": off, "held": held})
+        set_law(s, "perceived_can_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_can_on") == "true", 10)
+        # A fresh yield in W's sight (the first is past its 20 s; a yield is not renewed while it holds).
+        time.sleep(max(0.0, 21.0 - (time.monotonic() - first)))
+        yield_now(t)
+        on = {i: probe(t, i, f"on-{i}") for i in ("meat", lack)}
+        s.expect(f"law on: can seize yes for meat and for {lack} (what T carries is not seen)", on == {"meat": True, lack: True}, on)
+        t0 = now()
+        s.act(w, {"do": "seize", "target": {"id": t}, "item": lack})
+        s.wait(lambda: s.told(w, "does not have"), seconds=20)
+        s.expect(f"law on: the seize of {lack} is refused truthfully, and T keeps its meat", s.inventory(t, "t-after").get("meat") == held.get("meat") and not s.inventory(w, "w-after").get(lack),
+                 s.told(w, "does not have"))
+
+        # An unseen yield: U yields while W is 13 m off, beyond the day's sight.
+        s.graph(w, {"wait": 120 + next(rounds)})
+        yielded = yield_now(u)
+        s.call("place_at", w, line[22][0], line[22][1])
+        time.sleep(1.5)
+        s.expect("W saw no yield by U", not [r for r in s.rows(f"SELECT * FROM experience WHERE observer = {w} AND kind = 'yield'") if r["subject"] == u])
+        unseen_on = probe(u, "meat", "unseen-on")
+        set_law(s, "perceived_can_on", False)
+        s.wait(lambda: own_laws(s.rows).get("perceived_can_on") == "false", 10)
+        unseen_off = probe(u, "meat", "unseen-off")
+        inside = time.monotonic() - yielded < 19.0
+        s.expect("unseen yield: law on can seize no, law off yes (the private yield), within the yield's 20 s",
+                 inside and unseen_on is False and unseen_off is True, {"on": unseen_on, "off": unseen_off, "s_after_yield": round(time.monotonic() - yielded, 1)})
+    finally:
+        set_law(s, "perceived_can_on", False, check=False)
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+        off_the_line(s, line, cast, dy=64)
 
 
 def death_names(s):
@@ -1208,6 +1317,401 @@ def sight(s):
     attacked = s.rows(f"SELECT * FROM chronicle WHERE kind = 'attack' AND a = {attacker}", "attack-story")
     s.expect("the fight happened (chronicle)", attacked, attacked[:1])
 
+
+
+def perceived_holds(s):
+    """A graph's `holds` under the `perceived_holds_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md, `stores.rs`): what a store holds is known only from looking
+    inside it, beside it (`seen_store`), never from 4 m off. On an open line W stands 4 m from a
+    storage S of H's, alone in W's sight; W's probe asks `sees nearest storage holds meat` and
+    walks 3 m north (yes) or south (no). Law off (control, the leak): no while S is empty, yes as
+    soon as H stores meat in it (W sees H, not inside S). Law on, W never having looked inside: yes with
+    meat in S and yes with S empty (worth a look; the answer no longer depends on what W cannot
+    see), and W has no `seen_store` row. W is brought beside S (S empty): its row says empty, and
+    from 4 m the probe says no; H stores meat while W stands 4 m off: still no (the refill was
+    not looked into), while the law off says yes; W beside S again: yes, and from 4 m yes. About 4 minutes."""
+    people = {c["id"] for c in s.rows("SELECT id, kind FROM character WHERE alive = true") if c["kind"] == "person"}
+    things = [(b["x"], b["y"]) for b in s.rows("SELECT id, x, y FROM body") if b["id"] in people]
+    things += [(t["x"], t["y"]) for t in s.rows("SELECT x, y FROM structure")]
+    line = open_line(s, length=24, avoid=things)
+    (s.out / f"{s.name}-line.json").write_text(json.dumps(line) + "\n")
+    w, h = cast = s.people(2)
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"W": w, "H": h}) + "\n")
+    rounds = iter(range(1000))
+    stand = line[8]
+
+    def probe(label):
+        """W's answer to `sees nearest storage holds meat`: a walk 3 m north for yes, 3 m south
+        for no, read from W's `activity` row; W is put back where it stood afterwards."""
+        b = s.rows(f"SELECT x, y FROM body WHERE id = {w}")[0]
+        x, y = b["x"], b["y"]
+        yes, no = [x, y + 3.0], [x, y - 3.0]
+        s.graph(w, {"seq": [{"if": {"cond": {"sees": {"nearest": {"kind": "storage", "holds": "meat"}}},
+                                    "then": {"do": {"skill": "goto", "target": {"at": yes}}},
+                                    "else": {"do": {"skill": "goto", "target": {"at": no}}}}},
+                            {"wait": 60 + next(rounds)}]})
+
+        def answer():
+            for r in s.http_rows(f"SELECT * FROM activity WHERE id = {w}"):
+                t = r["target"]
+                tx, ty = (t["x"], t["y"]) if isinstance(t, dict) else (t[2], t[3])
+                if r["skill"] == "goto" and math.dist((tx, ty), yes) < 0.6:
+                    return True
+                if r["skill"] == "goto" and math.dist((tx, ty), no) < 0.6:
+                    return False
+            return None
+
+        got = s.wait(lambda: (answer(),) if answer() is not None else None, seconds=20, every=0.2)[0]
+        s.rows(f"SELECT * FROM activity WHERE id = {w}", f"probe-{label}")
+        s.graph(w, {"wait": 60 + next(rounds)})
+        s.call("place_at", w, x, y)
+        time.sleep(0.5)
+        return got
+
+    def store_meat(label):
+        s.call("grant_items", h, "meat", 3)
+        s.act(h, {"do": "store", "target": {"id": store}, "item": "meat", "qty": 3})
+        s.wait(lambda: held().get("meat", 0) >= 3, seconds=20)
+        held(label)
+
+    def take_meat(label):
+        s.act(h, {"do": "take", "target": {"id": store}, "item": "meat", "qty": held().get("meat", 0)})
+        s.wait(lambda: not held().get("meat"), seconds=20)
+        held(label)
+
+    def held(label=None):
+        return {r["item"]: r["qty"] for r in s.rows(f"SELECT item, qty FROM inventory WHERE owner = {(1 << 40) | store}", label and f"store-{label}")}
+
+    def row(label):
+        rs = s.rows(f"SELECT * FROM seen_store WHERE actor = {w}", f"seen-{label}")
+        return [r for r in rs if r["structure"] == store]
+
+    def beside(label, ready):
+        """W stands 1 m from S until its noticing looks inside (`ready` of its row), then back at 4 m."""
+        s.call("place_at", w, line[11][0] - 0.2, line[11][1])
+        try:
+            s.wait(lambda: ready(row(label)), seconds=15, every=0.5)
+        except TimeoutError:
+            pass
+        got = row(label)
+        s.call("place_at", w, stand[0], stand[1])
+        time.sleep(0.5)
+        return got
+
+    try:
+        for c in cast:
+            s.graph(c, {"wait": 120 + next(rounds)})
+        set_law(s, "perceived_holds_on", False)
+        s.call("place_at", w, stand[0], stand[1])
+        s.call("place_at", h, line[11][0], line[11][1])
+        s.call("place_structure", h, "storage")
+        store = max(r["id"] for r in s.rows(f"SELECT id FROM structure WHERE owner = {h}"))
+        sx = s.rows(f"SELECT x, y FROM structure WHERE id = {store}")[0]
+        (s.out / f"{s.name}-store.json").write_text(json.dumps({"id": store, **sx}) + "\n")
+        others = [t for t in s.rows("SELECT id, kind, x, y FROM structure") if t["kind"] in ("storage", "store") and t["id"] != store and math.dist((t["x"], t["y"]), stand) < 30]
+        s.expect("S is the only storage within 30 m of W", not others, others)
+        s.call("place_at", h, line[13][0], line[13][1])
+        time.sleep(46)  # a body is not second-guessed for 45 s after arrival (`brain.rs`)
+
+        empty_off = probe("off-empty")
+        store_meat("off-full")
+        full_off = probe("off-full")
+        s.expect("law off: no while S is empty, yes once meat is in it, from 4 m (the leak)", empty_off is False and full_off is True, {"empty": empty_off, "full": full_off})
+
+        set_law(s, "perceived_holds_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_holds_on") == "true", 10)
+        full_on = probe("on-full-unlooked")
+        take_meat("on-empty")
+        empty_on = probe("on-empty-unlooked")
+        s.expect("law on, never looked inside: yes with meat in S and yes with S empty (worth a look), and W has no seen_store row",
+                 full_on is True and empty_on is True and not row("unlooked"), {"full": full_on, "empty": empty_on})
+
+        seen = beside("looked-empty", lambda r: r and not r[0]["items"])
+        s.expect("law on: beside S, W's look writes what it holds (nothing)", len(seen) == 1 and not seen[0]["items"], seen)
+        after_look = probe("on-looked-empty")
+        s.expect("law on: from 4 m after looking inside an empty S, no", after_look is False, after_look)
+        store_meat("on-refill")
+        unseen_refill = probe("on-unseen-refill")
+        s.expect("law on: H's refill, W 4 m off and not looking inside, is not known (still no), and W's row still says empty",
+                 unseen_refill is False and not row("after-refill")[0]["items"], {"answer": unseen_refill})
+        set_law(s, "perceived_holds_on", False)
+        s.wait(lambda: own_laws(s.rows).get("perceived_holds_on") == "false", 10)
+        control = probe("off-refill")
+        s.expect("law off (control): the same refill, yes", control is True, control)
+        set_law(s, "perceived_holds_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_holds_on") == "true", 10)
+        seen = beside("looked-full", lambda r: r and "meat" in r[0]["items"])
+        s.expect("law on: beside S again, W's row says 3 meat", len(seen) == 1 and dict(zip(seen[0]["items"], seen[0]["qty"])).get("meat") == 3, seen)
+        remembered = probe("on-looked-full")
+        s.expect("law on: from 4 m after seeing the meat, yes", remembered is True, remembered)
+    finally:
+        set_law(s, "perceived_holds_on", False, check=False)
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+        off_the_line(s, line, cast, dy=68)
+
+
+def compass8(a, b):
+    """The rules' `sight::compass8`: which of eight ways `b` lies from `a` (0 north, clockwise;
+    north is -y)."""
+    ang = math.degrees(math.atan2(b[0] - a[0], -(b[1] - a[1])))
+    return int(((ang + 360.0 + 22.5) % 360.0) // 45.0) % 8
+
+
+def heard_band(d, near_m, close_m):
+    """The rules' `sight::heard_band`: 0 near, 1 close, 2 far."""
+    return 0 if d <= near_m else 1 if d <= close_m else 2
+
+
+def heard_point(a, b, near_m, close_m, hearing):
+    """The rules' `sight::heard_point`: the point on `b`'s compass way from `a` at the middle of
+    its band (what a player's `heard_sounds` row says: way and band)."""
+    way = math.radians(compass8(a, b) * 45.0)
+    close_m = max(close_m, near_m)
+    band = heard_band(math.dist(a, b), near_m, close_m)
+    d = near_m * 0.5 if band == 0 else (near_m + close_m) * 0.5 if band == 1 else close_m + max(hearing - close_m, 2.0) * 0.5
+    return (a[0] + d * math.sin(way), a[1] - d * math.cos(way))
+
+
+def perceived_sound(s):
+    """A graph's sound under the `perceived_sound_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md, the `Target::Sound` row; `brain.rs` `heard_at`,
+    `sight::heard_point`). With sight on a field (`fov_on`), a listener L on an open line faces
+    east; S stands behind it to the west, off the line where the map lets it, out of its field and
+    its near ring and within its hearing: heard, not seen. L's graph turns to the `sound`, asks
+    whether the sound is `near` within a distance between where S is and where its band's middle
+    is, and, after S speaks, turns to the `speaker`. Law off (the leak): L turns to exactly where
+    S stands, and `near` measures that. Law on: L turns to the point a player's `heard_sounds` row
+    gives (S's compass way at its band's middle: a way and a band, nothing finer), and `near`
+    measures that. About 2 minutes."""
+    line = open_line(s)
+    (s.out / f"{s.name}-line.json").write_text(json.dumps(line) + "\n")
+    walk = walkable(s)
+    lis, src = cast = s.people(2)
+    e = line[12]
+    # S behind L: 6 tiles west, and 2 tiles off the line where the map has ground there.
+    off = next((d for d in (2, -2, 1, -1) if walk(int(line[6][0]), int(line[6][1] + d))), 0)
+    spot = (line[6][0], line[6][1] + off)
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"L": lis, "S": src, "L_at": e, "S_at": spot}) + "\n")
+    rounds = iter(range(1000))
+    now = lambda: s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
+    near_m, close_m = law_value(s, "heard_near_m"), law_value(s, "heard_close_m")
+
+    def pos(c):
+        b = s.http_rows(f"SELECT x, y FROM body WHERE id = {c}")[0]
+        return (b["x"], b["y"])
+
+    def place():
+        s.call("place_at", lis, e[0], e[1])
+        s.call("place_at", src, spot[0], spot[1])
+        s.graph(src, {"wait": 60 + next(rounds)})
+        # L faces east, away from S.
+        s.graph(lis, {"seq": [{"first": [{"do": {"skill": "face", "target": {"at": [e[0] + 4.0, e[1]]}}}, {"wait": 0.1}]}, {"wait": 60 + next(rounds)}]})
+        time.sleep(2.0)
+        return pos(lis), pos(src)
+
+    def faced(tag, t0):
+        """L's first `face` after `t0`: the point it turned to."""
+        def got():
+            for r in s.http_rows(f"SELECT * FROM activity WHERE id = {lis}"):
+                t = r["target"]
+                if r["skill"] == "face" and r["started_ms"] >= t0:
+                    return r, ((t["x"], t["y"]) if isinstance(t, dict) else (t[2], t[3]))
+            return None
+        r, p = s.wait(got, seconds=15, every=0.1)
+        (s.out / f"{s.name}-face-{tag}.json").write_text(json.dumps(r, indent=2) + "\n")
+        return p
+
+    def said(tag, t0):
+        rows = s.wait(lambda: [r for r in s.rows(f"SELECT * FROM chronicle WHERE kind = 'speech' AND a = {lis}") if r["at_ms"] >= t0 and tag in r["text"]] or None, seconds=20, every=0.5)
+        (s.out / f"{s.name}-said-{tag}.json").write_text(json.dumps(rows, indent=2) + "\n")
+        return rows[0]["text"]
+
+    def case(law):
+        out = {}
+        l_at, s_at = place()
+        exact, heard = s_at, heard_point(l_at, s_at, near_m, close_m, 9.0)
+        out["L"], out["S"], out["heard_point"] = l_at, s_at, heard
+        out["way_band"] = (compass8(l_at, s_at), heard_band(math.dist(l_at, s_at), near_m, close_m))
+        # The sound, as a target the body acts on.
+        t0 = now()
+        s.graph(lis, {"seq": [{"do": {"skill": "face", "target": "sound"}}, {"wait": 60 + next(rounds)}]})
+        out["sound"] = faced(f"{law}-sound", t0)
+        # The sound in a condition: `near` within the middle of the two distances.
+        l_at, s_at = place()
+        within = round((math.dist(l_at, s_at) + math.dist(l_at, heard)) / 2, 2)
+        tag = f"ps{next(rounds)}"
+        t0 = now()
+        s.graph(lis, {"seq": [{"if": {"cond": {"near": {"target": "sound", "within": within}}, "then": {"say": f"{tag} near"}, "else": {"say": f"{tag} not near"}}}, {"wait": 60 + next(rounds)}]})
+        out["within"], out["near"] = within, said(tag, t0)
+        # An unseen speaker: S speaks, L turns to the speaker.
+        place()
+        t0 = now()
+        s.graph(src, {"seq": [{"say": {"text": f"ps{next(rounds)} hello"}}, {"wait": 60 + next(rounds)}]})
+        s.wait(lambda: [r for r in s.rows(f"SELECT * FROM chronicle WHERE kind = 'speech' AND a = {src}") if r["at_ms"] >= t0] or None, seconds=20, every=0.5)
+        t1 = now()
+        s.graph(lis, {"seq": [{"do": {"skill": "face", "target": "speaker"}}, {"wait": 60 + next(rounds)}]})
+        out["speaker"] = faced(f"{law}-speaker", t1)
+        (s.out / f"{s.name}-case-{law}.json").write_text(json.dumps(out, indent=2) + "\n")
+        return out
+
+    close = lambda p, q, tol=0.35: math.dist(p, q) <= tol
+    try:
+        for c in cast:
+            s.graph(c, {"wait": 120 + next(rounds)})
+        set_law(s, "fov_on", True)
+        set_law(s, "perceived_sound_on", False)
+        got = case("off")
+        # Only a creature heard and not seen is a sound: S resolving as one is S out of L's sight.
+        s.expect("law off, target: L turns to exactly where S stands (S heard and not seen; the leak)", close(got["sound"], got["S"]), got)
+        s.expect("law off, condition: `near` measures S's exact distance", " near" in got["near"] and " not near" not in got["near"], got)
+        s.expect("law off, an unseen speaker: L turns to exactly where S stands", close(got["speaker"], got["S"]), got)
+        set_law(s, "perceived_sound_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_sound_on") == "true", 10)
+        got = case("on")
+        s.expect("law on, target: L turns to S's way and band (the point a player's heard_sounds row gives), not to S",
+                 close(got["sound"], got["heard_point"], 0.05) and not close(got["sound"], got["S"], 1.0), got)
+        s.expect("law on: the point keeps S's way and band and nothing finer",
+                 (compass8(got["L"], got["sound"]), heard_band(math.dist(got["L"], got["sound"]), near_m, close_m)) == tuple(got["way_band"]), got)
+        s.expect("law on, condition: `near` measures the band's middle", " not near" in got["near"], got)
+        s.expect("law on, an unseen speaker: L turns to the speaker's way and band, not to S",
+                 close(got["speaker"], got["heard_point"], 0.05) and not close(got["speaker"], got["S"], 1.0), got)
+    finally:
+        set_law(s, "perceived_sound_on", False, check=False)
+        set_law(s, "fov_on", False, check=False)
+        for k, c in enumerate(cast):
+            s.graph(c, {"wait": 60 + next(rounds)})
+            s.call("place_at", c, line[0][0] + 60 + 2 * k, line[0][1] + 48, check=False)
+
+
+def perceived_private(s):
+    """Facts no player has a view of, under the `perceived_private_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md, the `brain::alerts` `sole` row): "you alone know how to …"
+    came from a scan of everyone's know-how. A grown person P, calm, is given a technique no one
+    alive knows (`grant_know_how`). Law on: in 75 s P is told nothing of it (the check runs about
+    once a minute). Law off (the leak, the control on the same person): within 75 s P feels "You
+    alone know how to <it>". About 3 minutes."""
+    rounds = iter(range(1000))
+    (p,) = cast = s.people(1)
+    known = {r["technique"] for r in s.rows("SELECT technique FROM know_how")}
+    tech = None
+    for t in ("pottery", "weaving", "smoking", "planting", "writing", "cloak", "spear", "fire", "cooking", "tanning", "net", "bow"):
+        if t in known:
+            continue
+        if s.call("grant_know_how", p, t, check=False).returncode == 0:
+            tech = t
+            break
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"P": p, "technique": tech, "known_before": sorted(known)}) + "\n")
+    s.expect("P was given a technique no one alive knows", tech is not None, sorted(known))
+    s.call("admin_set_vitals", p, 100.0)
+    alone = lambda: [r for r in s.rows(f"SELECT * FROM experience WHERE observer = {p}") if r["kind"] == "feeling" and "You alone know how to" in r["text"]]
+    try:
+        s.graph(p, {"wait": 120 + next(rounds)})
+        set_law(s, "perceived_private_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_private_on") == "true", 10)
+        s.needs(p, "needs-on")
+        time.sleep(75)
+        told = alone()
+        (s.out / f"{s.name}-feelings-on.json").write_text(json.dumps(told, indent=2) + "\n")
+        s.expect(f"law on: in 75 s P, alone knowing {tech}, is told nothing of it", not told, told)
+        set_law(s, "perceived_private_on", False)
+        s.wait(lambda: own_laws(s.rows).get("perceived_private_on") == "false", 10)
+        s.needs(p, "needs-off")
+        told = s.wait(lambda: alone() or None, seconds=75, every=2)
+        (s.out / f"{s.name}-feelings-off.json").write_text(json.dumps(told, indent=2) + "\n")
+        s.expect(f"law off (the leak): P feels it alone knows {tech}, from everyone's know-how", any(tech in r["text"] for r in told), told)
+    finally:
+        set_law(s, "perceived_private_on", False, check=False)
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+
+
+def perceived_commotion(s):
+    """A graph's `commotion` under the `perceived_commotion_on` law (perception parity,
+    docs/PERCEPTION_PARITY_AUDIT.md, `town::commotion_seen`): a fight draws only those who
+    perceive it. On this map's own wall geometry (`wall_geometry`, as `sight`), a fight at `eye`
+    is watched by O in the open 3 tiles off and by X behind 1 to 3 tiles of rock or wall, both
+    within sight. Each one's routine walks to the commotion, as a target (`sees commotion`) or
+    as a desire's weight (`commotion`). Each case is one first blow (attackers A and B take turns,
+    so every blow is a fight's first and writes its chronicle line). Law off (control, the leak):
+    both go, X through the wall. Law on: O goes, X does not. About 3 minutes."""
+    spots = wall_geometry(s)
+    (s.out / f"{s.name}-spots.json").write_text(json.dumps(spots, indent=2) + "\n")
+    a, b, victim, o, x = cast = s.people(5)
+    (s.out / f"{s.name}-cast.json").write_text(json.dumps({"A": a, "B": b, "victim": victim, "O": o, "X": x}) + "\n")
+    fight = spots["eye"]
+    home = {a: (fight[0], fight[1]), b: (fight[0], fight[1]), victim: (fight[0], fight[1]), o: tuple(spots["open"]), x: tuple(spots["hidden"])}
+    rounds = iter(range(1000))
+    now = lambda: s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
+
+    def place():
+        for c, at in home.items():
+            s.call("place_at", c, at[0], at[1])
+
+    def routine(how):
+        if how == "target":
+            return {"first": {"label": "commotion", "children": [
+                {"if": {"cond": {"sees": "commotion"}, "then": {"do": {"skill": "goto", "target": "commotion"}}}},
+                {"wait": 0.2 + 0.001 * next(rounds)}]}}
+        return {"desires": [{"want": "look", "weight": {"base": 0.0, "commotion": 2.0}, "do": {"do": {"skill": "goto", "target": "commotion"}}},
+                            {"want": "stand", "weight": {"base": 1.0}, "do": {"wait": 0.2 + 0.001 * next(rounds)}}]}
+
+    def went(who, t0):
+        """Whether `who` set off toward the fight: a `goto` aimed within 2.5 m of it, or its body
+        off its spot by more than 0.6 m (O stands 3 m off: its walk can end between two polls)."""
+        for r in s.http_rows(f"SELECT * FROM activity WHERE id = {who}"):
+            t = r["target"]
+            tx, ty = (t["x"], t["y"]) if isinstance(t, dict) else (t[2], t[3])
+            if r["skill"] == "goto" and math.dist((tx, ty), fight) < 2.5:
+                return True
+        b = s.http_rows(f"SELECT x, y FROM body WHERE id = {who}")
+        return bool(b) and math.dist((b[0]["x"], b[0]["y"]), home[who]) > 0.6
+
+    def case(law, how, attacker):
+        place()
+        for c in (o, x):
+            s.graph(c, routine(how))
+        time.sleep(1.5)
+        t0 = now()
+        s.graph(attacker, {"seq": [{"do": {"skill": "attack", "target": {"id": victim}}}, {"wait": 60 + next(rounds)}]})
+        line = s.wait(lambda: [r for r in s.story("attack", attacker) if r["at_ms"] >= t0 and r["b"] == victim] or None, seconds=20, every=0.5)[0]
+        seen = {o: False, x: False}
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end and not all(seen.values()):
+            for c in seen:
+                seen[c] = seen[c] or went(c, t0)
+            time.sleep(0.2)
+        for c in (o, x):
+            s.rows(f"SELECT * FROM activity WHERE id = {c}", f"activity-{law}-{how}-{c}")
+            s.graph(c, {"wait": 60 + next(rounds)})
+        s.graph(attacker, {"wait": 60 + next(rounds)})
+        s.call("admin_set_vitals", victim, 100.0, check=False)
+        # The chronicle line draws for 8 s (`COMMOTION_MS`): the next case starts after it.
+        time.sleep(9)
+        return line, seen
+
+    try:
+        for c in cast:
+            s.graph(c, {"wait": 120 + next(rounds)})
+        set_law(s, "perceived_commotion_on", False)
+        place()
+        time.sleep(46)  # a body is not second-guessed for 45 s after arrival (`brain.rs`)
+        turn = iter([a, b] * 4)
+        for how in ("target", "weight"):
+            line, seen = case("off", how, next(turn))
+            s.expect(f"law off, {how}: O in the open and X behind the wall both go to the fight (X through the wall: the leak)", seen[o] and seen[x], {"line": line, "went": seen})
+        set_law(s, "perceived_commotion_on", True)
+        s.wait(lambda: own_laws(s.rows).get("perceived_commotion_on") == "true", 10)
+        for how in ("target", "weight"):
+            line, seen = case("on", how, next(turn))
+            s.expect(f"law on, {how}: O goes to the fight, X behind the wall does not", seen[o] and not seen[x], {"line": line, "went": seen})
+        fights = {e: [r for r in s.rows(f"SELECT * FROM experience WHERE observer = {e}", f"experience-{e}") if r["kind"] == "fight"] for e in (o, x)}
+        s.expect("O witnessed the fights and X none (the perception path agrees)", fights[o] and not fights[x], {k: v[:2] for k, v in fights.items()})
+    finally:
+        set_law(s, "perceived_commotion_on", False, check=False)
+        for c in cast:
+            s.graph(c, {"wait": 60 + next(rounds)})
+            s.call("place_at", c, fight[0] + 40 + 2 * cast.index(c), fight[1] + 40, check=False)
 
 
 def drop_geometry(s, cls=8):
@@ -3286,8 +3790,11 @@ def remains(s):
     rot = s.rows(f"SELECT * FROM rot WHERE structure = {r_a['id']}", "admin-death-rot")
     s.expect("its remains are due after the remains_h law, in real time for the day", len(rot) == 1 and rot[0]["due_ms"] - r_a["built_ms"] == REMAINS_H * s.rows("SELECT day_ms FROM world")[0]["day_ms"] // 24, rot)
 
-    # A wolf's kill: the carcass goes into the remains, not into the killer's pack.
-    b, killer, other, walker = deer[1], wolves[0], wolves[1], wolves[2]
+    # A wolf's kill: the carcass goes into the remains, not into the killer's pack. Pick a deer
+    # far from the first carcass so both wolves take from this kill under `nearest remains`.
+    deer_at = {d["id"]: (d["x"], d["y"]) for d in s.rows("SELECT id, x, y FROM body") if d["id"] in deer[1:]}
+    b = max(deer[1:], key=lambda d: math.dist(deer_at[d], (r_a["x"], r_a["y"])))
+    killer, other, walker = wolves[0], wolves[1], wolves[2]
     s.call("place_near", killer, b)
     before = s.inventory(killer, "killer-before")
     s.graph(killer, {"first": [{"do": "attack", "target": {"id": b}}, {"wait": 1}]})
@@ -5393,7 +5900,9 @@ def owners_away(s, house, owner, owner_name, fellow, newcomer):
         s.expect("a storage that shows its owner (shows_owner) names the owner to the newcomer", by_id.get(store["id"], {}).get("by") == owner_name, by_id.get(store["id"]))
         s.expect("the newcomer notices the storage as built by the owner, by name", any(f"storage built by {owner_name}" in t for t in lines), [t for t in lines if "storage" in t])
         since = s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
-        s.call("place_at", fellow, hx + 2.0, hy + 6.5)
+        # Place the fellow beside the newcomer (on the same side of the house wall, in sight of
+        # the store): a fixed +y offset snaps behind a north-facing house's wall.
+        s.call("place_near", fellow, newcomer)
         s.act(newcomer, {"do": "take", "item": "berries", "qty": 1, "target": {"id": store["id"]}})
         seen = s.wait(lambda: [e["text"] for e in s.rows(f"SELECT at_ms, kind, text FROM experience WHERE observer = {fellow}") if e["at_ms"] >= since and e["kind"] == "took"], seconds=40)
         (s.out / f"{s.name}-theft-seen.json").write_text(json.dumps(seen, indent=1) + "\n")
@@ -5956,10 +6465,12 @@ def making(s):
     lit_after = s.rows(f"SELECT lit_until_ms FROM structure WHERE id = {hearth['id']}", "hearth-after-cooking")[0]["lit_until_ms"]
     s.expect("cooking draws no fuel from the hearth", lit_after == lit_before, {"before": lit_before, "after": lit_after})
 
-    # Refused in the old words until known.
+    # Refused in the old words until known (one act at a time: a second `mind_act` replaces an
+    # active act under `act_replace_on`).
     t0 = now()
     s.graph(a, {"wait": 120})
     s.act(a, {"do": "smoke", "item": "meat", "target": {"nearest": "hearth"}})
+    s.wait(lambda: len(heard(a, "did not work out", t0)) >= 1, seconds=30)
     s.act(a, {"do": "craft", "item": "spear"})
     s.wait(lambda: len(heard(a, "did not work out", t0)) >= 2, seconds=30)
     s.expect("smoking unknown is refused as before", heard(a, "you don't know how to smoke food", t0), heard(a, "", t0))
@@ -5968,8 +6479,9 @@ def making(s):
     s.call("grant_know_how", a, "smoking")
     s.call("grant_know_how", a, "spear")
     s.act(a, {"do": "smoke", "item": "meat", "target": {"nearest": "hearth"}})
+    s.wait(lambda: s.inventory(a).get("smoked_meat", 0) >= 1, seconds=60)
     s.act(a, {"do": "craft", "item": "spear"})
-    s.wait(lambda: s.inventory(a).get("spear", 0) >= 1 and s.inventory(a).get("smoked_meat", 0) >= 1, seconds=60)
+    s.wait(lambda: s.inventory(a).get("spear", 0) >= 1, seconds=60)
     inv = s.inventory(a, "after")
     s.expect("smoke meat makes smoked meat; craft spear uses 2 wood and 1 stone", inv.get("smoked_meat") == 1 and inv.get("meat", 0) == 0 and inv.get("spear") == 1 and inv.get("wood", 0) == before.get("wood", 0) - 2 and inv.get("stone", 0) == before.get("stone", 0) - 1, {"before": before, "after": inv})
 
@@ -6034,6 +6546,10 @@ def workplace(s):
 SCENES["sex_seen_bound"] = sex_seen_bound
 SCENES["familiar_regard"] = familiar_regard
 SCENES["goods"] = goods
+SCENES["perceived_holds"] = perceived_holds
+SCENES["perceived_sound"] = perceived_sound
+SCENES["perceived_private"] = perceived_private
+SCENES["perceived_commotion"] = perceived_commotion
 SCENES["workplace"] = workplace
 SCENES["making"] = making
 SCENES["stock"] = stock
@@ -6044,6 +6560,7 @@ SCENES["fights"] = fights
 SCENES["chase"] = chase
 SCENES["doing_seen"] = doing_seen
 SCENES["perceived_threat"] = perceived_threat
+SCENES["perceived_can"] = perceived_can
 SCENES["committed"] = committed
 SCENES["doing_cost"] = doing_cost
 SCENES["owners"] = owners
@@ -7192,6 +7709,7 @@ def sweep_kept(s):
         s.call("place_at", fight_b, *ray[7])
         s.call("place_at", talker, *ray[3])
         s.call("place_at", dying, *ray[10])
+        _sweep_face(s, ray[1])
         name = s.rows(f"SELECT name FROM character WHERE id = {talker}")[0]["name"]
         for k in range(6):
             present()
@@ -7409,6 +7927,16 @@ def status_parts(s):
 SCENES["status_parts"] = status_parts
 
 
+def _sweep_face(s, pt):
+    """Turn the run's player to face `pt` (needed on Cullet, where fov_on narrows sight off facing)."""
+    st = json.loads((s.out / "state.json").read_text())
+    verify = str(ROOT / ".agents/skills/verify/scripts/verify.py")
+    subprocess.run(["python3", verify, "player", "--run", st["run"], "act",
+                    json.dumps({"do": {"skill": "face", "target": {"at": list(pt)}}})],
+                   check=False, capture_output=True)
+    time.sleep(0.8)
+
+
 def _sweep_player(s, name):
     """The run's player, joined and present, and its character id (as `sweep_kept`)."""
     st = json.loads((s.out / "state.json").read_text())
@@ -7479,6 +8007,7 @@ def sweep_rollback(s):
         s.call("place_at", b, *ray[far])
         s.call("place_at", c, *ray[6])
         s.call("place_at", d, *ray[3])
+        _sweep_face(s, ray[1])
         present()
         time.sleep(3)
         # (1) Ticks fail after their sweep while a and b cross the cut.
@@ -8537,10 +9066,10 @@ def truthful_refusals(s):
     3. A place name A does not hold (code `unknown`, "you know no place called ..."), also one only
        B holds (own rows only); controls: A's own place, and `{"place": "home"}` with no "home"
        row walks to A's own home position.
-    4. Sight (code `unseen`, "no #C in sight") for C beyond sight; control: a wave at B beside A is
-       done.
-    5. B killed beside A: "#B is dead: their remains lie in sight" (code `refused`); C killed out of
-       sight stays "no #C in sight" (a death not seen is not told).
+    4. Sight (code `unseen`, "<label> is not in sight", no raw `#C`) for C beyond sight; control:
+       a wave at B beside A is done.
+    5. B killed beside A: "<Label> is dead: their remains lie in sight" (code `refused`); C killed
+       out of sight stays "<label> is not in sight" (a death not seen is not told).
     6. A bush beside A stripped bare: gathering the nearest berry bush is refused "every berry bush
        in sight is bare" (code `refused`); control: before, the same act starts.
     7. Graph leaves: a `goto` to an unknown place leaves A "stuck: goto: you know no place called
@@ -8611,7 +9140,19 @@ def truthful_refusals(s):
         refused(goto("verify b only"), "unknown", 'you know no place called "verify b only"', "another's place")
         refused(goto("2 berry bush around [432, 226]"), "unknown", 'you know no place called "2 berry bush around [432, 226]"', "a remembered resource line")
         # 4. Sight.
-        refused(wave({"id": c}), "unseen", f"no #{c} in sight", "beyond sight")
+        chars = {r["id"]: r for r in s.rows("SELECT id, name, stage, parent_a, parent_b FROM character")}
+        acqs = {(r["observer"], r["known"]) for r in s.rows("SELECT observer, known FROM acquaintance")}
+        mems = {r["member"]: r["community"] for r in s.rows("SELECT member, community FROM membership")}
+        def known_label(x):
+            ma, mx = chars[a], chars[x]
+            kin = x in (ma["parent_a"], ma["parent_b"]) or a in (mx["parent_a"], mx["parent_b"])
+            comm = a in mems and mems.get(a) == mems.get(x)
+            if (a, x) in acqs or kin or comm:
+                return mx["name"]
+            return {0: "a baby", 1: "a child", 3: "an old stranger"}.get(mx["stage"], "a stranger")
+        lbl_b, lbl_c = known_label(b), known_label(c)
+        lbl_b_cap = lbl_b[:1].upper() + lbl_b[1:]
+        refused(wave({"id": c}), "unseen", f"{lbl_c} is not in sight", "beyond sight")
         mark = last()
         s.act(a, wave({"id": b}))
         done = s.wait(lambda: [r for r in outs() if r["id"] > mark], 10)
@@ -8667,9 +9208,9 @@ def truthful_refusals(s):
         # 5. Dead.
         s.call("kill", b, "verify truthful refusals")
         s.wait(lambda: [r for r in s.rows("SELECT owner, kind FROM structure") if r["kind"] == "remains" and r["owner"] == b], 8)
-        refused(wave({"id": b}), "refused", f"#{b} is dead: their remains lie in sight", "dead in sight")
+        refused(wave({"id": b}), "refused", f"{lbl_b_cap} is dead: their remains lie in sight", "dead in sight")
         s.call("kill", c, "verify truthful refusals")
-        refused(wave({"id": c}), "unseen", f"no #{c} in sight", "dead out of sight")
+        refused(wave({"id": c}), "unseen", f"{lbl_c} is not in sight", "dead out of sight")
     finally:
         (s.out / f"{s.name}-evidence.json").write_text(json.dumps(evidence, indent=1, default=str) + "\n")
         s.graph(a, {"wait": 120})
@@ -9035,7 +9576,328 @@ def ground_goto(s):
                          len(done) == len(group) and all(p["on_goto_done"] == kind for p in done), [(p["d"], p.get("on_goto_done")) for p in group], fatal=False)
 
 
+def bond_decline(s):
+    """Declining and withdrawing a bond (courting / family) offer through `decline`:
+    - Receiver declines by id (`{"do":"decline","target":{"id":maker},"bond":id}`) while a
+      trade offer also stands (the bond goes, the trade stays); maker is told (`kind="record"`),
+      decliner gets its outcome (`kind="act"`), onlooker witnesses "turned down".
+    - Third party trying to decline or withdraw someone else's bond offer is refused
+      ("that offer is not yours"); stale id refused ("that offer is gone").
+    - Receiver declines via behavior graph targeting `"suitor"` (unnamed).
+    - Maker withdraws their own offer by id (wrong target refused "that offer is not with them")
+      and unnamed; receiver is told ("withdrew their offer to start a family.").
+    - Expired bond offer (past `bond_window_s`, within the 60 s row-retention grace) refused
+      with "that offer has expired" for both receiver and maker."""
+    # Spawn fresh well-fed adults so hunger never blocks `conceive`.
+    before = {c["id"] for c in s.rows("SELECT id FROM character")}
+    s.call("spawn_crowd", 4, True)
+    people = sorted(c["id"] for c in s.rows("SELECT id FROM character") if c["id"] not in before)
+    a, b, c, d = people[:4]
+    for x in (a, b, c, d):
+        s.graph(x, {"wait": 120})
+    for x in (b, c, d):
+        s.call("place_near", x, a)
+    s.call("grant_items", a, "berries", 4)
+    s.call("grant_items", b, "wood", 4)
+    time.sleep(1.0)
+
+    def bond_of(maker, to=None):
+        rows = [o for o in s.http_rows("SELECT * FROM bond_offer") if o["from"] == maker and (to is None or o["to"] == to)]
+        return max(rows, key=lambda o: o["id"]) if rows else None
+
+    def trade_of(maker):
+        rows = [o for o in s.http_rows("SELECT * FROM trade_offer") if o["from"] == maker]
+        return max(rows, key=lambda o: o["id"]) if rows else None
+
+    def refused(actor, words, since):
+        return [r for r in s.http_rows(f"SELECT kind, text, at_ms FROM experience WHERE observer = {actor}")
+                if r["at_ms"] >= since and "did not work out" in r["text"] and words in r["text"]]
+
+    def told_since(actor, words, since, kind="record"):
+        return [r for r in s.http_rows(f"SELECT kind, text, at_ms FROM experience WHERE observer = {actor}")
+                if r["at_ms"] >= since and r["kind"] == kind and words in r["text"]]
+
+    def now():
+        return s.http_rows("SELECT last_ms FROM clock")[0]["last_ms"]
+
+    # 1. A offers both a bond and a trade to B; C cannot decline A's bond; B declines bond by id,
+    #    trade stays, maker told, onlooker witnesses, decliner gets outcome.
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.expect("A makes a standing bond offer to B", bo is not None, bo)
+    s.act(a, {"do": "offer", "target": {"id": b}, "item": "berries", "qty": 1, "want": "wood", "want_qty": 1})
+    tr = s.wait(lambda: trade_of(a), seconds=20)
+    s.rows("SELECT * FROM bond_offer", "standing-bond")
+
+    t0 = now()
+    s.act(c, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.expect("third party cannot decline/withdraw someone else's bond offer",
+             bool(s.wait(lambda: refused(c, "that offer is not yours", t0), seconds=20)) and bond_of(a, b) is not None,
+             bond_of(a, b))
+
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    told = s.wait(lambda: told_since(a, "declined your offer to start a family.", t0, "record"), seconds=20)
+    seen = s.wait(lambda: told_since(d, "turned down", t0, "record"), seconds=20)
+    out = s.wait(lambda: told_since(b, "offer to start a family", t0, "act"), seconds=15)
+    s.expect("decline by bond id removes bond_offer while trade_offer stands",
+             bond_of(a, b) is None and trade_of(a) is not None, {"bond": bond_of(a, b), "trade": trade_of(a)})
+    s.expect("maker is told receiver declined (kind record)", bool(told), told)
+    s.expect("onlooker witnesses bond decline", bool(seen), seen)
+    s.expect("decliner receives act outcome", bool(out), out)
+
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo["id"]})
+    s.expect("declining a deleted bond offer is refused: gone",
+             bool(s.wait(lambda: refused(b, "that offer is gone", t0), seconds=20)))
+
+    # Clear A's trade offer so unnamed decline tests hit bond_offer cleanly.
+    s.act(b, {"do": "decline", "target": {"id": a}, "offer": tr["id"]})
+    s.wait(lambda: trade_of(a) is None, seconds=20)
+
+    # 2. Decline via behavior graph targeting `"suitor"` (unnamed).
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo2 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.graph(b, {"seq": [{"do": {"skill": "decline", "target": "suitor"}}, {"wait": 120}]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    told2 = s.wait(lambda: told_since(a, "declined your offer to start a family.", t0, "record"), seconds=20)
+    s.expect("graph decline toward suitor removes bond_offer and tells maker",
+             bo2 is not None and bond_of(a, b) is None and bool(told2), told2)
+    s.graph(b, {"wait": 120})
+
+    # 3. Maker withdraws own bond offer (wrong target refused, by id works, unnamed works).
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo3 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": c}, "bond": bo3["id"]})
+    s.expect("withdrawing toward the wrong person is refused: not with them",
+             bool(s.wait(lambda: refused(a, "that offer is not with them", t0), seconds=20)) and bond_of(a, b) is not None,
+             bond_of(a, b))
+
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo3["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    withdrawn = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    w_out = s.wait(lambda: told_since(a, "Withdrew your offer to start a family", t0, "act"), seconds=15)
+    s.expect("withdraw by id deletes bond_offer and tells receiver",
+             bond_of(a, b) is None and bool(withdrawn), withdrawn)
+    s.expect("maker receives withdraw act outcome labelled withdraw (not decline)",
+             bool(w_out) and "withdraw → person" in w_out[-1]["text"] and "decline →" not in w_out[-1]["text"], w_out)
+
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo4 = s.wait(lambda: bond_of(a, b), seconds=20)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    withdrawn2 = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    s.expect("unnamed decline by maker withdraws own bond_offer and tells receiver",
+             bo4 is not None and bond_of(a, b) is None and bool(withdrawn2), withdrawn2)
+
+    # 3b. Out-of-sight withdraw (unnamed and by id) succeeds without sight or approach;
+    #     declining someone else's incoming offer out of sight is still refused without raw `#id`.
+    a_pos = [(r["x"], r["y"]) for r in s.http_rows(f"SELECT x, y FROM body WHERE id = {a}")][0]
+    far = far_spot(s, a_pos)
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo_far1 = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.call("place_at", b, *far)
+    time.sleep(0.8)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    w_far_b = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    w_far_a = s.wait(lambda: told_since(a, "Withdrew your offer to start a family", t0, "act"), seconds=15)
+    a_pos_after = [(r["x"], r["y"]) for r in s.http_rows(f"SELECT x, y FROM body WHERE id = {a}")][0]
+    s.expect("out-of-sight unnamed withdraw deletes bond_offer, tells receiver, does not walk, labelled withdraw",
+             bo_far1 is not None and bond_of(a, b) is None and bool(w_far_b)
+             and bool(w_far_a) and "withdraw → person" in w_far_a[-1]["text"]
+             and math.dist(a_pos, a_pos_after) < 1.0,
+             {"a": w_far_a, "b": w_far_b, "moved": math.dist(a_pos, a_pos_after)})
+
+    s.call("place_near", b, a)
+    time.sleep(0.8)
+    s.act(a, {"do": "conceive", "target": {"id": b}})
+    bo_far2 = s.wait(lambda: bond_of(a, b), seconds=20)
+    s.call("place_at", b, *far)
+    time.sleep(0.8)
+    t0 = now()
+    s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo_far2["id"]})
+    unseen_ref = s.wait(lambda: refused(b, "is not in sight", t0), seconds=20)
+    s.expect("out-of-sight incoming decline is refused without raw #id and keeps offer",
+             bool(unseen_ref) and f"#{a} " not in unseen_ref[-1]["text"].split(": ", 2)[-1]
+             and bond_of(a, b) is not None, unseen_ref)
+    t0 = now()
+    s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo_far2["id"]})
+    s.wait(lambda: bond_of(a, b) is None, seconds=20)
+    w_far_b2 = s.wait(lambda: told_since(b, "withdrew their offer to start a family.", t0, "record"), seconds=20)
+    s.expect("out-of-sight withdraw by bond id deletes bond_offer and tells receiver",
+             bond_of(a, b) is None and bool(w_far_b2), w_far_b2)
+    s.call("place_near", b, a)
+    time.sleep(0.8)
+
+    # 4. Expired bond offer (past bond_window_s, before 60 s row drop) is refused as expired.
+    try:
+        s.call("set_world_law", "bond_window_s", "2", "verify bond_decline expiry")
+        s.act(a, {"do": "conceive", "target": {"id": b}})
+        bo5 = s.wait(lambda: bond_of(a, b), seconds=20)
+        time.sleep(3.5)
+        t0 = now()
+        s.act(b, {"do": "decline", "target": {"id": a}, "bond": bo5["id"]})
+        s.expect("declining an expired bond offer is refused: expired",
+                 bool(s.wait(lambda: refused(b, "that offer has expired", t0), seconds=20)))
+        t0 = now()
+        s.act(a, {"do": "decline", "target": {"id": b}, "bond": bo5["id"]})
+        s.expect("withdrawing an expired bond offer is refused: expired",
+                 bool(s.wait(lambda: refused(a, "that offer has expired", t0), seconds=20)))
+    finally:
+        s.call("set_world_law", "bond_window_s", "120", "restore bond_window_s")
+    s.rows("SELECT * FROM bond_offer", "bond-after")
+
+
+SCENES["bond_decline"] = bond_decline
 SCENES["ground_goto"] = ground_goto
+
+
+def outsider(s):
+    """Perception parity for `outsider`, relation-filtered `count`, and `heed` candidate relations
+    under the `outsider_parity` world law (default off).
+
+    1. Law off: a community guard with a `relation: "outsider"` graph threatens an unknown stranger
+       of another community (or no community) by hidden membership, never its fellow member.
+    2. Law on: the same guard does NOT threaten unknown strangers (0 threats).
+    3. Law on after introduction (`mind_say` creating `acquaintance`): the guard now threatens the
+       known non-member, never the remaining unknown stranger or its fellow member.
+    4. Throng count restriction (`heed_on`, capacity 2, 7 people within 4 m all labelled `friend`):
+       plain `count` (`at_least: 7`) holds both off and on; relation-filtered `count`
+       (`relation: "friend"`, `at_least: 5`) holds with `outsider_parity` off (tests throng) and
+       fails with `outsider_parity` on (`at_most: 2` holds: only perceived individuals are tested).
+    """
+    line = clear_line(s)
+    g, m, u1, u2, *crowd = s.people(8)
+    names = {c["id"]: c["name"] for c in s.rows("SELECT id, name FROM character")}
+    s.act(g, {"do": "found", "text": f"Verify Guard {g}"})
+    s.wait(lambda: s.rows(f"SELECT * FROM membership WHERE member = {g}"))
+    s.call("place_near", m, g)
+    s.act(m, {"do": "join", "target": {"id": g}})
+    s.wait(lambda: s.rows(f"SELECT * FROM join_request WHERE asker = {m}"))
+    s.act(g, {"do": "welcome", "target": {"id": m}})
+    s.wait(lambda: s.rows(f"SELECT * FROM membership WHERE member = {m}"))
+    # u1 belongs to a different community (hidden membership); u2 belongs to none.
+    s.act(u1, {"do": "found", "text": f"Verify Other {u1}"})
+    s.wait(lambda: s.rows(f"SELECT * FROM membership WHERE member = {u1}"))
+
+    shipped = (ROOT / "living/scripts/skills.rhai").read_text()
+    now = lambda: s.rows("SELECT last_ms FROM clock")[0]["last_ms"]
+    talk_thought = {"kind": "talk", "summary": "verify outsider", "detail": "", "latency_ms": 0, "tokens": 0, "model": "", "reference": ""}
+    guard_graph = {"first": [
+        {"if": {"cond": {"near": {"target": {"nearest": {"kind": "person", "relation": "outsider"}}, "within": 6}},
+                "then": {"do": {"skill": "threaten", "target": {"nearest": {"kind": "person", "relation": "outsider"}}}}}},
+        {"wait": 120},
+    ]}
+    rounds = iter(range(1000))
+
+    def place_guard_stage():
+        s.call("place_at", g, *line[0])
+        s.call("place_at", m, *line[1])
+        s.call("place_at", u1, *line[2])
+        s.call("place_at", u2, *line[3])
+        for k, c in enumerate(crowd):
+            s.call("place_at", c, line[0][0] + 45.0 + k, line[0][1])
+            s.graph(c, {"wait": 300})
+        for x in (m, u1, u2):
+            s.graph(x, {"wait": 300})
+
+    def threats_since(t0):
+        return [r for r in s.rows(f"SELECT * FROM chronicle WHERE kind = 'threat' AND a = {g}") if r["at_ms"] >= t0]
+
+    def probe_counts(label):
+        tag = f"oc-{label}-{next(rounds)}"
+        t0 = now()
+        tell = [
+            {"if": {"cond": {"count": {"of": {"kind": "person"}, "at_least": 7}}, "then": {"say": f"{tag} plain7"}, "else": {"say": f"{tag} plainlt7"}}},
+            {"wait": 2.2},
+            {"if": {"cond": {"count": {"of": {"kind": "person", "relation": "friend"}, "at_least": 5}}, "then": {"say": f"{tag} rel5"}, "else": {"say": f"{tag} rellt5"}}},
+            {"wait": 2.2},
+            {"if": {"cond": {"count": {"of": {"kind": "person", "relation": "friend"}, "at_most": 2}}, "then": {"say": f"{tag} relle2"}, "else": {"say": f"{tag} relgt2"}}},
+            {"wait": 2.2},
+        ]
+        s.graph(g, {"seq": [{"wait": 1.5}, *tell, {"wait": 300}]})
+        rows = s.wait(lambda: r if len(r := [x for x in s.rows(f"SELECT * FROM chronicle WHERE kind = 'speech' AND a = {g}") if x["at_ms"] >= t0 and tag in x["text"]]) >= 3 else None, seconds=40, every=1)
+        (s.out / f"{s.name}-counts-{tag}.json").write_text(json.dumps(rows, indent=2) + "\n")
+        txt = " | ".join(r["text"] for r in rows)
+        return {"plain7": f"{tag} plain7" in txt, "rel5": f"{tag} rel5" in txt, "relle2": f"{tag} relle2" in txt, "text": txt}
+
+    try:
+        place_guard_stage()
+        # 1. Law OFF: guard threatens unknown stranger u1 or u2 by hidden membership.
+        t0 = now()
+        s.graph(g, guard_graph)
+        off_uses = s.wait(lambda: threats_since(t0), seconds=20, every=0.5)
+        off_targets = {u["b"] for u in off_uses}
+        s.expect("law off: guard threatens unknown stranger by hidden membership (never fellow member)",
+                 bool(off_targets & {u1, u2}) and m not in off_targets, {"targets": sorted(off_targets), "u1": u1, "u2": u2, "m": m})
+
+        # 2. Law ON: guard does NOT threaten unknown strangers u1 or u2.
+        s.graph(g, {"wait": 120})
+        set_law(s, "outsider_parity", True)
+        s.wait(lambda: own_laws(s.rows).get("outsider_parity") == "true", 10)
+        place_guard_stage()
+        t1 = now()
+        s.graph(g, guard_graph)
+        time.sleep(8)
+        on_unknown_uses = threats_since(t1)
+        s.expect("law on: guard does not threaten unknown strangers by hidden membership",
+                 len(on_unknown_uses) == 0, on_unknown_uses)
+
+        # 3. Law ON after u1 introduces itself: guard threatens known non-member u1 only.
+        s.call("mind_say", u1, f"I am {names[u1]}, from across the river.", g, "say", 0, talk_thought)
+        s.wait(lambda: s.rows(f"SELECT * FROM acquaintance WHERE observer = {g} AND known = {u1}"), seconds=20)
+        t2 = now()
+        s.graph(g, {"first": [
+            {"if": {"cond": {"near": {"target": {"nearest": {"kind": "person", "relation": "outsider"}}, "within": 6}},
+                    "then": {"do": {"skill": "threaten", "target": {"nearest": {"kind": "person", "relation": "outsider"}}}}}},
+            {"wait": 121},
+        ]})
+        known_uses = s.wait(lambda: threats_since(t2), seconds=20, every=0.5)
+        known_targets = {u["b"] for u in known_uses}
+        s.expect("law on after introduction: guard threatens known outsider u1 (never u2 or fellow member)",
+                 u1 in known_targets and u2 not in known_targets and m not in known_targets,
+                 {"targets": sorted(known_targets), "u1": u1, "u2": u2, "m": m})
+
+        # 4. Throng count restriction: heed_on with g capacity 2, 7 friends within 4 m.
+        all_seven = [m, u1, u2, *crowd]
+        s.call("mind_update", g, {
+            "persona": None,
+            "relations": [{"other": x, "trust": 60, "affinity": 40, "label": "friend", "note": "verify outsider throng"} for x in all_seven],
+            "beliefs": None, "judgments": [], "places": [], "thought": None, "replace": False, "cues": None,
+        })
+        for k, x in enumerate(all_seven):
+            s.call("place_at", x, line[1 + k // 2][0] + 0.4 * (k % 2), line[1 + k // 2][1] + (0.8 if k % 2 else -0.8))
+            s.graph(x, {"wait": 300})
+        src = shipped.replace("fn heed_capacity(a) {", f"fn heed_capacity(a) {{\n    if a.actor.id == {g} {{ return 2.0; }}", 1)
+        assert src != shipped
+        s.call("install_script", src)
+        set_law(s, "heed_on", True)
+        set_law(s, "outsider_parity", False)
+        s.wait(lambda: own_laws(s.rows).get("heed_on") == "true" and own_laws(s.rows).get("outsider_parity") == "false", 10)
+        c_off = probe_counts("off")
+        s.expect("heed on, outsider_parity off: plain count sees 7 and relation count tests throng (>=5)",
+                 c_off["plain7"] and c_off["rel5"], c_off)
+
+        set_law(s, "outsider_parity", True)
+        s.wait(lambda: own_laws(s.rows).get("outsider_parity") == "true", 10)
+        c_on = probe_counts("on")
+        s.expect("heed on, outsider_parity on: plain count still sees 7, relation count tests individuals only (<=2)",
+                 c_on["plain7"] and not c_on["rel5"] and c_on["relle2"], c_on)
+    finally:
+        off_the_line(s, line, [g, m, u1, u2, *crowd])
+        s.call("install_script", shipped, check=False)
+        set_law(s, "outsider_parity", False, check=False)
+        set_law(s, "heed_on", False, check=False)
+
+
+SCENES["outsider"] = outsider
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -37,6 +37,8 @@
 #                       library's home; .local/kimodo/outputs/library only where there is no
 #                       home). The log says which was used, and names every take the bake
 #                       reads that it lacks
+#   GAZE_TARGET_DEG=<deg> the head pitch the clip bake's gaze levelling aims at (+ up; default:
+#                       clips.json's gaze_target_deg), to bake a variant for review
 #   ONLY=<clips>        comma-separated library entries (default: the whole library, clips.json);
 #                       `present` takes every entry whose picked take is in KIMODO_DIR, for a
 #                       machine whose copy of the library is behind clips.json
@@ -122,10 +124,12 @@ for p in "${people[@]}"; do
     mkdir -p "$dir/anim"
     # The shared motion reference uses the coat's body weights. Renderable coats
     # get their spring weights when built as people or wardrobe pieces.
+    # An empty array's "${a[@]}" is an unbound variable under macOS's bash 3.2 with set -u, so
+    # the arrays below expand as ${a[@]+"${a[@]}"}.
     clip_args=()
     if [[ "$name" = own-clips && "$clips_baked" = 1 ]]; then clip_args=(--clip-source); fi
     # shellcheck disable=SC2086
-    if ! "$blender" -b --python-exit-code 1 -P living/tools/blender/person.py -- "${arg[@]}" ${PERSON_ARGS:-} "${clip_args[@]}" --lod "$lod" --morphs "${MORPHS:-all}" $([ "${IDENTITY:-bones}" = bake ] && echo --bake) --out "$dir/$name.glb" > "$log" 2>&1; then
+    if ! "$blender" -b --python-exit-code 1 -P living/tools/blender/person.py -- "${arg[@]}" ${PERSON_ARGS:-} ${clip_args[@]+"${clip_args[@]}"} --lod "$lod" --morphs "${MORPHS:-all}" $([ "${IDENTITY:-bones}" = bake ] && echo --bake) --out "$dir/$name.glb" > "$log" 2>&1; then
       grep -v OpenColorIO "$log" | tail -30; rm -f "$log"; exit 1
     fi
     grep -E '^PERSON' "$log" || true
@@ -144,7 +148,7 @@ for p in "${people[@]}"; do
         family_args=(--female-seat-mesh "$seat_dir/contact.glb")
       fi
       if ! "$blender" -b --python-exit-code 1 -P "$animate" -- --in "$dir/$name.glb" --out "$dir/anim/$name.glb" \
-        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" "${family_args[@]}" ${only:+--only "$only"} > "$log" 2>&1; then
+        --library living/tools/blender/clips.json --summary "$dir/anim/$name.clips.json" --kimodo-dir "$kimodo" ${family_args[@]+"${family_args[@]}"} ${only:+--only "$only"} ${GAZE_TARGET_DEG:+--gaze-target-deg "$GAZE_TARGET_DEG"} > "$log" 2>&1; then
         grep -v "OpenColorIO\|^ANIM" "$log" | tail -30; rm -f "$log"; exit 1
       fi
       if (( ${#family_args[@]} )); then rm -rf -- "$seat_dir"; trap - EXIT; fi

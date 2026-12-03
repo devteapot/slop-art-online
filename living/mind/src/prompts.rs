@@ -174,14 +174,33 @@ pub fn heed_on() -> bool {
     compiled().is_some_and(|s| s.laws().heed_on)
 }
 
+/// Whether the world's `prompt_parity` law holds: minds' prompts omit or degrade facts a player
+/// of the same character cannot perceive (no others' hunger, no sub-windup "about to release",
+/// no private `rhythm`/`bond_offer`/`join_request`, no structure contents, no global `sole`).
+pub fn prompt_parity() -> bool {
+    compiled().is_some_and(|s| s.laws().prompt_parity)
+}
+
 /// The think reply's `heed` field while `heed_on` holds; empty otherwise.
 fn heed_reply_field() -> &'static str {
     if heed_on() { HEED_REPLY_FIELD } else { "" }
 }
 
 /// The heed grammar after the reply's form while `heed_on` holds; empty otherwise.
-fn heed_grammar() -> &'static str {
-    if heed_on() { HEED_GRAMMAR } else { "" }
+fn heed_grammar() -> std::borrow::Cow<'static, str> {
+    if !heed_on() {
+        std::borrow::Cow::Borrowed("")
+    } else {
+        heed_grammar_for(prompt_parity())
+    }
+}
+
+fn heed_grammar_for(parity: bool) -> std::borrow::Cow<'static, str> {
+    if parity {
+        std::borrow::Cow::Owned(HEED_GRAMMAR.replace("about to release|", ""))
+    } else {
+        std::borrow::Cow::Borrowed(HEED_GRAMMAR)
+    }
 }
 
 const HEED_REPLY_FIELD: &str = ", \"heed\": [rules] (optional: only when you mean to change whom you keep track of; \"instinct\" goes back to your instinct)";
@@ -235,6 +254,47 @@ pub fn heed_section(scene: &str) -> String {
     }
     if let Some(r) = h["refused"].as_str().filter(|r| !r.is_empty()) {
         out.push_str(&format!("Your last heed was refused, so the one before stays: {r}.\n"));
+    }
+    out
+}
+
+/// The think prompt's "# Your body" section from the scene's `_body` (docs/NEURAL_BODY.md, "Built
+/// (pilot plumbing)"; the authority writes it only under the `body_delegate_on` law): the brief the
+/// authority accepted and how long it has left, the step of the plan delegated to the body now, and
+/// whether a body controller holds the character. Empty when the scene has none.
+pub fn body_section(scene: &str) -> String {
+    if !scene.contains("\"_body\"") {
+        return String::new();
+    }
+    let Some(b) = serde_json::from_str::<serde_json::Value>(scene).ok().and_then(|v| v.get("_body").cloned()) else { return String::new() };
+    let mut out = String::from("\n# Your body\n");
+    match b.get("brief") {
+        Some(r) => {
+            let target = r["target"].as_u64().filter(|t| *t != 0).map_or(String::new(), |t| format!(", about #{t}"));
+            let left = if r["expired"].as_bool() == Some(true) { "it has run out".to_string() } else { format!("{} s left", r["left_s"].as_f64().unwrap_or(0.0)) };
+            out.push_str(&format!(
+                "What you asked of your body (revision {}): {}{target}, {} stance, risk {}, style {}; {left}.\n",
+                r["revision"].as_u64().unwrap_or(0),
+                r["goal"].as_str().unwrap_or(""),
+                r["stance"].as_str().unwrap_or(""),
+                r["risk"].as_f64().unwrap_or(0.0),
+                r["style"].as_f64().unwrap_or(0.0)
+            ));
+            if let Some(t) = r["traits"].as_array().filter(|t| !t.is_empty()) {
+                out.push_str(&format!("The traits you gave it: {}.\n", t.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")));
+            }
+            if let Some(why) = r["rationale"].as_str().filter(|w| !w.is_empty()) {
+                out.push_str(&format!("Your reason then: {why}\n"));
+            }
+        }
+        None => out.push_str("You have asked nothing of your body.\n"),
+    }
+    match b.get("leaf") {
+        Some(l) => out.push_str(&format!("The step of your plan your body carries out now: {} (for {} s).\n", l["label"].as_str().unwrap_or(""), l["since_s"].as_f64().unwrap_or(0.0))),
+        None => out.push_str("No step of your plan is handed to your body now.\n"),
+    }
+    if b["controlled"].as_bool() != Some(true) && b.get("leaf").is_some() {
+        out.push_str("Your body is not answering now: you stand until it does.\n");
     }
     out
 }
@@ -532,6 +592,10 @@ pub fn grammar() -> String {
 
 /// Graph grammar for a body with the given skills (and whether it can speak).
 pub fn grammar_with(skills: &str, speaks: bool) -> String {
+    grammar_with_parity(skills, speaks, prompt_parity())
+}
+
+fn grammar_with_parity(skills: &str, speaks: bool, parity: bool) -> String {
     // People and animals get examples of their own kind of life (an animal shown a person's
     // example, like seeking the campfire when wolves are near, copies it).
     let (making, examples) = if speaks {
@@ -558,6 +622,27 @@ Deliberate one-off interactions (starting a family, trading, giving, teaching, w
     } else {
         ""
     };
+    let doing_phases = if parity {
+        "winding up | releasing | recovering | holding (a guard held up) | under way (a gesture or work)"
+    } else {
+        "winding up (all of a windup) | about to release (its second half) | releasing | recovering | holding (a guard held up) | under way (a gesture or work)"
+    };
+    let rhythm_conds = if parity {
+        ""
+    } else {
+        " {\"bedtime\": true} (your own hours for sleep) {\"evening\": true} (your own evening) {\"work_hours\": true} (your own working hours)"
+    };
+    // `suitor` and `courted` read a bond offer made to the character, which its player sees too
+    // (`my_bond_offers`), so they stay under `prompt_parity`.
+    let suitor_target = " \"suitor\" (who just offered to start a family with you)";
+    let courted_key = " \"courted\",";
+    let courted_desc = " courted = someone in sight just offered to start a family with you;";
+    let rhythm_keys = if parity { "" } else { ", \"bedtime\", \"evening\", \"work_hours\"" };
+    let rhythm_desc = if parity {
+        ""
+    } else {
+        " bedtime = your own hours for sleep (when you go to bed until you rise); evening = your own evening, the hours before your bedtime; work_hours = your own working hours (with none set, waking hours outside your evening);"
+    };
     let g = format!(
         "\
 BEHAVIOR GRAPH (JSON) — it runs continuously (~1 check per second, instantly on events) while you think slowly, so encode how to react, not just one action.
@@ -573,11 +658,11 @@ Several conditions in one object mean all of them: {{\"if\": {{\"hunger\": {{\"a
 Conditions C: {{\"hunger\": {{\"above\": 60}}}} {{\"energy\": {{\"below\": 25}}}} {{\"health\": {{\"below\": 40}}}} (0-100) {{\"stamina\": {{\"below\": 30}}}} (breath, 0-100)
   {{\"has\": {{\"item\": \"berries\", \"at_least\": 2}}}} (item \"food\" = any food) {{\"sees\": T}} {{\"near\": {{\"target\": T, \"within\": 3}}}}
   {{\"count\": {{\"of\": \"wolf\" or {{\"kind\": \"person\", \"relation\": \"friend\"}}, \"within\": 8, \"at_least\": 3}}}} (or \"at_most\") how many are in sight; {{\"health_of\": {{\"target\": T, \"below\": 30}}}} how healthy a creature in sight looks (% of full: exact for yourself or one you appraised, else as its wound looks)
-  {{\"doing\": {{\"who\": \"person\", \"is\": \"hostile\", \"phase\": \"winding up\", \"at_me\": true, \"within\": 5}}}} someone in sight is visibly doing that now, as a creature's \"visibly\" in your scene shows it (every field optional; who as in count): is = what a creature's \"visibly\".is shows in your scene, or a skill's name, or how it looks (hostile, melee, missile, guard, dash, gesture, work, eat, rest); phase = winding up (all of a windup) | about to release (its second half) | releasing | recovering | holding (a guard held up) | under way (a gesture or work); at_me = aimed at you
-  {{\"hurt_within\": 10}} {{\"heard_within\": 20}} {{\"threatened\": true}} {{\"night\": true}} {{\"bedtime\": true}} (your own hours for sleep) {{\"evening\": true}} (your own evening) {{\"work_hours\": true}} (your own working hours) {{\"raining\": true}} {{\"hailed\": 6}} (someone greeted you with a gesture in the last 6 s) {{\"moving\": false}} (you stand still) {{\"believes\": \"judgment_key\"}} or {{\"believes\": {{\"key\": \"k\", \"above\": 0.7}}}}{judged}
+  {{\"doing\": {{\"who\": \"person\", \"is\": \"hostile\", \"phase\": \"winding up\", \"at_me\": true, \"within\": 5}}}} someone in sight is visibly doing that now, as a creature's \"visibly\" in your scene shows it (every field optional; who as in count): is = what a creature's \"visibly\".is shows in your scene, or a skill's name, or how it looks (hostile, melee, missile, guard, dash, gesture, work, eat, rest); phase = {doing_phases}; at_me = aimed at you
+  {{\"hurt_within\": 10}} {{\"heard_within\": 20}} {{\"threatened\": true}} {{\"night\": true}}{rhythm_conds} {{\"raining\": true}} {{\"hailed\": 6}} (someone greeted you with a gesture in the last 6 s) {{\"moving\": false}} (you stand still) {{\"believes\": \"judgment_key\"}} or {{\"believes\": {{\"key\": \"k\", \"above\": 0.7}}}}{judged}
   {{\"can\": {{\"do\": \"eat\", \"item\": \"food\"}}}} whether a skill could go ahead now by the world's rules (what it takes is at hand; its target in sight), e.g. {{\"can\": {{\"do\": \"cook\", \"target\": {{\"nearest\": \"campfire\"}}, \"item\": \"fish\"}}}}
   {{\"chance\": 0.2}} {{\"all\": [C, ...]}} {{\"any\": [C, ...]}} {{\"not\": C}}
-Targets T: \"self\" \"attacker\" \"speaker\" \"suitor\" (who just offered to start a family with you) \"partner\" (the other parent of your youngest child) \"hailer\" (who just greeted you with a gesture) \"commotion\" (where a fight or a death is, in sight) \"sound\" (toward what you hear and cannot see, when sight depends on facing) \"home\" {{\"nearest\": \"berry_bush\"}} {{\"nearest\": {{\"kind\": \"person\", \"relation\": \"friend\"}}}} (relation: friend|enemy|family, stranger {stranger}, or any label you gave a relationship, e.g. partner{fight})
+Targets T: \"self\" \"attacker\" \"speaker\"{suitor_target} \"partner\" (the other parent of your youngest child) \"hailer\" (who just greeted you with a gesture) \"commotion\" (where a fight or a death is, in sight) \"sound\" (toward what you hear and cannot see, when sight depends on facing) \"home\" {{\"nearest\": \"berry_bush\"}} {{\"nearest\": {{\"kind\": \"person\", \"relation\": \"friend\"}}}} (relation: friend|enemy|family, stranger {stranger}, or any label you gave a relationship, e.g. partner{fight})
   {{\"nearest\": {{\"kind\": \"storage\", \"mine\": true}}}} {{\"nearest\": {{\"kind\": \"remains\", \"holds\": \"meat\"}}}} {{\"id\": 6}} {{\"named\": \"Oren\"}} {{\"place\": \"a quoted name under Places you remember\"}} {{\"at\": [x, y]}}
   Kinds: berry_bush tree boulder reeds fishing_spot clay_bank | campfire shelter house storage sign gate remains | person deer wolf | grass forest (the nearest tile of that ground in sight).
   People/creature/resource targets resolve only when currently in sight. A place resolves only by a quoted name under Places you remember (\"home\" is your own home); coordinates always resolve: reach a resource listed under Resources you have seen, or any spot, with {{\"at\": [x, y]}}. A do-node whose target is missing fails, so \"first\" moves on.
@@ -585,9 +670,9 @@ Skills:
 {}
 - {{\"routine\": \"name\"}} runs one of your routines (named graphs you keep and can rewrite; see below).
 - {{\"desires\": [{{\"want\": \"what it is for\", \"weight\": W, \"do\": N}}, ...]}} every check, the strongest desire that can act now wins (a desire whose node fails lets the next one act). \
-W = {{\"base\": number, and any of: \"hunger\", \"tired\", \"hurt\", \"night\", \"day\", \"threatened\", \"alone\", \"company\", \"winter\", \"longing\", \"courted\", \"starving\", \"exhausted\", \"rain\", \"hailed\", \"commotion\", \"bedtime\", \"evening\", \"work_hours\": factor, \"believes\": {{\"stance_key\": factor}}}}: \
+W = {{\"base\": number, and any of: \"hunger\", \"tired\", \"hurt\", \"night\", \"day\", \"threatened\", \"alone\", \"company\", \"winter\", \"longing\",{courted_key} \"starving\", \"exhausted\", \"rain\", \"hailed\", \"commotion\"{rhythm_keys}: factor, \"believes\": {{\"stance_key\": factor}}}}: \
 strength = base + Σ factor × signal, each signal 0..1 (hunger 0 fed..1 starving; tired 0 rested..1 exhausted; hurt; night/day; threatened = an attack or a threat is coming at you; \
-alone = no one in sight; company = people in sight; winter; longing = time since this desire last acted, up to an hour; courted = someone in sight just offered to start a family with you; starving = hunger 90+; exhausted = energy 10 or less; rain = it is raining; hailed = someone just greeted you with a gesture; commotion = a fight or a death in sight; bedtime = your own hours for sleep (when you go to bed until you rise); evening = your own evening, the hours before your bedtime; work_hours = your own working hours (with none set, waking hours outside your evening); believes = your stance's value). A desire at or below 0 does not act.
+alone = no one in sight; company = people in sight; winter; longing = time since this desire last acted, up to an hour;{courted_desc} starving = hunger 90+; exhausted = energy 10 or less; rain = it is raining; hailed = someone just greeted you with a gesture; commotion = a fight or a death in sight;{rhythm_desc} believes = your stance's value). A desire at or below 0 does not act.
 Limits: each graph (your top level, or one routine) at most 64 nodes, depth 10, 12 children per composite. The root restarts whenever it finishes, so a root \"first\" loops forever.
 REPERTOIRE: your behavior is a repertoire you build over your life: routines (named graphs) for the things you do, called from a top level, usually desires weighed by what you want. \
 Routines are built from skills, and each skill takes something and gives something (see takes/gives above): a routine works only if its earlier steps get what its later steps take, \
@@ -626,7 +711,7 @@ Forms: if your scene shows a gaze band, {\"do\": \"gaze\", \"band\": \"middle\"|
 {\"do\": \"conceive\", \"target\": {\"id\": 6}} (start a family: it happens when you both choose it toward each other within two minutes), \
 {\"do\": \"give\", \"target\": {\"id\": 4}, \"item\": \"berries\", \"qty\": 3}, \
 {\"do\": \"offer\", \"target\": {\"id\": 4}, \"item\": \"fish\", \"qty\": 2, \"want\": \"wood\", \"want_qty\": 3}, {\"do\": \"accept\", \"target\": {\"id\": 4}, \"offer\": 17} (take what they offered you: \"offer\" names their trade offer, \"record\" their proposed terms, by the id you were shown; without one, their terms come first, then their trade), \
-{\"do\": \"decline\", \"target\": {\"id\": 4}, \"offer\": 17} (say no to it: it ends, and they are told), \
+{\"do\": \"decline\", \"target\": {\"id\": 4}, \"offer\": 17} (say no to a trade offer, \"record\" for proposed terms, or \"bond\" for a family offer — or withdraw your own family offer to them: it ends, and they are told), \
 {\"do\": \"teach\", \"target\": {\"id\": 6}, \"item\": \"fire\"}, {\"do\": \"tend\", \"target\": {\"id\": 6}}, \
 {\"do\": \"host\", \"target\": {\"id\": 6}} (take someone in as your household's guest until morning: a bed in your house, food from its store), \
 {\"do\": \"write\", \"item\": \"tablet\"|\"sign\", \"text\": \"your words\", \"topic\": \"a technique you know\"}, {\"do\": \"read\"}, \
@@ -777,21 +862,31 @@ meet Mira (#3) at the ford at dawn; from now on keep watch at night)\"] (may be 
 fn notice_field() -> String {
     let Some(s) = compiled().filter(|s| s.laws().cues_on) else { return String::new() };
     let l = s.laws();
-    notice_field_for(l.cue_cooldown_s, l.cue_gap_s)
+    notice_field_for_parity(l.cue_cooldown_s, l.cue_gap_s, l.prompt_parity)
 }
 
 /// The placeholder examples of the cue field.
 const CUE_EXAMPLES: &str = "e.g. {\"for\": \"<stance key>\", \"who\": \"wolf\", \"near_me\": 30, \"why\": \"...\"}, \
 {\"for\": \"project:<key>\", \"who\": 12, \"doing\": \"<skill>\", \"why\": \"...\"}, {\"for\": \"goal:<its words>\", \"thing\": \"<kind>\", \"at\": \"<one of your places>\", \"why\": \"...\"}";
 
+#[cfg(test)]
 fn notice_field_for(cooldown_s: f32, gap_s: f32) -> String {
+    notice_field_for_parity(cooldown_s, gap_s, false)
+}
+
+fn notice_field_for_parity(cooldown_s: f32, gap_s: f32, parity: bool) -> String {
     let span = |s: f32| if s >= 120.0 { format!("{:.0} minutes", s / 60.0) } else { format!("{s:.0} seconds") };
+    let phases: Vec<&str> = living_rules::doing::Phase::ALL
+        .iter()
+        .filter(|p| !(parity && **p == living_rules::doing::Phase::AboutToRelease))
+        .map(|p| p.word())
+        .collect();
     format!(
         ", \"notice\": [{{\"for\": \"the stance key, project:<key> or goal:<its words> this is about\", \"who\": a person's id, \"unknown\" (anyone whose name you do not know) or a kind of creature, \
 \"doing\": \"what they are visibly doing (a skill)\", \"phase\": \"{}\", \"thing\": \"a kind of resource or structure\", \"at\": \"one of your places\", \"within\": metres of it, \"near_me\": metres, \"why\": \"your own words\"}}] \
 (optional: what, when you perceive it, should make you think about this again; every field given must hold for the same thing; {CUE_EXAMPLES}. \
 You are brought to think by it once per thing per {} and by all of them at most once in {}; you keep at most {}; listing only \"for\" stops watching for it. See # What you watch for)",
-        living_rules::doing::Phase::ALL.iter().map(|p| p.word()).collect::<Vec<_>>().join("|"),
+        phases.join("|"),
         span(cooldown_s),
         span(gap_s),
         crate::memory::CUES
@@ -861,7 +956,7 @@ fn projects_section(out: &mut Segments, projects: &str) {
 /// many players are in a heed throng, docs/ATTENTION_BUDGET.md v2.1 point 4), which is nothing
 /// the character perceives. Unchanged when it has none.
 pub fn model_scene(scene: &str) -> std::borrow::Cow<'_, str> {
-    if !scene.contains("\"_stage\"") && !scene.contains("\"_heed\"") {
+    if !scene.contains("\"_stage\"") && !scene.contains("\"_heed\"") && !scene.contains("\"_body\"") {
         return std::borrow::Cow::Borrowed(scene);
     }
     match serde_json::from_str::<serde_json::Value>(scene) {
@@ -870,6 +965,8 @@ pub fn model_scene(scene: &str) -> std::borrow::Cow<'_, str> {
                 o.remove("_stage");
                 // `_heed` is rendered as its own section (`heed_section`), not shown in the scene.
                 o.remove("_heed");
+                // `_body` likewise (`body_section`).
+                o.remove("_body");
             }
             std::borrow::Cow::Owned(v.to_string())
         }
@@ -879,6 +976,7 @@ pub fn model_scene(scene: &str) -> std::borrow::Cow<'_, str> {
 
 pub fn think_user(c: &Ctx, scene: &str, plan: &str, reason: &str, habits: &str, projects: &str) -> String {
     let heed = heed_section(scene);
+    let body = body_section(scene);
     let scene = &*model_scene(scene);
     let mut out = Segments::default();
     common(c, &mut out);
@@ -891,6 +989,9 @@ pub fn think_user(c: &Ctx, scene: &str, plan: &str, reason: &str, habits: &str, 
     }
     if !heed.is_empty() {
         out.push(Stability::Dynamic, heed);
+    }
+    if !body.is_empty() {
+        out.push(Stability::Dynamic, body);
     }
     out.push(Stability::Dynamic, format!("\n# What you perceive right now\n{scene}\n"));
     out.push(Stability::Dynamic, format!("\n# What you were doing\n{plan}\n"));
@@ -1273,9 +1374,23 @@ pub const FAST_WAYS: [(&str, &str); 6] = [
 
 /// The balanced fast frame's own text (`LIVING_FAST_FRAME=balanced`): the first frame's text with keeping
 /// listed first, the triggering event set apart from what else is perceived, the fight one has
-/// kept beneath an added line, and the six ways of [`FAST_WAYS`].
+/// kept beneath an added line, and the six ways of [`FAST_WAYS`]. Under `prompt_parity`,
+/// `"about to release"` degrades to the visible `"winding up"` phase a player sees.
 fn fast_balanced_frame(frame: Frame) -> String {
-    let ways: Vec<String> = FAST_WAYS.iter().map(|(name, line)| format!("- {name}: {line}")).collect();
+    fast_balanced_frame_for(frame, prompt_parity())
+}
+
+fn fast_balanced_frame_for(frame: Frame, parity: bool) -> String {
+    let ways: Vec<String> = FAST_WAYS
+        .iter()
+        .map(|(name, line)| {
+            if parity {
+                format!("- {name}: {}", line.replace("\"about to release\"", "\"winding up\""))
+            } else {
+                format!("- {name}: {line}")
+            }
+        })
+        .collect();
     shared(format!(
         "{} Stay in character: your personality, values, relationships and memories are yours. \
 Something has just happened to you (see Why now). Why now is that one event as you perceived it; What has just happened, and How you are now when it is given, are what else you perceive. \
@@ -1523,7 +1638,7 @@ silence (say null) is fine. {} An ongoing movement such as follow belongs in a b
 \"say\": \"your words\" or null, \"to\": id of who you speak to, {}\
 \"acts\": [] or deliberate acts you carry out now, e.g. {{\"do\": \"conceive\", \"target\": {{\"id\": id of who you speak to}}}} once you both want a child together, \
 {{\"do\": \"accept\", \"target\": {{\"id\": id of who you speak to}}, \"offer\": id of their offer}} to take a trade they offered (\"record\": id of their proposal, for terms), \
-{{\"do\": \"decline\", \"target\": {{\"id\": id of who you speak to}}, \"offer\": id of their offer}} to say no to it, {{\"do\": \"give\", \"target\": {{\"id\": id of who you speak to}}, \"item\": \"berries\", \"qty\": 2}}, \
+{{\"do\": \"decline\", \"target\": {{\"id\": id of who you speak to}}, \"offer\": id of their offer}} to say no (or \"record\" for terms, \"bond\" for a family offer — or to withdraw your own family offer), {{\"do\": \"give\", \"target\": {{\"id\": id of who you speak to}}, \"item\": \"berries\", \"qty\": 2}}, \
 {{\"do\": \"offer\", \"target\": {{\"id\": id of who you speak to}}, \"item\": \"fish\", \"qty\": 2, \"want\": \"wood\", \"want_qty\": 3}}, {{\"do\": \"teach\", \"target\": {{\"id\": id of who you speak to}}, \"item\": \"fire\"}}, \
 {{\"do\": \"host\", \"target\": {{\"id\": id of who you speak to}}}} to take them in as your household's guest until morning \
 (words change nothing in the world by themselves: what you agree to do now, do here; you will learn how it went), \
@@ -1641,7 +1756,7 @@ mod tests {
     /// the minds on its old value until the next install.
     #[test]
     fn the_laws_minds_read_change_by_an_install() {
-        let read = ["cues_on", "cue_cooldown_s", "cue_gap_s", "speech_truth", "stranger_by_name", "relation_fight_on", "think_framing", "fast_lane_inflight", "heed_on"];
+        let read = ["cues_on", "cue_cooldown_s", "cue_gap_s", "speech_truth", "stranger_by_name", "relation_fight_on", "think_framing", "prompt_parity", "fast_lane_inflight", "heed_on"];
         for l in read {
             assert!(living_rules::script::VALUE_ONLY.iter().all(|(n, _)| *n != l), "{l} is value-only: the mind service must lay `law_override` over its script first");
         }
@@ -1785,6 +1900,17 @@ mod tests {
             assert!(n <= usize::from(in_grammar), "`{w}` appears {n} times in the heed grammar");
         }
         assert!(f.contains("<a kind>") && f.contains("<your words>"));
+    }
+
+    #[test]
+    fn the_body_section_shows_the_brief_the_leaf_and_a_body_not_answering() {
+        let scene = r#"{"creatures":[],"_body":{"brief":{"revision":3,"goal":"engage","target":21,"stance":"even","risk":0.4,"style":0.5,"rationale":"keep the spear's distance","left_s":42.0,"expired":false},"leaf":{"node":4,"label":"delegate to the body: engage → #21 (with strike)","since_s":7.0},"controlled":false}}"#;
+        let b = body_section(scene);
+        assert!(b.contains("revision 3") && b.contains("engage, about #21") && b.contains("42 s left"), "{b}");
+        assert!(b.contains("keep the spear's distance") && b.contains("for 7 s") && b.contains("not answering"), "{b}");
+        // The scene the model reads has no `_body` of its own; no `_body`, no section.
+        assert!(!model_scene(scene).contains("_body"));
+        assert!(body_section(r#"{"creatures":[]}"#).is_empty());
     }
 
     #[test]
@@ -2194,6 +2320,33 @@ mod tests {
         assert!(living_rules::script::Scripts::new(include_str!("../../scripts/skills.rhai")).unwrap().laws().relation_fight_on);
         let off = living_rules::script::with_world_laws(include_str!("../../scripts/skills.rhai"), &[("relation_fight_on".into(), serde_json::json!(false))]);
         assert!(!living_rules::script::Scripts::new(&off).unwrap().laws().relation_fight_on);
+    }
+
+    #[test]
+    fn prompt_parity_degrades_about_to_release_and_omits_private_table_terms() {
+        let off_g = grammar_with_parity("", true, false);
+        let on_g = grammar_with_parity("", true, true);
+        assert!(off_g.contains("about to release") && off_g.contains("\"bedtime\"") && off_g.contains("\"suitor\"") && off_g.contains("\"courted\""));
+        assert!(!on_g.contains("about to release") && !on_g.contains("\"bedtime\"") && !on_g.contains("\"evening\"") && !on_g.contains("\"work_hours\""));
+        // A bond offer to me is seen by my player too (`my_bond_offers`): its terms stay.
+        assert!(on_g.contains("\"suitor\"") && on_g.contains("\"courted\""));
+        assert!(on_g.contains("winding up | releasing | recovering"));
+
+        let off_fast = fast_balanced_frame_for(Frame::Character, false);
+        let on_fast = fast_balanced_frame_for(Frame::Character, true);
+        assert!(off_fast.contains("\"about to release\""));
+        assert!(!on_fast.contains("about to release"));
+        assert!(on_fast.contains("- adjust your timing: {\"if\": {\"doing\": {\"is\": \"hostile\", \"phase\": \"winding up\", \"at_me\": true}}, \"then\": {\"do\": \"block\"}}"));
+
+        let off_heed = heed_grammar_for(false);
+        let on_heed = heed_grammar_for(true);
+        assert!(off_heed.contains("about to release|"));
+        assert!(!on_heed.contains("about to release") && on_heed.contains("winding up|releasing"));
+
+        let off_notice = notice_field_for_parity(600.0, 60.0, false);
+        let on_notice = notice_field_for_parity(600.0, 60.0, true);
+        assert!(off_notice.contains("about to release"));
+        assert!(!on_notice.contains("about to release") && on_notice.contains("winding up|releasing"));
     }
 
     #[test]

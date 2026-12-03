@@ -53,9 +53,10 @@ fn told(ctx: &ReducerContext, observer: &Character, now: u64, kind: &str, subjec
     if !observer.alive || observer.stage == 0 || common::instinct_only(ctx, observer) {
         return None;
     }
+    let is_human = crate::combat::human(ctx, observer.id).is_some();
     // A mind's character names a person it cannot make out by the sighting's handle, not their
     // id (far-handle); a player's client draws by id and keeps it.
-    let (subject, object) = if far_handles && crate::combat::human(ctx, observer.id).is_none() {
+    let (subject, object) = if far_handles && !is_human {
         let map = |id: u32| match (id, ctx.db.character().id().find(id)) {
             (0, _) => 0,
             (id, _) if id == observer.id || crate::far::is_handle(id) => id,
@@ -66,6 +67,12 @@ fn told(ctx: &ReducerContext, observer: &Character, now: u64, kind: &str, subjec
     } else {
         (subject, object)
     };
+    told_inner(ctx, observer, is_human, now, kind, subject, object, at, text, salience, wake)
+}
+
+/// Write an already-resolved experience row for a living non-infant, non-instinct-only `observer`.
+#[allow(clippy::too_many_arguments)]
+fn told_inner(ctx: &ReducerContext, observer: &Character, is_human: bool, now: u64, kind: &str, subject: u32, object: u32, at: (f32, f32), text: String, salience: f32, wake: Option<bool>) -> Option<u64> {
     let row = ctx.db.experience().insert(Experience {
         id: 0,
         observer: observer.id,
@@ -82,7 +89,7 @@ fn told(ctx: &ReducerContext, observer: &Character, now: u64, kind: &str, subjec
     crate::latency::nav(ctx, observer.id, "experience_written", row.id, format_args!("{kind} {subject} {object}"));
     common::count(|k| k.percepts += 1);
     // A player's line reaches its client at the character's next frame (`frame.rs`).
-    if crate::combat::human(ctx, observer.id).is_some() {
+    if is_human {
         crate::frame::line(ctx, &row);
     }
     // Bound the per-character window (checked periodically, not on every insert).
@@ -110,6 +117,51 @@ fn told(ctx: &ReducerContext, observer: &Character, now: u64, kind: &str, subjec
     Some(row.id)
 }
 
+/// `(pos, facing)` of a `NearCreature` from `creatures_near`: reuses its cached pose when
+/// `cached_body_current` guarantees it matches the DB row, falling back to a DB lookup only for
+/// bodies written since `CHUNK_BODIES` loaded in this transaction.
+pub(crate) fn eye_heading(ctx: &ReducerContext, c: &common::NearCreature, now: u64) -> Option<((f32, f32), f32)> {
+    if common::cached_body_current(c.id, now) {
+        Some((c.pos, c.facing))
+    } else {
+        ctx.db.body().id().find(c.id).map(|b| (pos(&b, now), common::facing_at(&b, now)))
+    }
+}
+
+/// Candidate gathered in distance order during a lethal `fold::blow` scan, reusable by
+/// [`witnessed_death`] in the same tick when target glow and bodies are unchanged.
+pub enum DeathCand {
+    /// Already passed `in_sight` in `fold::blow` with the blow's target glow.
+    Seen { ch: Character, near: common::NearCreature, eye: (f32, f32) },
+    /// Skipped by `fold::blow`'s sight test (`attacker`, or `stage == 0` / `!alive`), kept at its
+    /// exact `creatures_near` distance-order slot so `witnessed_death` tests it in order.
+    Untested { ch: Character, near: common::NearCreature },
+    /// `instinct_only` creature (or missing `character` row), kept only when the dead is a human
+    /// player so `combat::died`'s `WITNESS` feed matches `creatures_near` in exact order.
+    InstinctOnly(common::NearCreature),
+}
+
+/// Exact sight scan captured during a lethal `fold::blow`, handed to `die_unseen` -> `witnessed_death`.
+pub struct DeathSight {
+    pub at: (f32, f32),
+    pub seen_by: u32,
+    pub glow: Option<f32>,
+    pub body_seq: u64,
+    pub has_instinct_only: bool,
+    pub cands: Vec<DeathCand>,
+}
+
+/// Exact witnesses resolved during [`witnessed_death`], reused by `combat::died` after the dead
+/// body is deleted (avoiding a post-`invalidate_bodies` body-chunk reload and duplicate scans).
+pub struct DeathWitnesses {
+    /// Player-equivalent onlookers (`id != dead && id != killer`) that passed `in_sight`, in exact
+    /// `creatures_near` order (`None` only on the degenerate tie fallback).
+    pub human_onlookers: Option<Vec<(u32, spacetimedb::Identity)>>,
+    /// Every creature (`id != dead`) that passed `in_sight`, in exact `creatures_near` order;
+    /// populated only when the dead is a human player and no body in the chunk cache is stale.
+    pub all_witnesses: Option<Vec<(u32, (f32, f32))>>,
+}
+
 /// People within `r` of `at` (excluding `exclude`).
 pub fn people_near(ctx: &ReducerContext, at: (f32, f32), r: f32, now: u64, exclude: &[u32]) -> Vec<(Character, f32)> {
     common::creatures_near(ctx, at, r, now)
@@ -129,6 +181,16 @@ pub fn minds_near(ctx: &ReducerContext, at: (f32, f32), r: f32, now: u64, exclud
         .collect()
 }
 
+/// Minds and players within `r` of `at`, keeping their `NearCreature` pose.
+fn minds_near_full(ctx: &ReducerContext, at: (f32, f32), r: f32, now: u64, exclude: &[u32]) -> Vec<(Character, common::NearCreature)> {
+    common::creatures_near(ctx, at, r, now)
+        .into_iter()
+        .filter(|c| !exclude.contains(&c.id))
+        .filter_map(|c| ctx.db.character().id().find(c.id).map(|ch| (ch, c)))
+        .filter(|(ch, _)| !common::instinct_only(ctx, ch))
+        .collect()
+}
+
 /// Everyone who can see `at` receives a percept: within their own sight, with a clear sight
 /// line (`perception::in_sight`, the rule players' perceived sets use). `{a}` and `{b}` in
 /// `template` become how each observer refers to `subject` and `object` (its projection's
@@ -136,18 +198,6 @@ pub fn minds_near(ctx: &ReducerContext, at: (f32, f32), r: f32, now: u64, exclud
 pub fn witnessed(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subject: u32, object: u32, template: &str, salience: f32, exclude: &[u32]) {
     let _detail = common::detail_span("perceive.witnessed");
     witnessed_as(ctx, now, at, kind, subject, object, template, salience, exclude, None)
-}
-
-/// The id a mind's character perceives a seen doer by: the far handle of a person it cannot make
-/// out (far-handle), else the id (as `percept` maps a subject).
-fn percept_doer(ctx: &ReducerContext, observer: &Character, id: u32, now: u64) -> u32 {
-    if id == 0 || id == observer.id || crate::far::is_handle(id) || crate::combat::human(ctx, observer.id).is_some() {
-        return id;
-    }
-    match ctx.db.character().id().find(id) {
-        Some(t) => crate::far::id_for(ctx, observer, &t, now),
-        None => id,
-    }
 }
 
 /// `witnessed` for a deed done to something someone owns ("{a} took 4 berries from {b}'s
@@ -159,59 +209,367 @@ pub fn witnessed_owned(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &st
     witnessed_as(ctx, now, at, kind, subject, owner, template, salience, exclude, Some(owned))
 }
 
+/// Per-event data hoisted once across all onlookers of a `witnessed` call.
+struct WitnessCtx<'a> {
+    now: u64,
+    at: (f32, f32),
+    kind: &'a str,
+    subject: u32,
+    object: u32,
+    template: &'a str,
+    salience: f32,
+    owned: Option<&'a str>,
+    has_a: bool,
+    has_b: bool,
+    heed_on: bool,
+    reads_dist: bool,
+    subject_ch: Option<Character>,
+    object_ch: Option<Character>,
+    subject_pos: Option<(f32, f32)>,
+    object_pos: Option<(f32, f32)>,
+}
+
+impl<'a> WitnessCtx<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &'a str, subject: u32, object: u32, template: &'a str, salience: f32, owned: Option<&'a str>) -> Self {
+        let sc = common::scripts(ctx);
+        let reads_dist = sc.regard_reads_dist();
+        let subject_ch = if subject != 0 { ctx.db.character().id().find(subject) } else { None };
+        let object_ch = if object != 0 { ctx.db.character().id().find(object) } else { None };
+        let subject_pos = if reads_dist && subject != 0 { ctx.db.body().id().find(subject).map(|b| pos(&b, now)) } else { None };
+        let object_pos = if reads_dist && object != 0 { ctx.db.body().id().find(object).map(|b| pos(&b, now)) } else { None };
+        Self {
+            now,
+            at,
+            kind,
+            subject,
+            object,
+            template,
+            salience,
+            owned,
+            has_a: template.contains("{a}"),
+            has_b: template.contains("{b}"),
+            heed_on: crate::heed::on(ctx),
+            reads_dist,
+            subject_ch,
+            object_ch,
+            subject_pos,
+            object_pos,
+        }
+    }
+
+    fn dist_to(&self, observer: u32, target: u32, eye: (f32, f32), tpos: Option<(f32, f32)>) -> u16 {
+        if !self.reads_dist || observer == target {
+            return 0;
+        }
+        match tpos {
+            Some(p) => dist(eye, p).ceil().clamp(0.0, u16::MAX as f32) as u16,
+            None => 0,
+        }
+    }
+
+    /// Emit one onlooker's witnessed percept using hoisted target rows and distances.
+    fn tell(&self, ctx: &ReducerContext, c: &Character, eye: (f32, f32)) {
+        let now = self.now;
+        // Under heed, someone in the onlooker's throng is no one in particular: told as such,
+        // and not named by id on the line (nothing when the law is off).
+        let (mask_a, mask_b) = if self.heed_on && crate::heed::applies(ctx, c.id) {
+            (
+                crate::heed::masked(ctx, c, self.subject, now),
+                self.object != 0 && crate::heed::masked(ctx, c, self.object, now),
+            )
+        } else {
+            (false, false)
+        };
+        // The combat feed's rule, the same on every path (docs/ATTENTION_BUDGET.md "Built"): a fight
+        // or a death between members of the onlooker's throng reaches it only as its throng lines.
+        if matches!(self.kind, "fight" | "death") && mask_a && (self.object == 0 || mask_b) {
+            return;
+        }
+        let mut reg_a = None;
+        let a = if mask_a {
+            crate::heed::throng_label(ctx, c.id, self.subject, now)
+        } else {
+            match &self.subject_ch {
+                Some(t) => {
+                    let r = crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.subject_pos), now);
+                    reg_a = Some(r);
+                    if r.name { t.name.clone() } else { crate::perception::unnamed(t, r.far) }
+                }
+                None => "someone".into(),
+            }
+        };
+        let mut reg_b = None;
+        let b = if !self.has_b {
+            String::new()
+        } else if mask_b && self.owned.is_none() {
+            crate::heed::throng_label(ctx, c.id, self.object, now)
+        } else {
+            match &self.object_ch {
+                Some(t) => {
+                    let r = crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.object_pos), now);
+                    reg_b = Some(r);
+                    if r.name { t.name.clone() } else { crate::perception::unnamed(t, r.far) }
+                }
+                None => "someone".into(),
+            }
+        };
+        let (subject, object) = (if mask_a { 0 } else { self.subject }, if mask_b && self.owned.is_none() { 0 } else { self.object });
+        let whose = self.owned.map(|k| common::owner_label(ctx, c, object, k));
+        let b = match &whose {
+            Some(Some(name)) => name.clone(),
+            Some(None) => self.object_ch.as_ref().map(|t| crate::perception::unnamed(t, false)).unwrap_or(b),
+            None => b,
+        };
+        let text = rendered(self.template, &a, &b, object != 0 && c.id == object);
+        // Animals notice people's and other species' affairs less keenly than their own kind's.
+        let sal = if &*c.kind != "person" && !self.has_a { self.salience * 0.5 } else { self.salience };
+        let is_human = crate::combat::human(ctx, c.id).is_some();
+        match whose {
+            // The doer is seen (its handle when far); the owner only as the line names them.
+            Some(named) => {
+                let doer = if subject == 0 || subject == c.id || crate::far::is_handle(subject) || is_human {
+                    subject
+                } else {
+                    match &self.subject_ch {
+                        Some(t) => {
+                            let far = reg_a.unwrap_or_else(|| crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.subject_pos), now)).far;
+                            crate::far::id_for_far(ctx, c, t, far, now)
+                        }
+                        None => subject,
+                    }
+                };
+                let owner = if named.is_some() || c.id == object { object } else { 0 };
+                if c.alive && c.stage != 0 {
+                    told_inner(ctx, c, is_human, now, self.kind, doer, owner, self.at, text, sal, Some(true));
+                }
+            }
+            None => {
+                // Woken at once if party to it (its subject or the one it was done to), else as a
+                // bystander (`witness_wake_ms`); told at once and in full either way.
+                if c.alive && c.stage != 0 {
+                    let party = c.id == subject || (object != 0 && c.id == object);
+                    let (mapped_sub, mapped_obj) = if !is_human {
+                        let s = if subject == 0 || subject == c.id || crate::far::is_handle(subject) {
+                            subject
+                        } else {
+                            match &self.subject_ch {
+                                Some(t) => {
+                                    let far = reg_a.unwrap_or_else(|| crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.subject_pos), now)).far;
+                                    crate::far::id_for_far(ctx, c, t, far, now)
+                                }
+                                None => subject,
+                            }
+                        };
+                        let o = if object == 0 || object == c.id || crate::far::is_handle(object) {
+                            object
+                        } else {
+                            match &self.object_ch {
+                                Some(t) => {
+                                    let far = reg_b.unwrap_or_else(|| crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.object_pos), now)).far;
+                                    crate::far::id_for_far(ctx, c, t, far, now)
+                                }
+                                None => object,
+                            }
+                        };
+                        (s, o)
+                    } else {
+                        (subject, object)
+                    };
+                    told_inner(ctx, c, is_human, now, self.kind, mapped_sub, mapped_obj, self.at, text, sal, Some(party));
+                }
+            }
+        }
+        common::diag(|| format!("onlookers:{}", self.kind), 1);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn witnessed_as(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subject: u32, object: u32, template: &str, salience: f32, exclude: &[u32], owned: Option<&str>) {
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
-    for (c, d) in minds_near(ctx, at, r, now, exclude) {
-        let Some((eye, heading)) = ctx.db.body().id().find(c.id).map(|b| (pos(&b, now), common::facing_at(&b, now))) else { continue };
-        if !crate::perception::in_sight(ctx, &map, c.id, eye, heading, subject, at, d, &w, now, false) {
+    let wctx = WitnessCtx::new(ctx, now, at, kind, subject, object, template, salience, owned);
+    let mut target_glow: Option<f32> = None;
+    for (c, near) in minds_near_full(ctx, at, r, now, exclude) {
+        let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
+        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
             continue;
         }
-        // How this onlooker refers to the two (each projected once; the template's first `{a}`
-        // capitalized when it begins the sentence).
-        let ids: Vec<u32> = if template.contains("{b}") { vec![subject, object] } else { vec![subject] };
-        let mut named = crate::perception::labels(ctx, &c, &ids, now).into_iter();
-        let a = named.next().unwrap_or_default();
-        let b = named.next().unwrap_or_default();
-        // Under heed, someone in the onlooker's throng is no one in particular: told as such,
-        // and not named by id on the line (nothing when the law is off).
-        let (mask_a, mask_b) = (crate::heed::masked(ctx, &c, subject, now), object != 0 && crate::heed::masked(ctx, &c, object, now));
-        // The combat feed's rule, the same on every path (docs/ATTENTION_BUDGET.md "Built"): a fight
-        // or a death between members of the onlooker's throng reaches it only as its throng lines.
-        if matches!(kind, "fight" | "death") && mask_a && (object == 0 || mask_b) {
-            continue;
-        }
-        let a = if mask_a { crate::heed::throng_label(ctx, c.id, subject, now) } else { a };
-        let b = if mask_b && owned.is_none() { crate::heed::throng_label(ctx, c.id, object, now) } else { b };
-        let (subject, object) = (if mask_a { 0 } else { subject }, if mask_b && owned.is_none() { 0 } else { object });
-        let whose = owned.map(|k| common::owner_label(ctx, &c, object, k));
-        let b = match &whose {
-            Some(Some(name)) => name.clone(),
-            Some(None) => ctx.db.character().id().find(object).map(|t| crate::perception::unnamed(&t, false)).unwrap_or(b),
-            None => b,
-        };
-        let text = rendered(template, &a, &b, object != 0 && c.id == object);
-        // Animals notice people's and other species' affairs less keenly than their own kind's.
-        let sal = if &*c.kind != "person" && !template.contains("{a}") { salience * 0.5 } else { salience };
-        match whose {
-            // The doer is seen (its handle when far); the owner only as the line names them.
-            Some(named) => {
-                let doer = percept_doer(ctx, &c, subject, now);
-                let owner = if named.is_some() || c.id == object { object } else { 0 };
-                percept_owned(ctx, &c, now, kind, doer, owner, at, text, sal);
-            }
-            None => {
-                // Woken at once if party to it (its subject or the one it was done to), else as a
-                // bystander (`witness_wake_ms`); told at once and in full either way.
-                let party = c.id == subject || (object != 0 && c.id == object);
-                percept_seen(ctx, &c, now, kind, subject, object, at, text, sal, party);
-            }
-        }
-        common::diag(|| format!("onlookers:{kind}"), 1);
+        wctx.tell(ctx, &c, eye);
     }
     common::diag(|| format!("witnessed:{kind}"), 1);
+}
+
+/// `witnessed` for a death: reuses `fold_sight` (from the lethal `fold::blow` in the same tick)
+/// whenever target glow and bodies match, and returns [`DeathWitnesses`] for `combat::died` so
+/// the onlooker sight scan runs once per death instead of 3–4 times.
+#[allow(clippy::too_many_arguments)]
+pub fn witnessed_death(
+    ctx: &ReducerContext,
+    now: u64,
+    at: (f32, f32),
+    subject: u32,
+    object: u32,
+    template: &str,
+    salience: f32,
+    fold_sight: Option<DeathSight>,
+) -> DeathWitnesses {
+    let _detail = common::detail_span("perceive.witnessed");
+    let w = common::world(ctx);
+    let map = common::map(ctx);
+    let r = crate::perception::widest_sight(ctx, &w, now);
+    let wctx = WitnessCtx::new(ctx, now, at, "death", subject, object, template, salience, None);
+
+    // Check whether `fold_sight` can be reused verbatim: same `at`, no intervening body writes,
+    // and identical target glow (evaluated here, after inventory deletion, when glow mattered).
+    let mut target_glow: Option<f32> = None;
+    let reusable = fold_sight.filter(|ds| {
+        if ds.at != at || ds.body_seq != common::body_writes_seq() {
+            return false;
+        }
+        if ds.seen_by == subject {
+            target_glow = ds.glow;
+            return true;
+        }
+        match ds.glow {
+            None => true,
+            Some(fg) => {
+                let vg = common::glow_of(ctx, subject, &w, now);
+                target_glow = Some(vg);
+                vg == fg
+            }
+        }
+    });
+
+    let any_viewers = crate::combat::any_viewers(ctx);
+    let dead_is_human = any_viewers && crate::combat::human(ctx, subject).is_some();
+    let mut human_onlookers: Vec<(u32, spacetimedb::Identity, f32)> = Vec::new();
+    let mut all_witnesses: Option<Vec<(u32, (f32, f32))>> = None;
+
+    if let Some(ds) = reusable {
+        let capture_all = dead_is_human && ds.has_instinct_only && !common::any_body_written(now);
+        if capture_all {
+            all_witnesses = Some(Vec::new());
+        }
+        for cand in ds.cands {
+            match cand {
+                DeathCand::Seen { ch, near, eye } => {
+                    if any_viewers && ch.id != object {
+                        if let Some(viewer) = crate::combat::viewer(ctx, ch.id) {
+                            if common::cached_body_current(ch.id, now) {
+                                human_onlookers.push((ch.id, viewer, near.dist));
+                            }
+                        }
+                    }
+                    if let Some(all) = all_witnesses.as_mut() {
+                        all.push((near.id, near.pos));
+                    }
+                    wctx.tell(ctx, &ch, eye);
+                }
+                DeathCand::Untested { ch, near } => {
+                    let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
+                    if !crate::perception::in_sight_with_glow(ctx, &map, ch.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
+                        continue;
+                    }
+                    if any_viewers && ch.id != object {
+                        if let Some(viewer) = crate::combat::viewer(ctx, ch.id) {
+                            if common::cached_body_current(ch.id, now) {
+                                human_onlookers.push((ch.id, viewer, near.dist));
+                            }
+                        }
+                    }
+                    if let Some(all) = all_witnesses.as_mut() {
+                        all.push((near.id, near.pos));
+                    }
+                    wctx.tell(ctx, &ch, eye);
+                }
+                DeathCand::InstinctOnly(near) => {
+                    if let Some(all) = all_witnesses.as_mut() {
+                        if crate::perception::in_sight_with_glow(ctx, &map, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
+                            all.push((near.id, near.pos));
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        common::diag(|| "sight:death_scan", 1);
+        let near_all = common::creatures_near(ctx, at, r, now);
+        let capture_all = dead_is_human && !common::any_body_written(now);
+        if capture_all {
+            all_witnesses = Some(Vec::new());
+        }
+        for near in near_all {
+            if near.id == subject {
+                continue;
+            }
+            let ch = ctx.db.character().id().find(near.id);
+            let is_mind = ch.as_ref().is_some_and(|c| !common::instinct_only(ctx, c));
+            if !is_mind {
+                if let Some(all) = all_witnesses.as_mut() {
+                    if crate::perception::in_sight_with_glow(ctx, &map, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
+                        all.push((near.id, near.pos));
+                    }
+                }
+                continue;
+            }
+            let c = ch.unwrap();
+            let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
+            if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
+                continue;
+            }
+            if any_viewers && c.id != object {
+                if let Some(viewer) = crate::combat::viewer(ctx, c.id) {
+                    if common::cached_body_current(c.id, now) {
+                        human_onlookers.push((c.id, viewer, near.dist));
+                    }
+                }
+            }
+            if let Some(all) = all_witnesses.as_mut() {
+                all.push((near.id, near.pos));
+            }
+            wctx.tell(ctx, &c, eye);
+        }
+    }
+    common::diag(|| "witnessed:death", 1);
+
+    // Reconcile any player-equivalent viewer whose body was written since `CHUNK_BODIES` loaded,
+    // so `combat::died` gets the exact post-`invalidate_bodies` set and distance order without
+    // reloading all 216 bodies from SpacetimeDB.
+    let human_onlookers = if !any_viewers {
+        Some(Vec::new())
+    } else {
+        let written_viewers: Vec<(u32, spacetimedb::Identity)> = crate::combat::viewers(ctx)
+            .into_iter()
+            .filter(|(cid, _)| *cid != subject && *cid != object && !common::cached_body_current(*cid, now))
+            .collect();
+        if written_viewers.is_empty() {
+            Some(human_onlookers.into_iter().map(|(cid, v, _)| (cid, v)).collect())
+        } else {
+            let chunks = living_rules::map::chunks_around(at.0, at.1, r);
+            for &(cid, viewer) in &written_viewers {
+                let Some(b) = ctx.db.body().id().find(cid) else { continue };
+                if !chunks.contains(&b.chunk) {
+                    continue;
+                }
+                let p = pos(&b, now);
+                let d = dist(at, p);
+                if d <= r && crate::perception::in_sight_with_glow(ctx, &map, cid, p, common::facing_at(&b, now), subject, at, d, &w, now, &mut target_glow) {
+                    human_onlookers.push((cid, viewer, d));
+                }
+            }
+            human_onlookers.sort_by(|a, b| a.2.total_cmp(&b.2));
+            let tied = human_onlookers.windows(2).any(|w| w[0].2 == w[1].2 && written_viewers.iter().any(|(id, _)| *id == w[0].0 || *id == w[1].0));
+            if tied {
+                None
+            } else {
+                Some(human_onlookers.into_iter().map(|(cid, v, _)| (cid, v)).collect())
+            }
+        }
+    };
+
+    DeathWitnesses { human_onlookers, all_witnesses }
 }
 
 /// A missile striking `object` at `at`, shot by `subject`: everyone who sees where it struck
@@ -223,9 +581,10 @@ pub fn witnessed_shot(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
-    for (c, d) in minds_near(ctx, at, r, now, exclude) {
-        let Some((eye, heading)) = ctx.db.body().id().find(c.id).map(|b| (pos(&b, now), common::facing_at(&b, now))) else { continue };
-        if !crate::perception::in_sight(ctx, &map, c.id, eye, heading, object, at, d, &w, now, false) {
+    let mut target_glow: Option<f32> = None;
+    for (c, near) in minds_near_full(ctx, at, r, now, exclude) {
+        let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
+        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, object, at, near.dist, &w, now, &mut target_glow) {
             continue;
         }
         let sees_shooter = crate::perception::sees_creature(ctx, c.id, subject, now);
@@ -932,20 +1291,26 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
         you.insert("decided, not yet done".into(), json!(waiting));
     }
     // Standing proposals between you and others (social facts both sides know).
+    // Under `prompt_parity`, the private `join_request` table (which has no player view) is
+    // omitted from the scene; bond offers stay (players have `my_bond_offers`, both ways) as
+    // trade offers do (`my_offers`).
+    let laws = common::laws(ctx);
+    let parity = laws.prompt_parity;
     let ago = |t: u64| format!("{}s ago", now.saturating_sub(t) / 1000);
-    let window = (common::laws(ctx).bond_window_s * 1000.0) as u64;
+    let window = (laws.bond_window_s * 1000.0) as u64;
     let mut asked = Vec::new();
     for o in ctx.db.bond_offer().to().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
-        asked.push(json!({"from": o.from, "name": common::label_for(ctx, &me, o.from), "asks": "to start a family with you (it happens if you also choose conceive toward them in time)", "when": ago(o.at_ms)}));
+        asked.push(json!({"from": o.from, "name": common::label_for(ctx, &me, o.from), "asks": "to start a family with you (conceive toward them to accept, or decline)", "bond": o.id, "when": ago(o.at_ms)}));
     }
-    let laws = common::laws(ctx);
     let join_ms = (laws.join_window_s * 1000.0) as u64;
     for o in ctx.db.trade_offer().to().filter(id).filter(|o| now <= o.ends_ms(laws.trade_window_s)) {
         asked.push(json!({"from": o.from, "name": common::label_for(ctx, &me, o.from), "asks": format!("a trade: their {} {} for your {} {} (accept to exchange, or decline)", o.give_qty, o.give_item, o.want_qty, o.want_item), "offer": o.id, "when": ago(o.at_ms)}));
     }
-    if let Some(m) = ctx.db.membership().member().find(id) {
-        for r in ctx.db.join_request().iter().filter(|r| r.community == m.community && now.saturating_sub(r.at_ms) <= join_ms) {
-            asked.push(json!({"from": r.asker, "name": common::label_for(ctx, &me, r.asker), "asks": "to join your community (welcome them to let them in)", "when": ago(r.at_ms)}));
+    if !parity {
+        if let Some(m) = ctx.db.membership().member().find(id) {
+            for r in ctx.db.join_request().iter().filter(|r| r.community == m.community && now.saturating_sub(r.at_ms) <= join_ms) {
+                asked.push(json!({"from": r.asker, "name": common::label_for(ctx, &me, r.asker), "asks": "to join your community (welcome them to let them in)", "when": ago(r.at_ms)}));
+            }
         }
     }
     if !asked.is_empty() {
@@ -953,7 +1318,7 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
     }
     let mut mine = Vec::new();
     for o in ctx.db.bond_offer().from().filter(id).filter(|o| now.saturating_sub(o.at_ms) <= window) {
-        mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": "to start a family", "when": ago(o.at_ms)}));
+        mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": "to start a family (decline toward them to withdraw)", "bond": o.id, "when": ago(o.at_ms)}));
     }
     for o in ctx.db.trade_offer().from().filter(id).filter(|o| now <= o.ends_ms(laws.trade_window_s)) {
         mine.push(json!({"to": o.to, "name": common::label_for(ctx, &me, o.to), "you asked": format!("a trade: your {} {} for their {} {}", o.give_qty, o.give_item, o.want_qty, o.want_item), "offer": o.id, "when": ago(o.at_ms)}));
@@ -1027,12 +1392,14 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
             }
             _ => {}
         }
-        if ch.parent_a == id || ch.parent_b == id {
-            o.insert("family".into(), json!("your child"));
-        } else if me.parent_a == ch.id || me.parent_b == ch.id {
-            o.insert("family".into(), json!("your parent"));
-        } else if partner == Some(ch.id) {
-            o.insert("family".into(), json!("your partner (you have children together)"));
+        if !parity || !far {
+            if ch.parent_a == id || ch.parent_b == id {
+                o.insert("family".into(), json!("your child"));
+            } else if me.parent_a == ch.id || me.parent_b == ch.id {
+                o.insert("family".into(), json!("your parent"));
+            } else if partner == Some(ch.id) {
+                o.insert("family".into(), json!("your partner (you have children together)"));
+            }
         }
         o.insert("dist".into(), json!(round(c.dist)));
         o.insert("dir".into(), json!(direction(at, c.pos)));
@@ -1041,11 +1408,17 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
         }
         // What their body visibly shows, and how far into it (docs/PERCEPTION.md, "What someone is
         // visibly doing"): the move or act a player sees drawn, its phase, and whom it is aimed
-        // at when that is me or someone I see.
+        // at when that is me or someone I see. Under `prompt_parity`, `about to release` degrades
+        // to the visible `winding up` phase a player sees.
         if let Some(v) = crate::perception::visibly(ctx, &sc, c.id, now) {
             let mut m = JMap::new();
             m.insert("is".into(), json!(v.skill));
-            m.insert("phase".into(), json!(v.phase.word()));
+            let phase = if parity && v.phase == living_rules::doing::Phase::AboutToRelease {
+                living_rules::doing::Phase::WindingUp
+            } else {
+                v.phase
+            };
+            m.insert("phase".into(), json!(phase.word()));
             if v.at(id, at, c.pos) {
                 m.insert("at".into(), json!("you"));
             } else if v.target != 0 && in_sight.iter().any(|x| x.id == v.target) {
@@ -1053,7 +1426,7 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
             }
             o.insert("visibly".into(), Value::Object(m));
         }
-        if ch.kind == "person" {
+        if !parity && ch.kind == "person" {
             if let Some(s) = gave_in(c.id) {
                 o.insert("yielded".into(), json!(format!("gave in {s:.0}s ago")));
             }
@@ -1070,14 +1443,22 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
                 2 => "hurt",
                 _ => "",
             };
-            // Hunger shows too: anyone looks starved near the end, and a baby or child cries
-            // and fusses when hungry.
-            let hunger = if n.hunger >= 85.0 { "starving" } else if n.hunger >= 60.0 && ch.stage <= 1 { "hungry" } else { "" };
+            // Hunger shows too when `prompt_parity` is off; under `prompt_parity`, players see
+            // only wounds on `seen_characters` (no hunger or cold on other bodies).
+            let hunger = if parity {
+                ""
+            } else if n.hunger >= 85.0 {
+                "starving"
+            } else if n.hunger >= 60.0 && ch.stage <= 1 {
+                "hungry"
+            } else {
+                ""
+            };
             let looks = [wound, hunger].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             if !looks.is_empty() {
                 o.insert("looks".into(), json!(looks));
             }
-            if ch.kind == "person" && ch.stage == 0 {
+            if !parity && ch.kind == "person" && ch.stage == 0 {
                 if let Ok(state) = crate::act::body_state(ctx, ch.id, now) {
                     o.insert("looks".into(), json!(state.looks()));
                 }
@@ -1173,8 +1554,22 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
             }
         }
         if s.kind == "remains" || t.holds.is_some() {
-            let inv: JMap<String, Value> = common::inv_list(ctx, STRUCTURE_BIT | s.id).into_iter().map(|(k, q)| (k, json!(q))).collect();
-            o["contents"] = Value::Object(inv);
+            // Under `perceived_holds_on`, beyond arm's length only what one saw inside it, and when.
+            // Under `prompt_parity` alone, a store's contents are omitted; with `perceived_holds_on`
+            // too, what one saw inside it is what a player's `my_seen_stores` shows, so it stays.
+            let holds_law = common::laws(ctx).perceived_holds_on;
+            if holds_law && d > crate::stores::LOOK_M {
+                match crate::stores::remembered(ctx, id, s.id) {
+                    Some(r) => {
+                        o["contents"] = Value::Object(r.items.into_iter().zip(r.qty).map(|(k, q)| (k, json!(q))).collect());
+                        o["contents_seen"] = json!(living_rules::day_clock(r.seen_ms, w.epoch_ms, w.day_ms));
+                    }
+                    None => o["contents"] = json!("not looked into"),
+                }
+            } else if holds_law || !parity {
+                let inv: JMap<String, Value> = common::inv_list(ctx, STRUCTURE_BIT | s.id).into_iter().map(|(k, q)| (k, json!(q))).collect();
+                o["contents"] = Value::Object(inv);
+            }
         }
         structures.push(o);
     }
@@ -1231,6 +1626,12 @@ pub fn scene_json(ctx: &ReducerContext, id: u32, now: u64) -> String {
         if let Some(n) = crate::heed::scene_note(ctx, &me, now) {
             scene["_heed"] = n;
         }
+    }
+    // What the character's mind reads of its body (`_body`: the accepted brief and its time left, the
+    // delegated step, whether a body controller holds it; docs/NEURAL_BODY.md), rendered by the mind
+    // service as its own prompt section and stripped from the scene. Never while the law is off.
+    if let Some(n) = crate::delegation::scene_note(ctx, id, now) {
+        scene["_body"] = n;
     }
     // Whom a line said now would reach, at each way, among the people listed above (earshot;
     // the rule speech gives the words by), each as the scene shows them. Under heed it reads

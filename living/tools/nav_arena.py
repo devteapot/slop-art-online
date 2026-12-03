@@ -8,6 +8,7 @@ ARENA is n1 (unfamiliar town), n2 (blocked route), n3 (moving crowd) or n4 (chas
 The run is a published verify-core run on the island seed (`verify.py launch --run core-nav-…
 --seed island`), on a scratch server: LIVING_STDB_URL / LIVING_STDB_CONTAINER as verify.py.
 Never a paused reference world, never the trial server while the merge gate runs.
+The driver pauses the borrowed scratch world on exit. Its launcher still owns deletion.
 
 Each phase (arena, variant, law, subject kind) uses fresh subjects: spawned adults (`body`, a
 walk ordered with `mind_act`) or player identities that join and click (`click`, `human_act`).
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +46,7 @@ sys.path.insert(0, str(ROOT / "living/tools"))
 import input_latency  # noqa: E402
 import scenes  # noqa: E402
 import walk_times  # noqa: E402
+import world_delete  # noqa: E402
 from nav_report import path_crosses  # noqa: E402
 
 STDB = str(ROOT / "living/tools/stdb")
@@ -53,6 +56,26 @@ OPAQUE = (4, 7)  # rock and wall stop sight
 ARRIVE_M = 2.5
 
 
+def ensure_nav_optimal():
+    """Return the `nav_optimal` example binary in `TARGET`, building it if absent or older than
+    `living/rules` sources (so a fresh private CARGO_TARGET_DIR works without a manual pre-build)."""
+    exe = TARGET / "release/examples/nav_optimal"
+    newest = max((p.stat().st_mtime for p in (ROOT / "living/rules").rglob("*.rs")), default=0.0)
+    if exe.exists() and exe.stat().st_mtime >= newest:
+        return exe
+    slot = Path.home() / "slop-mq/build-slot"
+    cmd = ([str(slot)] if slot.exists() and os.access(slot, os.X_OK) else []) + [
+        "cargo", "build", "--release", "--locked",
+        "--manifest-path", str(ROOT / "living/Cargo.toml"),
+        "-p", "living-rules", "--example", "nav_optimal",
+    ]
+    env = dict(os.environ, CARGO_TARGET_DIR=str(TARGET))
+    out = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=1800)
+    if out.returncode:
+        raise RuntimeError(f"build nav_optimal (exit {out.returncode}): {out.stderr[-600:]}")
+    return exe
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -60,8 +83,8 @@ def log(*a):
 class World:
     """The arena's world: tiles, sites, the clock, calls and rows."""
 
-    def __init__(self, run):
-        self.s = scenes.Scene(run, "nav")
+    def __init__(self, run, scene=None):
+        self.s = scene if scene is not None else scenes.Scene(run, "nav")
         self.owner = walk_times.owner_token()
         self.s.token = self.owner
         self.run = run
@@ -198,7 +221,7 @@ class World:
         q = [{"start": w["start"], "goal": w["goal"], "shut": shut, "known": [], "edits": [], "gates_seen": [], "road_speed": self.road, "unknown_cost": self.unknown, "path": w.get("path", False)} for w in walks]
         f = self.s.out / f"nav-opt-{time.time_ns()}.json"
         f.write_text(json.dumps(q))
-        out = subprocess.run([str(TARGET / "release/examples/nav_optimal"), str(self.tiles_file), str(self.W), str(self.H), str(f)], capture_output=True, text=True, timeout=600)
+        out = subprocess.run([str(ensure_nav_optimal()), str(self.tiles_file), str(self.W), str(self.H), str(f)], capture_output=True, text=True, timeout=600)
         if out.returncode:
             raise RuntimeError(f"nav_optimal: {out.stderr[-400:]}")
         return [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
@@ -494,7 +517,7 @@ def through(world, start, goal, shut, parts=3):
     q = [{"start": list(start), "goal": list(goal), "shut": shut, "known": [], "edits": [], "gates_seen": [], "road_speed": world.road, "unknown_cost": world.unknown, "path": True}]
     f = world.s.out / f"nav-path-{time.time_ns()}.json"
     f.write_text(json.dumps(q))
-    out = subprocess.run([str(TARGET / "release/examples/nav_optimal"), str(world.tiles_file), str(world.W), str(world.H), str(f)], capture_output=True, text=True, timeout=600)
+    out = subprocess.run([str(ensure_nav_optimal()), str(world.tiles_file), str(world.W), str(world.H), str(f)], capture_output=True, text=True, timeout=600)
     r = json.loads(next(l for l in out.stdout.splitlines() if l.startswith("{")))
     path = (r.get("true") or {}).get("path") or []
     if len(path) < parts + 1:
@@ -1059,6 +1082,28 @@ def n4(world, out, variant, law, kind, reps):
 ARENAS = {"n1": (n1, ["a", "b", "c", "d"]), "n2": (n2, ["a", "b", "c", "mid-close"]), "n3": (n3, ["w50", "w200", "stop", "run"]), "n4": (n4, ["fu", "fk", "pu", "pk"])}
 
 
+@contextmanager
+def paused_on_exit(run):
+    scene = scenes.Scene(run, "nav")
+
+    def status(result):
+        if not result.returncode:
+            return 200
+        return 404 if "404 Not Found" in (result.stderr or "") else 0
+
+    def read():
+        result = scene.command("sql", "-s", "local", scene.db, "SELECT paused FROM world", check=False)
+        return status(result), result.stdout
+
+    try:
+        yield World(run, scene)
+    finally:
+        state, why = world_delete.pause_confirmed(
+            lambda: status(scene.call("set_paused", True, check=False)), read)
+        if state not in ("paused", "gone"):
+            raise RuntimeError(f"{scene.db}: {why}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arena", choices=sorted(ARENAS))
@@ -1078,32 +1123,32 @@ def main():
     if a.input_latency and a.arena not in ("n1", "n2"):
         ap.error("--input-latency supports N1 and N2")
     fn, variants = ARENAS[a.arena]
-    world = World(a.run)
-    world.input_latency = a.input_latency
-    for law in a.world_law:
-        name, value = law.split("=", 1)
-        world.law(name, json.loads(value))
-    world.road = float(world.law_value("road_speed") or 1.4)
-    world.unknown = float(world.law_value("unknown_cost") or 1.5)
-    out = Path(a.out or ROOT / ".local/living/nav" / a.run)
-    out.mkdir(parents=True, exist_ok=True)
-    lights = [a.light] if a.light or a.arena != "n4" else ["day", "night"]
-    for v in a.variant or list(variants):
-        for light in lights:
-            world.light = light
-            for law in a.law or ["off", "on"]:
-                for kind in a.subject or ["body", "click"]:
-                    log(f"{a.arena} {v} {law} {kind}" + (f" {light}" if light else ""))
-                    recs = fn(world, out, v, law, kind, a.reps)
-                    if a.arena == "n4":
-                        started = sum(r["start_ms"] is not None for r in recs)
-                        log(f"  {started}/{len(recs)} chases started")
-                    else:
-                        arrived = sum(r.get("outcome") == "arrived" for r in recs)
-                        log(f"  {arrived}/{len(recs)} arrived")
-    world.law("nav_belief", False)
-    if a.input_latency:
-        world.law("latency_nav_from", 0)
+    with paused_on_exit(a.run) as world:
+        world.input_latency = a.input_latency
+        for law in a.world_law:
+            name, value = law.split("=", 1)
+            world.law(name, json.loads(value))
+        world.road = float(world.law_value("road_speed") or 1.4)
+        world.unknown = float(world.law_value("unknown_cost") or 1.5)
+        out = Path(a.out or ROOT / ".local/living/nav" / a.run)
+        out.mkdir(parents=True, exist_ok=True)
+        lights = [a.light] if a.light or a.arena != "n4" else ["day", "night"]
+        for v in a.variant or list(variants):
+            for light in lights:
+                world.light = light
+                for law in a.law or ["off", "on"]:
+                    for kind in a.subject or ["body", "click"]:
+                        log(f"{a.arena} {v} {law} {kind}" + (f" {light}" if light else ""))
+                        recs = fn(world, out, v, law, kind, a.reps)
+                        if a.arena == "n4":
+                            started = sum(r["start_ms"] is not None for r in recs)
+                            log(f"  {started}/{len(recs)} chases started")
+                        else:
+                            arrived = sum(r.get("outcome") == "arrived" for r in recs)
+                            log(f"  {arrived}/{len(recs)} arrived")
+        world.law("nav_belief", False)
+        if a.input_latency:
+            world.law("latency_nav_from", 0)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
   "steps": 100,
   "cfg": [2.0, 2.0],
   "neutral": "stand#3@45",
+  "gaze_target_deg": 8,
+  "gaze_target_about": "The head pitch (degrees above level, + up) that animate.py's gaze levelling sets the neutral stance and every gait to, so idle and walk match; level heads show the crown to the 58° top-down camera. Chosen 8 (Neon critic, 2026-12-03, from stills of 0, 4, 8 and 12 on set 3bc912330cf8; .local/living/clip-gaze/target/CRITIC.md): it lifts idle and talk (+6.5) and walk (+8.0) just enough to keep eyes and expression readable beneath bangs from the 58° Near and Middle cameras, while avoiding the chin-up sky-gaze of 12 and keeping walk_stop peaks (+14.3) within natural posture. Re-check once the Fable heads are drawn in town.",
   "clips": [
     {"name": "stand", "prompt": "a person stands still in a relaxed neutral pose, arms hanging at the sides", "seconds": 3, "seeds": [0, 1, 2, 3], "kind": "pose"},
 

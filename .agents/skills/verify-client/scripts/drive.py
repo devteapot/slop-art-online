@@ -98,6 +98,10 @@ PRIVATE = ['attention', 'copy_state', 'lines_state', 'applied_gaze', 'cover_grou
            'heed_policy',
            # A player's pins and focus (heed for players, `human_heed`): the authority's only.
            'heed_choice',
+           # The learned-body pilot (docs/NEURAL_BODY.md "Built (pilot plumbing)"): a mind's brief, the
+           # delegated leaf and body sessions; the mind service reads them as the owner, a body
+           # controller perceives through the player views.
+           'body_brief', 'body_slot', 'body_session',
            # Who heard each line (docs/COMMUNICATION.md §6); a speaker's person reads its own through my_heard.
            'line_heard',
            # What each player's character senses (the `senses` law), read through my_senses.
@@ -109,6 +113,9 @@ PRIVATE = ['attention', 'copy_state', 'lines_state', 'applied_gaze', 'cover_grou
            # What each character has seen of resources, and where a mind's character stands when
            # its talk turn asks (talk-places): the mind service's only.
            'seen_stock', 'standing',
+           # What each character saw inside stores (perception parity, `perceived_holds_on`):
+           # a player reads its own through my_seen_stores.
+           'seen_store',
            # A person's look and the world's look lines (docs/LOOK.md): a client gets only the
            # `lk_` key on its seen_characters rows.
            'look', 'look_line',
@@ -131,13 +138,13 @@ SCOPED = ['body', 'character', 'fighter', 'doing', 'vitals', 'experience', 'plac
 RLS_TABLES = ['seen_body_cue', 'seen_fighter_cue', 'seen_doing_cue', 'seen_body_copy', 'seen_character_copy', 'seen_fighter_copy', 'combat_feed', 'experience_copy', 'seen_throng']
 VIEWS = ['seen_bodies', 'seen_characters', 'seen_fighters', 'seen_doing', 'my_body', 'my_fighter', 'my_doing', 'my_characters',
          'my_vitals', 'my_experience', 'my_places', 'my_inventory', 'my_know_how',
-         'my_deliberations', 'my_combat', 'my_readiness', 'my_skill_uses', 'my_records', 'my_offers', 'my_kin', 'my_bond_offers', 'my_community', 'heard_sounds', 'my_heard', 'my_senses', 'my_senses_v2', 'my_earshot', 'my_act_outcomes', 'my_known_names', 'my_sex',
+         'my_deliberations', 'my_combat', 'my_readiness', 'my_skill_uses', 'my_records', 'my_offers', 'my_kin', 'my_bond_offers', 'my_community', 'heard_sounds', 'my_heard', 'my_senses', 'my_senses_v2', 'my_earshot', 'my_act_outcomes', 'my_known_names', 'my_seen_stores', 'my_sex', 'seen_pasture',
          # The near and far tiers of the three copy-backed views (frame-views; scripts/cues.py proves them).
          'seen_bodies_near', 'seen_bodies_far', 'seen_fighters_near', 'seen_fighters_far', 'seen_doing_near', 'seen_doing_far']
 SEEN = ['seen_bodies', 'seen_characters', 'seen_fighters', 'seen_doing']
 # The player's own living character's body, fighter and doing rows (others' come as copies in seen_*).
 BODY = ['my_body', 'my_fighter', 'my_doing']
-OWN = BODY + ['my_characters', 'my_vitals', 'my_experience', 'my_places', 'my_inventory', 'my_know_how', 'my_offers', 'my_kin', 'my_bond_offers', 'my_community', 'my_heard', 'my_senses', 'my_senses_v_2', 'my_earshot', 'my_act_outcomes', 'my_known_names', 'my_sex']
+OWN = BODY + ['my_characters', 'my_vitals', 'my_experience', 'my_places', 'my_inventory', 'my_know_how', 'my_offers', 'my_kin', 'my_bond_offers', 'my_community', 'my_heard', 'my_senses', 'my_senses_v_2', 'my_earshot', 'my_act_outcomes', 'my_known_names', 'my_seen_stores', 'my_sex']
 OPAQUE = {4, 7}             # rock, wall (living_rules::map::Terrain); a drop (8) and a low thing (9) are see-through
 UNWALKABLE = {2, 4, 7, 8, 9}  # water, rock, wall, drop, low
 # The player's combat input (docs/COMBAT.md): refusals are recorded and told through
@@ -160,6 +167,14 @@ FAST = ['mind_patch', 'mind_fast_done']
 # a character a person plays, so the player's own call is refused too ("a person plays this
 # character"); an empty list writes nothing.
 PLAYED_REFUSED = {'mind_fight': lambda actor: [actor, []]}
+# The learned-body pilot's reducers (docs/NEURAL_BODY.md "Built (pilot plumbing)"). With its law off
+# (as shipped) each is refused to everyone in the law's words; `body_close` follows the controller
+# rule (another's character: "not your character"; one's own: nothing to close). With the law on,
+# verify-minds `delegate-body` drives them.
+BODY_LAW = 'the body_delegate_on law is off'
+BODY = {'mind_body_brief': lambda actor: [actor, 0, {'some': {'goal': 'engage', 'target': 0, 'stance': 'even', 'risk': 0.5, 'style': 0.5, 'ttl_s': 10.0, 'rationale': '', 'traits': []}}],
+        'body_open': lambda actor: [actor, {'__identity__': '0x' + '11' * 32}],
+        'body_beat': lambda actor: [1]}
 ADMIN = {
     'set_paused': [False], 'install_script': [''], 'set_profile': [False],
     'spawn_crowd': [0, False], 'grant_know_how': [0, 'gather'], 'own_habits': [],
@@ -463,7 +478,7 @@ class Run:
             text = path.read_text()
             for match in re.finditer(r'#\[spacetimedb::reducer\]\s*pub fn (\w+)\(', text):
                 reducers[match[1]] = f'{path.relative_to(ROOT)}:{text[:match.start()].count(chr(10)) + 2}'
-        expected = set(ADMIN) | set(MIND) | set(FAST) | set(PLAYED_REFUSED) | set(PLAYER) | {'join', 'join_as', 'human_move', 'human_act', 'human_say', 'human_speak', 'tick', 'housekeeping', 'genesis_step', 'cover_step'}
+        expected = set(ADMIN) | set(MIND) | set(FAST) | set(PLAYED_REFUSED) | set(PLAYER) | set(BODY) | {'body_close'} | {'join', 'join_as', 'human_move', 'human_act', 'human_say', 'human_speak', 'tick', 'housekeeping', 'genesis_step', 'cover_step'}
         if set(reducers) != expected:
             raise RuntimeError(f'reducer inventory changed: {set(reducers) ^ expected}')
         procedures = {m[1] for path in (ROOT / 'living/authority/src').glob('*.rs')
@@ -492,8 +507,17 @@ class Run:
                       and str(p.relative_to(ROOT)) not in on_purpose]
         if everything:
             raise RuntimeError(f'a program subscribes every table (cue tables included, RLS bypassed for the owner): {everything}')
+        # The body controller worker (docs/NEURAL_BODY.md) names them on its session connections,
+        # each with a fresh identity of its own (no token), never on the owner's: exempt by path, and
+        # the owner's subscription list in that file is checked to name none.
+        body_worker = ROOT / 'living/mind/src/body/mod.rs'
+        if body_worker.exists():
+            text = body_worker.read_text()
+            control = text[text.index('let control = DbConnection::builder()'):text.index('control.run_threaded()')]
+            if re.search(r'seen_(body|fighter|doing)_cue|seen_body_copy|seen_character_copy|seen_fighter_copy|combat_feed|experience_copy|seen_throng', control) or 'with_token(None::<String>)' not in text:
+                raise RuntimeError('the body worker names a row-level-security table on the owner connection, or its sessions use a token')
         owners = [str(p.relative_to(ROOT)) for d in ('living/mind', 'living/viewer') for p in (ROOT / d).rglob('*.rs')
-                  if '/target' not in str(p) and re.search(r'seen_(body|fighter|doing)_cue|seen_body_copy|seen_character_copy|seen_fighter_copy|combat_feed|experience_copy|seen_throng', p.read_text(errors='replace'))]
+                  if '/target' not in str(p) and p != body_worker and re.search(r'seen_(body|fighter|doing)_cue|seen_body_copy|seen_character_copy|seen_fighter_copy|combat_feed|experience_copy|seen_throng', p.read_text(errors='replace'))]
         if owners:
             raise RuntimeError(f'an owner program names a row-level-security table: {owners}')
         # Every row-level-security rule, by table (docs/TICK_RATE.md, "Every RLS-filtered table",
@@ -565,6 +589,12 @@ class Run:
                 for actor in [ai['id'], other]:
                     self.call(label, token, reducer, args(actor), 'not your character')
                 self.call(label, token, reducer, args(own), 'a person plays this character')
+            for reducer, args in BODY.items():
+                for actor in [ai['id'], other, own]:
+                    self.call(label, token, reducer, args(actor), BODY_LAW)
+            for actor in [ai['id'], other]:
+                self.call(label, token, 'body_close', [actor], 'not your character')
+            self.call(label, token, 'body_close', [own])
             for procedure, args in PROCEDURES.items():
                 for actor in [ai['id'], other]:
                     self.call_procedure(label, token, procedure, args(actor, own), 'not your character')
@@ -589,6 +619,9 @@ class Run:
             self.call('anonymous-http-no-token', None, reducer, mind_args(reducer, ai['id'], 'anonymous'), 'not your character')
         for reducer, args in PLAYED_REFUSED.items():
             self.call('anonymous-http-no-token', None, reducer, args(ai['id']), 'not your character')
+        for reducer, args in BODY.items():
+            self.call('anonymous-http-no-token', None, reducer, args(ai['id']), BODY_LAW)
+        self.call('anonymous-http-no-token', None, 'body_close', [ai['id']], 'not your character')
         for procedure, args in PROCEDURES.items():
             self.call_procedure('anonymous-http-no-token', None, procedure, args(ai['id'], 0), 'not your character')
         for reducer in ['tick', 'housekeeping']:
@@ -869,7 +902,9 @@ class Run:
                     # Whom my character knows by name (owner-known): itself among them, names only.
                     and mine <= {k['id'] for k in p['my_known_names']} and all(isinstance(k['name'], str) and k['name'] for k in p['my_known_names'])
                     # My body sex (sex-1): one row, my character's, "female" or "male".
-                    and [r['id'] for r in p['my_sex']] == sorted(mine) and all(r['sex'] in ('female', 'male') for r in p['my_sex']))
+                    and [r['id'] for r in p['my_sex']] == sorted(mine) and all(r['sex'] in ('female', 'male') for r in p['my_sex'])
+                    # What my character saw inside stores (perception parity): only my character's rows.
+                    and set(p['my_seen_stores']) <= mine)
         anonymous = own['anonymous']['final']['perception']
         spoke = {l: v['final']['perception']['my_heard'] for l, v in own.items() if l != 'anonymous'}
         # Breath and focus (docs/STAMINA.md): each player's own row carries the pools, rested
@@ -929,6 +964,7 @@ class Run:
                    and theirs['name'] == '' and theirs['label'] and theirs['hp'] < 0, 'seen-characters.json', f"columns {cols}; other {theirs and theirs['label']}")
         self.offers(identities, admin_token, me, other, t1, t2)
         self.bond_offers_and_community(identities, admin_token, me, other, t1, t2)
+        self.seen_pasture(identities, admin_token, me)
         far = scene('beyond-sight', spots['open'][0], spots['far'])
         gone = lambda s, a, b: not any(b in s[a][t] for t in SEEN)
         self.check('beyond sight: no body, character, fighter or doing row', gone(far, me, other) and gone(far, other, me), 'sight.json',
@@ -1001,6 +1037,54 @@ class Run:
                    len(c1) == 1 and c1[0]['name'] == 'VerifyClan' and c1[0]['founder'] == me and c1[0]['since_ms'] > 0
                    and crows['player-2'] == [] and crows['anonymous-connected'] == [] and crows['anonymous'] == [],
                    'community.json', f"player-1 {c1}, player-2 {crows['player-2']}, ClientAnon {crows['anonymous-connected']}, anonymous {crows['anonymous']}")
+
+    def seen_pasture(self, identities, admin_token, me):
+        """`seen_pasture` (perception parity): each player's rows are exactly the private `pasture`
+        rows of the map chunks within its sight of its body (`living_rules::map::chunks_around` with
+        its `my_senses` sight), what a graph's `nearest grass` reads from there; anonymous gets none;
+        `pasture` stays private. A deer grazes on grass beside player-1 first, so a row exists in
+        its sight."""
+        w, h, tiles = self.terrain()
+        b = self.sql_admin(f'SELECT x, y FROM body WHERE id = {me}')[0]
+        grass = sorted(((x + .5, y + .5) for y in range(max(0, int(b['y']) - 8), min(h, int(b['y']) + 9))
+                        for x in range(max(0, int(b['x']) - 8), min(w, int(b['x']) + 9)) if tiles[y * w + x] in (0, 1)),
+                       key=lambda p: math.dist(p, (b['x'], b['y'])))
+        deer = next((c['id'] for c in self.sql_admin("SELECT id, alive FROM character WHERE kind = 'deer'") if c['alive']), None)
+        grazed = None
+        if grass and deer is not None:
+            self.call('admin-place', admin_token, 'place_at', [deer, grass[0][0], grass[0][1]])
+            self.call('admin-graph', admin_token, 'set_behavior', [deer, json.dumps({'first': [{'do': 'graze'}, {'wait': 1}]})])
+            d = self.sql_admin(f'SELECT x, y FROM body WHERE id = {deer}')[0]
+            grazed = (int(d['y']) // 16) << 16 | (int(d['x']) // 16)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not self.sql_admin(f'SELECT chunk FROM pasture WHERE chunk = {grazed}'):
+                time.sleep(0.5)
+            self.call('admin-graph', admin_token, 'set_behavior', [deer, json.dumps({'wait': 120})])
+
+        def around(x, y, r):
+            lo_x, hi_x = int(max(x - r, 0.0)) // 16, int(max(x + r, 0.0)) // 16
+            lo_y, hi_y = int(max(y - r, 0.0)) // 16, int(max(y + r, 0.0)) // 16
+            return {cy << 16 | cx for cy in range(lo_y, hi_y + 1) for cx in range(lo_x, hi_x + 1)}
+
+        rows = {}
+        for label, token, own in identities:
+            v = self.probe('seen-pasture-' + label, ['SELECT * FROM seen_pasture'], token, seconds=1)
+            rows[label] = v['final']['perception']['seen_pasture'] if v['status'] == 'applied' else None
+        v = self.probe('seen-pasture-anonymous', ['SELECT * FROM seen_pasture'])
+        rows['anonymous'] = v['final']['perception']['seen_pasture'] if v['status'] == 'applied' else None
+        truth = {r['chunk']: r for r in self.sql_admin('SELECT * FROM pasture')}
+        want = {}
+        for label, token, own in identities:
+            body = self.sql_admin(f'SELECT x, y FROM body WHERE id = {own}')[0]
+            senses = self.sql_admin(f'SELECT sight FROM character_senses WHERE id = {own}')
+            want[label] = sorted(c for c in around(body['x'], body['y'], senses[0]['sight'] if senses else 16.0) if c in truth)
+        got = {l: sorted(r['chunk'] for r in v or []) for l, v in rows.items()}
+        same = lambda r: abs(r['amount'] - truth[r['chunk']]['amount']) < 1e-3 and abs(r['max'] - truth[r['chunk']]['max']) < 1e-3 and r['at_ms'] == truth[r['chunk']]['at_ms']
+        write(self.directory / 'seen-pasture.json', {'grazed': grazed, 'rows': rows, 'want': want, 'pasture_rows': len(truth)})
+        self.check('seen_pasture: each player reads exactly the pasture rows of the chunks within its sight, as they are; anonymous none',
+                   all(got[l] == want[l] for l in want) and grazed in got['player-1'] and rows['anonymous'] == []
+                   and all(same(r) for l in want for r in rows[l] or []),
+                   'seen-pasture.json', f"grazed chunk {grazed}; got {got}; want {want}")
 
     def field_of_view(self, spots, admin_token, mine, theirs):
         """Sight that depends on facing (docs/PERCEPTION.md, "The field of view"), switched on by

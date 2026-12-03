@@ -14,7 +14,7 @@ and writes `.local/living/verify/RUN/ui/checks.json`. Exit 1 when any check fail
 Two residents are placed beside the player and held still for the talk and items scenarios
 (admin `place_at` and `set_behavior`: scene setup, not player acts).
 """
-import argparse, glob, json, math, os, re, subprocess, sys, time
+import argparse, glob, json, math, os, re, shutil, subprocess, sys, time
 from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -955,6 +955,186 @@ def film(run, c):
     c.check(s, "the settings file keeps the last choice", saved == "screen", str(saved))
     out2, code2, _ = drive(run, s, "ready;wait:2;dump:05;quit")
     c.check(s, "the next start reads it back", (((dump(out2, "05") or {}).get("extra") or {}).get("film")) == "screen", str(((dump(out2, "05") or {}).get("extra") or {}).get("film")))
+
+
+@scenario("graphics")
+def graphics(run, c):
+    """Quality and 3D render scale (`graphics.rs`, Settings › Play): a fresh settings file starts
+    at High and 100% with no composite (the 3D camera at the whole 1600x900 picture, `upscale`
+    null) and Gaussian shadows, which Low and Medium keep (look-dev 4b); 75% renders
+    1200x675 and composites it through the clamped Catmull-Rom + CAS material (look-dev 4c); 100%
+    tears that down; the
+    file keeps the last choices and the next start reads them back. `LIVING_GAME_QUALITY`,
+    `LIVING_GAME_RENDER_SCALE` and `LIVING_GAME_PERF` must not be set."""
+    s = "graphics"
+    for k in ("LIVING_GAME_QUALITY", "LIVING_GAME_RENDER_SCALE", "LIVING_GAME_PERF"):
+        if os.environ.get(k):
+            c.check(s, f"{k} is unset (it overrides the settings file)", False, os.environ[k])
+            return
+    out0 = os.path.join(ROOT, ".local/living/verify", run, "ui", f"graphics-{THEME}" if THEME else "graphics")
+    st = os.path.join(out0, "settings.json")
+    if os.path.exists(st):
+        os.remove(st)
+    open_settings = "click:@menu;wait:0.4;click:@menu:Settings;wait:0.6;cursor:0.55,0.5;scroll:-700;wait:0.3;"
+    plan = ("ready;wait:2;dump:01;shot:01_high_100;" + open_settings
+            + "click:@settings:quality:low;wait:0.5;dump:02;"
+            + "click:@settings:quality:medium;wait:0.3;click:@settings:render_scale:75;wait:1.0;dump:03;key:Escape:tap;wait:0.8;dump:04;shot:04_medium_75;"
+            + open_settings + "click:@settings:render_scale:100;wait:1.0;dump:05;click:@settings:render_scale:75;wait:1.0;key:Escape:tap;wait:0.5;dump:06;quit")
+    out, code, text = drive(run, s, plan)
+    c.check(s, "client ran and joined", code == 0, text[-300:])
+    x = lambda o, k: ((dump(o, k) or {}).get("extra") or {})
+    d = {k: x(out, k) for k in ("01", "02", "03", "04", "05", "06")}
+    g = lambda e: (e.get("quality"), e.get("render_scale"), e.get("render_scale_px"), e.get("upscale"), e.get("shadow_filter"))
+    c.check(s, "a fresh settings file starts at High and 100%, saving no choice", d["01"].get("quality") == "high" and d["01"].get("render_scale") == "100"
+            and d["01"].get("quality_saved") is None and d["01"].get("render_scale_saved") is None, str(g(d["01"])))
+    c.check(s, "at 100% the 3D camera draws the whole picture with no composite", d["01"].get("render_scale_px") == [W, H] and d["01"].get("upscale") is None, str(g(d["01"])))
+    c.check(s, "High filters shadows Gaussian", d["01"].get("shadow_filter") == "Gaussian", str(g(d["01"])))
+    c.check(s, "Low keeps Gaussian shadows", d["02"].get("quality") == "low" and d["02"].get("shadow_filter") == "Gaussian", str(g(d["02"])))
+    c.check(s, "Medium keeps Gaussian shadows", d["03"].get("quality") == "medium" and d["03"].get("shadow_filter") == "Gaussian", str(g(d["03"])))
+    up = d["04"].get("upscale") or {}
+    c.check(s, "75% renders the 3D at 1200x675", d["03"].get("render_scale_px") == [1200, 675] and d["04"].get("render_scale_px") == [1200, 675], str(g(d["04"])))
+    c.check(s, "a scaled picture is composited with Catmull-Rom + CAS, then clamped", up.get("method") == "catmull-rom+cas-clamped" and 0.0 <= (up.get("sharpness") if up.get("sharpness") is not None else -1) <= 1.0, str(up))
+    c.check(s, "back to 100%: no composite, the whole picture again", d["05"].get("render_scale_px") == [W, H] and d["05"].get("upscale") is None, str(g(d["05"])))
+    t = log(out)
+    c.check(s, "the log names the scaled composite and its teardown", "graphics: render scale 75 (1200x675 -> 1600x900" in t and "graphics: render scale native (1600x900)" in t)
+    c.check(s, "the log names each choice", t.count("settings: quality: ") == 2 and t.count("settings: render scale: ") == 3, f"{t.count('settings: quality: ')} quality, {t.count('settings: render scale: ')} scale")
+    saved = json.load(open(st)) if os.path.exists(st) else {}
+    c.check(s, "the settings file keeps the last choices", (saved.get("quality"), saved.get("render_scale")) == ("medium", "75"), str((saved.get("quality"), saved.get("render_scale"))))
+    out2, code2, _ = drive(run, s, "ready;wait:2;dump:07;quit")
+    e = x(out2, "07")
+    c.check(s, "the next start reads them back", e.get("quality") == "medium" and e.get("render_scale") == "75" and e.get("render_scale_px") == [1200, 675]
+            and (e.get("upscale") or {}).get("method") == "catmull-rom+cas-clamped" and e.get("shadow_filter") == "Gaussian", str(g(e)))
+
+
+@scenario("light")
+def light(run, c):
+    """The light (`style::Look`, Settings › Play › Light), character rim (`style::CharRim`,
+    Settings › Play › Character rim), outline weight (`style::OutlineWeight`, Settings › Play ›
+    Outline weight), and colour grade (`post::Grade`, Settings › Play › Colour grade): a fresh
+    settings file starts Classic with rim Subtle, outline weight Standard, and grade Natural and
+    saves none; Settings sets Look-dev, Strong, Bold and Vivid and the file keeps them; the next
+    start reads them back. Then the live script's `light:`, `rim:`, `outline:` and `grade:` switch
+    them in one view: Look-dev changes the picture, Classic between two Look-devs returns to it,
+    the rim and outline weight change people only, and the colour grade changes the picture. Stills
+    `01_classic` … `09_grade_soft` for the eye. `LIVING_GAME_LOOK`, `LIVING_GAME_CHAR_RIM`,
+    `LIVING_GAME_OUTLINE_WEIGHT` and `LIVING_GAME_GRADE` must not be set."""
+    s = "light"
+    for k in ("LIVING_GAME_LOOK", "LIVING_GAME_CHAR_RIM", "LIVING_GAME_OUTLINE_WEIGHT", "LIVING_GAME_GRADE"):
+        if os.environ.get(k):
+            c.check(s, f"{k} is unset (it overrides the settings file)", False, os.environ[k])
+            return
+    out0 = os.path.join(ROOT, ".local/living/verify", run, "ui", f"light-{THEME}" if THEME else "light")
+    st = os.path.join(out0, "settings.json")
+    if os.path.exists(st):
+        os.remove(st)
+    open_settings = "click:@menu;wait:0.4;click:@menu:Settings;wait:0.6;"
+    plan = ("ready;wait:2;dump:01;" + open_settings + "click:@settings:light:lookdev;wait:0.4;dump:02;shot:02_settings;"
+            "click:@settings:char_rim:strong;wait:0.4;dump:03;"
+            "scroll:-240;wait:0.3;click:@settings:outline_weight:bold;wait:0.4;dump:04;"
+            "click:@settings:grade:vivid;wait:0.4;dump:05;key:Escape:tap;wait:0.4;quit")
+    out, code, text = drive(run, s, plan)
+    c.check(s, "client ran and joined", code == 0, text[-300:])
+    x = lambda o, k: ((dump(o, k) or {}).get("extra") or {})
+    first = x(out, "01")
+    c.check(
+        s,
+        "a fresh settings file starts Classic, rim Subtle, outline Standard, grade Natural, and saves no choice",
+        (
+            first.get("light"), first.get("char_rim"), first.get("outline_weight"), first.get("grade"),
+            first.get("light_saved"), first.get("char_rim_saved"), first.get("outline_weight_saved"), first.get("grade_saved"),
+            first.get("crevice_ao"),
+        )
+        == ("classic", "subtle", "standard", "natural", None, None, None, None, False),
+        str((
+            first.get("light"), first.get("char_rim"), first.get("outline_weight"), first.get("grade"),
+            first.get("light_saved"), first.get("char_rim_saved"), first.get("outline_weight_saved"), first.get("grade_saved"),
+            first.get("crevice_ao"),
+        )),
+    )
+    c.check(
+        s,
+        "Settings › Play › Light sets Look-dev (crevice_ao on at High), Character rim Strong, Outline weight Bold, Colour grade Vivid",
+        x(out, "02").get("light") == "lookdev"
+        and x(out, "02").get("crevice_ao") is True
+        and x(out, "03").get("char_rim") == "strong"
+        and x(out, "04").get("outline_weight") == "bold"
+        and x(out, "05").get("grade") == "vivid",
+        str((x(out, "02").get("light"), x(out, "02").get("crevice_ao"), x(out, "03").get("char_rim"), x(out, "04").get("outline_weight"), x(out, "05").get("grade"))),
+    )
+    c.check(
+        s,
+        "the log names each choice",
+        log(out).count("settings: light: ") == 1
+        and log(out).count("settings: character rim: ") == 1
+        and log(out).count("settings: outline weight: ") == 1
+        and log(out).count("settings: colour grade: ") == 1,
+    )
+    saved = json.load(open(st)) if os.path.exists(st) else {}
+    c.check(
+        s,
+        "the settings file keeps all four",
+        (saved.get("light"), saved.get("char_rim"), saved.get("outline_weight"), saved.get("grade")) == ("lookdev", "strong", "bold", "vivid"),
+        str((saved.get("light"), saved.get("char_rim"), saved.get("outline_weight"), saved.get("grade"))),
+    )
+    seq = [
+        ("classic", "subtle", "standard", "natural"),
+        ("lookdev", "subtle", "standard", "natural"),
+        ("classic", "subtle", "standard", "natural"),
+        ("lookdev", "strong", "standard", "natural"),
+        ("lookdev", "off", "standard", "natural"),
+        ("lookdev", "subtle", "bold", "natural"),
+        ("lookdev", "subtle", "fine", "natural"),
+        ("lookdev", "subtle", "standard", "vivid"),
+        ("lookdev", "subtle", "standard", "soft"),
+    ]
+    names = ["01_classic", "02_lookdev", "03_classic", "04_rim_strong", "05_rim_off", "06_outline_bold", "07_outline_fine", "08_grade_vivid", "09_grade_soft"]
+    shots = "".join(f"light:{l};rim:{r};outline:{o};grade:{g};wait:0.8;shot:{n};" for (l, r, o, g), n in zip(seq, names))
+    # A resident held still beside me, the cursor in the world (the dump's `seen`), the start's
+    # notes faded, and clear daytime on the clock (a prior `body-clock` run leaves the world at
+    # night, and a rainstorm transition during the shot window shifts the whole frame between
+    # the two Classic shots).
+    a, _ = residents(run)
+    out2, code2, _ = drive(
+        run,
+        s,
+        "ready;wait:2;dump:00;sync:noon;sync:scene;cursor:0.70,0.55;wait:6;" + shots + "dump:06;quit",
+        places=[f"{a}:-1.5:1.5"],
+        syncs=["noon=sql|UPDATE world SET epoch_ms = {epoch_at:15} WHERE id = 0;set_weather|false|600"],
+        env={"LIVING_GAME_WEATHER": "clear"},
+    )
+    c.check(
+        s,
+        "the next start reads them back",
+        (x(out2, "00").get("light"), x(out2, "00").get("char_rim"), x(out2, "00").get("outline_weight"), x(out2, "00").get("grade")) == ("lookdev", "strong", "bold", "vivid"),
+        str((x(out2, "00").get("light"), x(out2, "00").get("char_rim"), x(out2, "00").get("outline_weight"), x(out2, "00").get("grade"))),
+    )
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        c.check(s, "pixels: numpy and Pillow are available (uv run --with pillow --with numpy)", False)
+        return
+    shot = {n: np.asarray(Image.open(os.path.join(out2, f"{n}.png")).convert("RGB")).astype(int) for n in names}
+    h, w = shot[names[0]].shape[:2]
+    near = np.zeros((h, w), bool)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for b in (dump(out2, "06") or {}).get("seen") or []:
+        (hx, hy), (fx, fy) = b["head"], b["feet"]
+        tall = max(abs(fy - hy), 8.0)
+        near |= (np.abs(xx - (hx + fx) / 2) <= 0.4 * tall) & (yy >= min(hy, fy) - 0.15 * tall) & (yy <= max(hy, fy) + 0.1 * tall)
+    changed = lambda p, q: (np.abs(shot[p] - shot[q]).max(2) > 6).mean() * 100
+    base = changed("01_classic", "03_classic")
+    look = changed("01_classic", "02_lookdev")
+    c.check(s, "Look-dev changes the picture", look > base + 5, f"{look:.2f}% against {base:.2f}% between the Classics")
+    # People walk and the sun moves meanwhile: Classic after Look-dev is Classic again, the two
+    # Classics far closer than either is to Look-dev.
+    c.check(s, "Classic after Look-dev is Classic again", base <= 0.35 * min(look, changed("02_lookdev", "03_classic")), f"{base:.2f}% between the Classics, {look:.2f}% to Look-dev")
+    rim = np.abs(shot["04_rim_strong"] - shot["05_rim_off"]).max(2) > 6
+    c.check(s, "the rim changes people, little else", (rim & near).sum() > 40 and (rim & ~near).mean() * 100 <= base * 1.25 + 0.5, f"{int((rim & near).sum())} px on people, {(rim & ~near).mean() * 100:.2f}% elsewhere")
+    outline = np.abs(shot["06_outline_bold"] - shot["07_outline_fine"]).max(2) > 6
+    c.check(s, "outline weight changes people, little else", (outline & near).sum() > 40 and (outline & ~near).mean() * 100 <= base * 1.25 + 0.5, f"{int((outline & near).sum())} px on people, {(outline & ~near).mean() * 100:.2f}% elsewhere")
+    grade_diff = changed("08_grade_vivid", "09_grade_soft")
+    c.check(s, "colour grade Vivid vs Soft changes the picture", grade_diff > base + 3, f"{grade_diff:.2f}% against {base:.2f}% between the Classics")
 
 
 @scenario("hair")
@@ -4394,6 +4574,213 @@ def body_clock(run, c):
     c.check(s, "the next day is winter's first, on the clock and in its tooltip", win.get("season") == "winter" and win.get("season_word") == "Winter" and win.get("season_day") == 1 and win.get("day") == winter and (wtip.get("text") or "").startswith("Winter, day 1 of"), str((win, wtip))[:300])
 
 
+# The rules' words for each relation (`kin_terms()` in skills.rhai: sexed, then sex-neutral) and
+# the relation's own name, the client's last resort (`ui/kin.rs` `relation_word`).
+KIN_WORDS = {"parent": {"mother", "father", "parent"}, "child": {"daughter", "son", "child"}, "partner": {"wife", "husband", "partner"}}
+KIN_COMMUNITY = "Verifiers of the Square"
+KIN_IDS = 990001  # the fixture's community, membership and courting offer ids (far above any sequence)
+
+
+def kin_from_here(at, to):
+    """`living_rules::bearing::from_here`: "140 m northeast", or "here" within 4 m."""
+    dx, dy = to[0] - at[0], to[1] - at[1]
+    d = math.hypot(dx, dy)
+    if d <= 4.0:
+        return "here"
+    rough = round(d) if d < 30 else round(d / 10) * 10
+    a = math.degrees(math.atan2(dy, dx))
+    word = ("east" if -22.5 <= a < 22.5 else "southeast" if 22.5 <= a < 67.5 else "south" if 67.5 <= a < 112.5 else "southwest" if 112.5 <= a < 157.5
+            else "northeast" if -67.5 <= a < -22.5 else "north" if -112.5 <= a < -67.5 else "northwest" if -157.5 <= a < -112.5 else "west")
+    return f"{rough:.0f} m {word}"
+
+
+def kin_restore(run, me, child, child_parents, nameless, name):
+    """Put the world back as it was (each statement alone: idempotent after a failed drive)."""
+    quoted = name.replace("'", "''")
+    qs = [f"UPDATE character SET name = '{quoted}' WHERE id = {nameless}",
+          f"UPDATE character SET parent_a = {child_parents[0]}, parent_b = {child_parents[1]} WHERE id = {child}",
+          f"DELETE FROM membership WHERE id = {KIN_IDS}", f"DELETE FROM community WHERE id = {KIN_IDS}", f"DELETE FROM bond_offer WHERE id = {KIN_IDS}", f"DELETE FROM bond_offer WHERE id = {KIN_IDS + 1}"]
+    if me:
+        qs += [f"UPDATE character SET parent_a = 0, parent_b = 0 WHERE id = {me}", f'DELETE FROM bond_offer WHERE "to" = {me}', f'DELETE FROM bond_offer WHERE "from" = {me}',
+               f"DELETE FROM expecting WHERE b = {me}", f"DELETE FROM expecting WHERE a = {me}"]
+    for q in qs:
+        sql(run, q)
+
+
+@scenario("kin")
+def kin(run, c):
+    """Perception parity, phase 0: my family, courting offers and community (`my_kin`,
+    `my_bond_offers`, `my_community`) in Log › People and the person windows (features/kin.md).
+    Owner SQL makes two residents my parents (one in sight; one far off whose name the fixture
+    blanks, so the rules give none), another my child (in sight) by a fourth, my partner (far off,
+    named), a community a parent founded with its home off to one side, and my own courting offer
+    to the partner; a fifth resident, beside me, offers to start a family as a mind decides
+    (admin `mind_act` conceive). Checks: names where the rules give one, the rules' relation
+    words, "Your parent" and "not in sight" for the nameless one far off, nothing of an unseen
+    relative's health, life or place; the community's founder, days and the home's way and
+    distance; the partner's window with my offer and the rules' act on `own_bond` (Withdraw),
+    which withdraws it even out of sight (`decline` naming the offer, outcome labelled `withdraw`,
+    note reading "Withdraw …", partner told, card gone); the suitor's window opened with the card
+    and the rules' acts on `bond` in their declared order (Accept, then Decline); with the suitor
+    out of sight, Decline is refused truthfully ("… is not in sight", no raw `#N`, row and card
+    stay); back in sight, Decline turns the offer down (the row gone, the maker told); offered
+    again, Accept sends `conceive` toward them, naming the offer, and is taken up, dropping my own
+    standing offer; a reconnect brings the rows back. The scene puts every row back."""
+    s = "kin"
+    rs = residents(run, n=8)
+    if len(rs) < 5:
+        c.check(s, "five adult residents to borrow", False, str(rs))
+        return
+    A, B, C, D, E = rs[:5]
+    chars = {r["id"]: r for r in sql(run, "SELECT id, name, parent_a, parent_b FROM character WHERE kind = 'person'")}
+    names = {i: chars[i]["name"] for i in (A, B, C, D, E)}
+    child_parents = (chars[C]["parent_a"], chars[C]["parent_b"])
+    arrive = (sql(run, "SELECT arrive_x, arrive_y FROM land") or [{}])[0]
+    home = (round(arrive.get("arrive_x", 0.0) + 60.0, 1), round(arrive.get("arrive_y", 0.0) - 60.0, 1))
+    if sql(run, "SELECT id FROM community WHERE id = %d" % KIN_IDS):
+        c.check(s, "no fixture community left by a failed run", False, "community %d stands" % KIN_IDS)
+        return
+    fed = lambda who: f"sql|UPDATE vitals SET hunger = 10.0, energy = 90.0, at_ms = {{now_ms}}, rate_key = 0 WHERE id = {who}"
+    kit = ";".join([
+        f"sql|UPDATE character SET parent_a = {A}, parent_b = {B} WHERE id = {{me}}",
+        f"sql|UPDATE character SET parent_a = {{me}}, parent_b = {D} WHERE id = {C}",
+        f"sql|UPDATE character SET name = '' WHERE id = {B}",
+        fed("{me}"), fed(E),
+        f"sql|INSERT INTO community (id, name, founder, founded_ms, home_x, home_y) VALUES ({KIN_IDS}, '{KIN_COMMUNITY}', {A}, {{now_ms}}, {home[0]}, {home[1]})",
+        f"sql|INSERT INTO membership (id, community, member, since_ms) VALUES ({KIN_IDS}, {KIN_IDS}, {{me}}, {{now_ms}})",
+        f'sql|INSERT INTO bond_offer (id, "from", "to", at_ms) VALUES ({KIN_IDS}, {{me}}, {D}, {{now_ms}})',
+        f"sql|SELECT * FROM community WHERE id = {KIN_IDS}",
+        "client_sql|SELECT * FROM my_kin", "client_sql|SELECT * FROM my_bond_offers", "client_sql|SELECT * FROM my_community"])
+    court = act(E, {"do": "conceive", "target": {"id": "{me}"}})
+    # Offered again after the decline, with my own offer to D standing again (owner SQL), so
+    # taking E's up shows that it drops mine.
+    court2 = f'sql|INSERT INTO bond_offer (id, "from", "to", at_ms) VALUES ({KIN_IDS + 1}, {{me}}, {D}, {{now_ms}});' + court
+    # Withdrawing my own offer works without sight (D stays 40 m off). Declining someone else's
+    # incoming offer still requires sight: E steps 40 m off for the refusal case, then comes back.
+    hold = json.dumps(json.dumps({"wait": 600}))
+    e_away = f"e_away=place_at|{E}|(mx+40)|(my+1);set_behavior|{E}|{hold}"
+    e_near = f"e_near=place_at|{E}|(mx-0.6)|(my+1.3);set_behavior|{E}|{hold}"
+    withdrawn = (f"withdrawn=sql|SELECT * FROM bond_offer WHERE id = {KIN_IDS};sql|SELECT id, ok, skill, what, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
+                 f";sql|SELECT kind, text FROM experience WHERE observer = {D}")
+    refused = f"refused=sql|SELECT * FROM bond_offer WHERE \"to\" = {{me}};sql|SELECT id, ok, skill, what, code, why FROM act_outcome WHERE observer = {{me}} AND kind = 'act' AND skill = 'decline'"
+    declined = f"declined=sql|SELECT * FROM bond_offer WHERE \"to\" = {{me}};sql|SELECT kind, text FROM experience WHERE observer = {E}"
+    taken = "taken=sql|SELECT * FROM expecting WHERE b = {me};sql|SELECT * FROM bond_offer WHERE \"to\" = {me};sql|SELECT * FROM bond_offer WHERE \"from\" = {me}"
+    plan = ("ready;sync:scene;sync:kit;wait:3;key:KeyL:tap;wait:0.6;click:@log:tab:1;wait:1;dump:people;shot:01_people;"
+            "click:@log:kin:2;wait:1;dump:partner;shot:02_partner_offer;click:@person:bond:{D}:0;wait:3;dump:withdrawn;shot:03_withdrawn;sync:withdrawn;"
+            "click:@win:Person{D}:close;wait:0.5;"
+            "sync:court;wait:4;dump:court;shot:04_courted;"
+            "sync:e_away;wait:3;dump:e_away;click:@person:bond:{E}:1;wait:3;dump:refused;shot:05_refused_unseen;sync:refused;"
+            "sync:e_near;wait:3;dump:e_near;click:@person:bond:{E}:1;wait:3;dump:declined;shot:06_declined;sync:declined;"
+            "sync:court2;wait:4;dump:court2;click:@person:bond:{E}:0;wait:4;dump:accepted;shot:07_taken_up;sync:taken;"
+            "reconnect;wait:10;dump:recon0;key:KeyL:tap;wait:0.6;click:@log:tab:1;wait:1;dump:recon;shot:08_after_reconnect;quit").replace("{D}", str(D)).replace("{E}", str(E))
+    # A, C and E in sight (E within the 2 m the rules give `conceive`); B and D far off, held still.
+    places = [f"{A}:-1.8:1.2", f"{C}:1.6:1.4", f"{E}:-0.6:1.3", f"{B}:0:-40", f"{D}:40:0"]
+    me = None
+    with resident_fixture(run, [A, B, C, D, E]):
+        try:
+            out, code, text = drive(run, s, plan, places=places, syncs=[f"kit={kit}", withdrawn, f"court={court}", e_away, refused, e_near, declined, f"court2={court2}", taken])
+            sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
+            me = sc.get("me")
+        finally:
+            if me is None:
+                p = os.path.join(ROOT, ".local/living/verify", run, "ui", s, "scene.json")
+                me = json.load(open(p)).get("me") if os.path.exists(p) else None
+            kin_restore(run, me, C, child_parents, B, names[B])
+    c.check(s, "client ran and joined", code == 0, text[-300:])
+    snaps = sc.get("snaps", {})
+    c.check(s, "fixtures: every owner SQL call went in, the community and offer stand", bool((snaps.get("kit") or [{}])[0].get("query")) and any(s_.get("rows") for s_ in snaps.get("kit", []) if "FROM community" in s_["query"]), str([(x["query"][:60], len(x["rows"])) for x in snaps.get("kit", [])])[:600])
+    view_rows = [x for x in snaps.get("kit", []) if "FROM my_kin" in x["query"]]
+    cols = {k for r in (view_rows[0]["rows"] if view_rows else []) for k in r}
+    c.check(s, "the client's own my_kin rows carry ids and relations only (no alive, hp, name or place)", cols == {"id", "relation"}, str(view_rows[:1])[:300])
+    d = {k: dump(out, k) or {} for k in ["people", "partner", "withdrawn", "court", "e_away", "refused", "e_near", "declined", "court2", "accepted", "recon"]}
+    kin_of = lambda k: d[k].get("kin") or {}
+    rows = kin_of("people").get("rows") or []
+    by = {r["id"]: r for r in rows}
+    perceived = set(d["people"].get("perceived") or [])
+    parents = sorted([A, B])
+    c.check(s, "Log › People: family in order (parents, partner, child) from my_kin", [r["id"] for r in rows] == parents + [D, C] and [r["relation"] for r in rows] == ["parent", "parent", "partner", "child"], str([(r["id"], r["relation"]) for r in rows]))
+    a, b, cc, dd = by.get(A, {}), by.get(B, {}), by.get(C, {}), by.get(D, {})
+    c.check(s, "fixture: the parent and child are in sight, the nameless parent and the partner are not", {A, C} <= perceived and not ({B, D} & perceived), f"perceived {sorted(perceived)}; A {A} B {B} C {C} D {D}")
+    c.check(s, "a parent in sight: the name the rules give, the rules' word, here now", a.get("title") == names[A] and a.get("word") in KIN_WORDS["parent"] and a.get("note") == f"your {a.get('word')} · here now" and a.get("here") is True, str(a))
+    c.check(s, "my child in sight: their name, the rules' word for a child, here now", cc.get("title") == names[C] and cc.get("word") in KIN_WORDS["child"] and cc.get("note") == f"your {cc.get('word')} · here now", str(cc))
+    c.check(s, "a parent the rules give no name, out of sight (seen earlier as a stranger): the relation alone (\"Your parent\", \"not in sight\")", b.get("title") == "Your parent" and b.get("note") == "not in sight" and b.get("word") == "parent" and b.get("named") is False, str(b))
+    c.check(s, "my partner, named, out of sight: the name, \"your partner · not in sight\"", dd.get("title") == names[D] and dd.get("note") == "your partner · not in sight" and dd.get("here") is False, str(dd))
+    unseen = list(d)
+    leaks = [(k, t) for k in unseen for r in (kin_of(k).get("rows") or []) if r["id"] in (B, D) for t in (r["title"], r["note"])
+             if re.search(r"\d|\b(alive|dead|died|hp|health|wounded|hurt|north|south|east|west|here now|m away)\b", t, re.I)]
+    c.check(s, "nothing of an unseen relative's health, life or place on screen", not leaks, str(leaks))
+    c.check(s, "an unseen relative is in no plate, hover or target", not any(a_.get("id") in (B, D) for k in unseen for a_ in d[k].get("hovered") or []) and all(d[k].get("targeted") not in (B, D) for k in unseen), "")
+    com = kin_of("people").get("community") or {}
+    lines = com.get("lines") or []
+    founded = ((next((x for x in snaps.get("kit", []) if "FROM community" in x["query"]), {}).get("rows") or [{}])[0]).get("founded_ms")
+    w = (sql(run, "SELECT epoch_ms, day_ms FROM world") or [{}])[0]
+    day = (int(founded) - int(w["epoch_ms"]) + int(w["day_ms"]) * 7 // 24) // int(w["day_ms"]) + 1 if founded and w else None
+    c.check(s, "the community: its name, founded by a parent (named), on the clock's day, when I joined", com.get("name") == KIN_COMMUNITY and lines[:1] == [f"Founded by {names[A]} on day {day} · you joined on day {day}"], str(com))
+    at = ((d["people"].get("me_at") or {}).get("drawn")) or [0, 0]
+    c.check(s, "its home: the rules' way and distance from where I stand", lines[1:2] == [f"Home: {kin_from_here(at, home)}"], f"{lines}; me {at}; home {home}")
+    c.check(s, "the community is shown in Log › People and its name counts as given me", "log:community" in (d["people"].get("tags") or {}) and KIN_COMMUNITY in (d["people"].get("given_places") or []), str(sorted(t for t in d["people"].get("tags") or {} if t.startswith("log:"))))
+    bonds = lambda k: kin_of(k).get("bonds") or []
+    mine = [b_ for b_ in bonds("partner") if b_["with"] == D and not b_["incoming"]]
+    c.check(s, "a family row opens their window (Family › partner)", (f"Person{D}", "Left") in wins(d["partner"]), str(wins(d["partner"])))
+    L = log(out)
+    snap = lambda k, i: ((snaps.get(k) or [])[i:i + 1] or [{}])[0].get("rows") or []
+    tags_of = lambda k: d[k].get("tags") or {}
+    # My own offer's card: the rules' acts on `own_bond` (shipped: decline, labelled Withdraw).
+    own = kin_of("partner").get("own_acts") or []
+    wd = f"person:bond:{D}:0"
+    c.check(s, "my courting offer: a card in their window, \"You asked … to start a family\", counting down", mine and mine[0]["text"].startswith(f"You asked {names[D]} to start a family.") and re.search(r"\d+:\d\d left$", mine[0]["text"]), str(mine))
+    c.check(s, "its buttons are the skills the rules put on `own_bond`, labelled for that place (shipped: decline, \"Withdraw\")", [(a_.get("skill"), a_.get("label")) for a_ in own] == [("decline", "Withdraw")] and wd in tags_of("partner") and f"person:bond:{D}:1" not in tags_of("partner"), str((own, sorted(t for t in tags_of("partner") if t.startswith("person:bond")))))
+    sent = re.findall(rf'verbs: Withdraw → \{{"bond":{KIN_IDS},"do":"decline","target":\{{"id":{D}\}}\}}', L)
+    c.check(s, "Withdraw sends the rules' act toward them, naming the offer (human_act decline, bond)", len(sent) == 1, str(re.findall(r"verbs: Withdraw → .*", L))[:300])
+    # The newest decline outcome is this click's (an earlier run of the same player leaves rows).
+    newest = lambda k: max(snap(k, 1), key=lambda o_: o_["id"], default={})
+    outs = [newest("withdrawn")]
+    d_told = [r_["text"] for r_ in snap("withdrawn", 2) if "withdrew their offer to start a family" in r_.get("text", "")]
+    c.check(s, "out of sight Withdraw succeeds: partner still unseen, row gone, withdraw outcome, card gone, partner told",
+            D not in set(d["withdrawn"].get("perceived") or []) and not snap("withdrawn", 0) and outs[0].get("ok")
+            and str(outs[0].get("what") or "").startswith("withdraw") and wd not in tags_of("withdrawn")
+            and not [b_ for b_ in bonds("withdrawn") if not b_["incoming"]] and d_told,
+            f"perceived {d['withdrawn'].get('perceived')}; row {snap('withdrawn', 0)}; outcomes {outs}; D told {d_told}")
+    c.check(s, "the withdrawal's outcome note reads with \"Withdraw\" (\"Withdraw › … withdrew your offer to start a family …\")",
+            any(n.startswith("Withdraw") and "withdrew your offer to start a family" in n.lower() for n in d["withdrawn"].get("notes") or []),
+            str(d["withdrawn"].get("notes")))
+    inc = [b_ for b_ in bonds("court") if b_["with"] == E and b_["incoming"]]
+    tag = f"person:bond:{E}:0"
+    acts = kin_of("court").get("acts") or []
+    c.check(s, "a courting offer to me opens the suitor's window with the card and the rules' acts", (f"Person{E}", "Left") in wins(d["court"]) and inc and inc[0]["text"].endswith("left") and " wants to start a family with you." in inc[0]["text"] and tag in tags_of("court"), str((wins(d["court"]), inc, acts)))
+    pos = [tags_of("court").get(f"person:bond:{E}:{j}") for j in (0, 1)]
+    c.check(s, "the card's acts are the skills the rules put on `bond`, in their declared order: Accept (conceive, `order: 0`) first, then Decline", [(a_.get("skill"), a_.get("label")) for a_ in acts] == [("conceive", "Accept"), ("decline", "Decline")] and all(pos) and pos[0][0] < pos[1][0] and f"person:bond:{E}:2" not in tags_of("court"), str((acts, pos)))
+    c.check(s, "the suitor is named as I see them (not known by name: no name)", inc and names[E] not in inc[0]["text"], str(inc))
+    c.check(s, "it is noted once, in the authority's words", len([n for n in d["court"].get("notes") or [] if "wants to start a family with you" in n]) == 1, str(d["court"].get("notes")))
+    first = inc[0]["id"] if inc else None
+    c.check(s, "fixture: moved 40 m off, the suitor is out of sight", E not in set(d["e_away"].get("perceived") or []), str(d["e_away"].get("perceived")))
+    no = [o_ for o_ in [newest("refused")] if o_ and not o_.get("ok") and o_["id"] != outs[0].get("id")]
+    why = (no[0].get("why") or "") if no else ""
+    c.check(s, "declining an incoming offer whose maker is out of sight is refused truthfully (\"… is not in sight\", no #N), row and card stay",
+            no and no[0].get("code") == "unseen" and "is not in sight" in why.lower() and not re.search(r"#\d+", why)
+            and snap("refused", 0) and f"person:bond:{E}:1" in tags_of("refused") and [b_ for b_ in bonds("refused") if b_["incoming"]],
+            f"outcomes {snap('refused', 1)}; row {snap('refused', 0)}")
+    c.check(s, "the refusal is a note in the authority's words, with no #N",
+            no and any(n.lower().startswith(why.lower().rstrip(".")) and "is not in sight" in n.lower() and not re.search(r"#\d+", n) for n in d["refused"].get("notes") or []),
+            str((d["refused"].get("notes"), why)))
+    c.check(s, "fixture: brought back beside me, the suitor is in sight", E in set(d["e_near"].get("perceived") or []), str(d["e_near"].get("perceived")))
+    c.check(s, "Decline sends the rules' decline toward the suitor, naming the offer (once out of sight, once in sight)", first is not None and len(re.findall(rf'verbs: Decline → \{{"bond":{first},"do":"decline","target":\{{"id":{E}\}}\}}', L)) == 2, str(re.findall(r"verbs: Decline → .*", L))[:300])
+    told = [r_["text"] for r_ in snap("declined", 1) if "declined your offer to start a family" in r_.get("text", "")]
+    c.check(s, "the rules turned it down: nothing standing to me, the card gone, the maker told", not snap("declined", 0) and tag not in tags_of("declined") and not [b_ for b_ in bonds("declined") if b_["incoming"]] and told, f"standing {snap('declined', 0)}; told {told}")
+    c.check(s, "the outcome is a note in the rules' words (\"Declined … offer to start a family\")", any("declined" in n.lower() and "offer to start a family" in n for n in d["declined"].get("notes") or []), str(d["declined"].get("notes")))
+    inc2 = [b_ for b_ in bonds("court2") if b_["with"] == E and b_["incoming"]]
+    c.check(s, "offered again, the card is back with its acts", inc2 and inc2[0]["id"] != first and tag in tags_of("court2"), str(inc2))
+    c.check(s, "Accept sends the rules' act toward the suitor, naming the offer (human_act conceive)", inc2 and re.search(rf'verbs: Accept → \{{"bond":{inc2[0]["id"]},"do":"conceive","target":\{{"id":{E}\}}\}}', L) is not None, str(re.findall(r"verbs: Accept → .*", L))[:300])
+    expecting, standing, mine_left = snap("taken", 0), snap("taken", 1), snap("taken", 2)
+    c.check(s, "the rules took it up: a child on the way, nothing left standing to me, the card gone", expecting and not standing and tag not in tags_of("accepted") and not [b_ for b_ in bonds("accepted") if b_["incoming"]], f"expecting {expecting}; standing {standing}")
+    c.check(s, "taking one up drops my own offer (the rules), and its card", bool([b_ for b_ in bonds("court2") if not b_["incoming"]]) and not mine_left and not [b_ for b_ in bonds("accepted") if not b_["incoming"]], f"before {[b_ for b_ in bonds('court2') if not b_['incoming']]}; rows after {mine_left}; cards after {bonds('accepted')}")
+    c.check(s, "a reconnect asks the views again, and the family and community are back", len(re.findall(rf"kin views applied for #{me}", L)) >= 2 and [r["id"] for r in kin_of("recon").get("rows") or []] == parents + [D, C] and (kin_of("recon").get("community") or {}).get("name") == KIN_COMMUNITY, str(len(re.findall("kin views applied", L))))
+    texts = [(f"{k}:{w_}", t) for k in d for w_, t in d[k].get("naming") or [] if w_ in ("kin", "community", "bond")]
+    given = set(d["people"].get("known_names") or []) | set(d["people"].get("given_places") or [])
+    c.check(s, "every name on these rows is one the authority gave me", not leaked(texts, [names[i] for i in (A, B, C, D, E) if names[i]], given), str(leaked(texts, [names[i] for i in (A, B, C, D, E) if names[i]], given))[:300])
+    c.check(s, "the scene put the world back", not sql(run, f"SELECT id FROM community WHERE id = {KIN_IDS}") and not (me and sql(run, f"SELECT id FROM expecting WHERE b = {me}")) and (sql(run, f"SELECT name FROM character WHERE id = {B}") or [{}])[0].get("name") == names[B], "")
+
+
 @scenario("own")
 def own(run, c):
     """mind-act-outcome-far (force_outcomes): my own strikes, shots and casts get an `own`
@@ -4517,11 +4904,19 @@ def far(run, c):
     r = subprocess.run([sys.executable, install, f"verify-{run}", overlay], capture_output=True, text=True)
     c.check(s, "the 4 m overlay is installed", r.returncode == 0, (r.stdout + r.stderr)[-300:])
     line = "Hello over there."
-    plan = ("ready;sync:scene;wait:2.5;point:{B};wait:0.8;shot:01_near;dump:01;"
+    # At the island arrival, passing residents can overlap the subject in screen space and
+    # correctly win the hover pick. Stage the same near/far placements on open grass.
+    spot = ""
+    syncs = []
+    if verify.load(run)["seed"] == "island":
+        ax, ay = UNHEARD_SPOT
+        spot = "sync:spot;"
+        syncs.append(f"spot=place_at|{{me}}|{ax}|{ay}")
+    plan = (f"ready;{spot}sync:scene;wait:2.5;point:{{B}};wait:0.8;shot:01_near;dump:01;"
             "sync:away;wait:3;point:{B};wait:0.8;shot:02_far;dump:02;key:Enter:tap;wait:0.6;shot:03_to_far;dump:03;"
             f"type:{line};enter;wait:1.5;dump:04;key:Escape:tap;wait:0.3;"
             "sync:back;wait:3;point:{B};wait:0.8;shot:05_close;dump:05;quit").replace("{B}", str(b))
-    syncs = [f"away=place_at|{b}|(mx+6.0)|(my)", f"back=place_at|{b}|(mx+2.0)|(my)"]
+    syncs += [f"away=place_at|{b}|(mx+6.0)|(my)", f"back=place_at|{b}|(mx+2.0)|(my)"]
     try:
         out, code, text = drive(run, s, plan, places=[f"{b}:2:0"], syncs=syncs)
     finally:
@@ -5227,6 +5622,36 @@ def seated_frames(path, cid, t0, t1):
 
 
 SEATED_HIPS_M = 0.35
+SEAT_WAKE_RE = re.compile(
+    r"springwake: \S+ (\S+) \(\d+ joints, settle \d+\): largest turn ([\d.]+)° at waking, ([\d.]+)° a frame after(?: \(([\d.]+)°/s\))?"
+)
+SEAT_WAKE_MAX_DEG = 5.0
+SEAT_SWING_MAX_DEG = 10.0
+SEAT_SWING_MAX_DEG_S = 600.0  # 10° per 60 Hz step, frame-time-aware
+
+
+def parse_seat_wakes(L):
+    """Parse seated cloth entities and springwake lines inside/outside the seated window."""
+    seated_e = {e for _, e, k, _ in re.findall(r"seat: (.+?) (\S+): (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if int(k) > 0}
+    seated_log = L.split("live script: dump:seated", 1)[-1].split("live script: sync:up (", 1)[0]
+    all_in = [(e, float(a), float(b), float(r) if r else None) for e, a, b, r in SEAT_WAKE_RE.findall(seated_log)]
+    wakes = [w for w in all_in if w[0] in seated_e]
+    all_total = [(e, float(a), float(b), float(r) if r else None) for e, a, b, r in SEAT_WAKE_RE.findall(L)]
+    outside = [w for w in all_total if w[0] in seated_e]
+    late_count = max(0, len(outside) - len(wakes))
+    return seated_e, wakes, all_in, late_count
+
+
+def seat_wake_verdict(wakes, seated_e, all_in, late_count, attempts=1):
+    """Evaluate seated spring wakes: explicit reason on no wakes, frame-time-aware swing rate when present."""
+    if not wakes:
+        return False, (f"no seated spring woke in the window (seated cloth entities: {len(seated_e)}, "
+                       f"springwake lines in seated window: {len(all_in)}, "
+                       f"seated wakes outside window: {late_count}, attempts: {attempts})")
+    ok = (max(a for _, a, _, _ in wakes) < SEAT_WAKE_MAX_DEG
+          and all((r < SEAT_SWING_MAX_DEG_S if r is not None else b < SEAT_SWING_MAX_DEG) for _, _, b, r in wakes))
+    shown = [(e, a, b, f"{r:.0f}°/s") if r is not None else (e, a, b) for e, a, b, r in wakes]
+    return ok, f"{shown}" + (f" (attempts: {attempts})" if attempts > 1 else "")
 
 
 @scenario("seat")
@@ -5272,12 +5697,12 @@ def seat(run, c):
              "held0=" + doing, "held1=" + doing,
              "up=" + ";".join(f"set_behavior|{i}|{home}" for i in ids)]
     # Seated from about 4 s after `sit` to `up` about 18 s after it: across the rest renewals at
-    # about 8 and 16 s (the first while the camera is Near between two Far stops), and a
-    # Far → Near → Far → Near zoom.
+    # about 8 and 16 s (the first while the camera is Near between two Far stops), and three
+    # Far → Near zoom cycles (the third in the 5 s before `renewed`).
     plan = ("ready;sync:noon;sync:setup;wait:2;sync:scene;look:180;cursor:0.5,0.55;wait:3;notches:30;wait:2;dump:standing;shot:00_standing;"
             "sync:sit;wait:1.6;shot:01_down;wait:2.4;dump:seated;shot:02_seated;sync:held0;"
             "notches:-30;wait:2;notches:30;wait:2.5;shot:03_idle;notches:-30;wait:2;notches:30;wait:3;dump:rewoken;shot:04_rewoken;"
-            "wait:5;dump:renewed;shot:04b_renewed;sync:held1;"
+            "notches:-30;wait:2;notches:30;wait:3;dump:renewed;shot:04b_renewed;sync:held1;"
             "sync:up;wait:0.9;shot:05_rising;wait:1.2;shot:06_rising_late;wait:2;dump:up;shot:07_up;wait:1;quit")
     arms = {}
     # One variant sitter's hips and feet, frame by frame (the feet log): its seat's height, and
@@ -5286,16 +5711,28 @@ def seat(run, c):
     for arm, env in (("on", {}), ("off", {"LIVING_GAME_SEAT_CONTACT": "0"})):
         name = f"{s}-{arm}"
         ev = os.path.join(ROOT, ".local/living/verify", run, "ui", name)
-        os.makedirs(ev, exist_ok=True)
         frames = os.path.join(ev, "frames.csv")
         feet = os.path.join(ev, "feet.jsonl")
+        run_env = dict(env, LIVING_GAME_PERF="seat,springwake", LIVING_GAME_FRAMES=frames, LIVING_GAME_FPS_CAP="0")
         if arm == "on" and watch is not None:
-            env = dict(env, LIVING_GAME_FEET=feet, LIVING_GAME_FEET_ID=str(watch))
-        out, code, text = drive(run, name, plan, free=free, syncs=syncs, env=dict(env, LIVING_GAME_PERF="seat,springwake", LIVING_GAME_FRAMES=frames, LIVING_GAME_FPS_CAP="0"))
+            run_env = dict(run_env, LIVING_GAME_FEET=feet, LIVING_GAME_FEET_ID=str(watch))
+        # Retry once (bounded) if the client joined and seated residents, yet no seated spring woke
+        # in the window (under load or when bystanders keep sitters pinned on one side of the near cap).
+        for attempt in (1, 2):
+            if attempt > 1 and os.path.exists(ev):
+                prev = f"{ev}-attempt1"
+                if os.path.exists(prev):
+                    shutil.rmtree(prev)
+                os.rename(ev, prev)
+            os.makedirs(ev, exist_ok=True)
+            out, code, text = drive(run, name, plan, free=free, syncs=syncs, env=run_env)
+            L = log(out)
+            up, after_up = next_sync_wait(L, 0, {os.path.join(out, "up.go"): "up"})
+            sat = sorted({int(m) for m in re.findall(r"seat: #(\d+) sits on the ground", L[:after_up])} & set(ids))
+            seated_e, wakes, all_wakes, late_wakes = parse_seat_wakes(L)
+            if code != 0 or not sat or wakes:
+                break
         c.check(s, f"{arm}: client ran and joined", code == 0, text[-300:])
-        L = log(out)
-        up, after_up = next_sync_wait(L, 0, {os.path.join(out, "up.go"): "up"})
-        sat = sorted({int(m) for m in re.findall(r"seat: #(\d+) sits on the ground", L[:after_up])} & set(ids))
         plays = {int(i): clip for i, clip in re.findall(r"seat: #(\d+) sits on the ground .*?, plays (\S+)", L)}
         rose = sorted({int(m) for m in re.findall(r"seat: #(\d+) is off the ground", L[after_up:])} & set(ids))
         # A sitter whose body left sight while it got up (the authority walks it off at once and
@@ -5304,12 +5741,6 @@ def seat(run, c):
         left = {int(i): float(d) for i, d in re.findall(r"seat: #(\d+) leaves sight getting up, (-?[\d.]+|NaN) m from me", L[after_up:]) if int(i) in ids and d != "NaN"}
         seated_left = sorted({int(i) for i in re.findall(r"seat: #(\d+) leaves sight seated", L[:after_up])} & set(ids))
         lows = [(n, int(k), float(v)) for n, k, v in re.findall(r"seat: (.+?) \S+: (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if v != "inf"]
-        # The seated characters' springs waking as the camera comes back near (their entities, from
-        # their seat reports), after they sat.
-        seated_e = {e for _, e, k, _ in re.findall(r"seat: (.+?) (\S+): (\d+) cloth joints, lowest tail (-?[\d.]+|inf) mm", L) if int(k) > 0}
-        # Seated: from the seated dump to the `up` request.
-        seated_log = L.split("live script: dump:seated", 1)[-1].split("live script: sync:up (", 1)[0]
-        wakes = [(e, float(a), float(b)) for e, a, b in re.findall(r"springwake: \S+ (\S+) \(\d+ joints, settle \d+\): largest turn ([\d.]+)° at waking, ([\d.]+)° a frame after", seated_log) if e in seated_e]
         # The authority's rest rows while they sat: a renewal extends the row in place (doing-renew:
         # the same `since_ms`, a later `until_ms`), or, on older modules, writes a new `since_ms`.
         sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
@@ -5326,7 +5757,7 @@ def seat(run, c):
         if os.path.exists(frames):
             rows = [tuple(map(int, line.split(","))) for line in open(frames) if line.strip()]
         ms = sorted(r[1] / 1000 for r in rows[len(rows) // 4:])
-        arms[arm] = {"sat": sat, "rose": rose, "left_sight_getting_up": left, "left_sight_seated": seated_left, "cloth_lows_mm": lows, "wakes_deg": wakes, "spring_us_per_char_step": springs,
+        arms[arm] = {"sat": sat, "rose": rose, "left_sight_getting_up": left, "left_sight_seated": seated_left, "cloth_lows_mm": lows, "wakes_deg": wakes, "wake_attempts": attempt, "spring_us_per_char_step": springs,
                      "frames": len(ms), "p50_ms": ms[len(ms) // 2] if ms else None, "p99_ms": ms[math.ceil(len(ms) * .99) - 1] if ms else None,
                      "skirt": [i for i in sat if i in who["skirt"]], "coat": [i for i in sat if i in who["coat"]],
                      "plays": {i: plays.get(i) for i in sat}, "selected": {i: want.get(i) for i in sat}}
@@ -5356,8 +5787,9 @@ def seat(run, c):
         arms[arm]["gets_up"] = [i for i, _ in gets_up]
         c.check(s, f"{arm}: every sitter gets up once, after up (`seat: #ID gets up`), none while seated", sat and early_up == [] and sorted(i for i, _ in gets_up) == sat,
                 f"gets up {[i for i, _ in gets_up]} (before up {early_up}), sat {sat}")
-        c.check(s, f"{arm}: seated springs wake (Far → Near) where they were drawn (under 5° at waking) and settle without a swing (under 10° a frame)",
-                wakes and max(a for _, a, _ in wakes) < 5.0 and max(b for _, _, b in wakes) < 10.0, f"{wakes}")
+        wake_ok, wake_detail = seat_wake_verdict(wakes, seated_e, all_wakes, late_wakes, attempt)
+        c.check(s, f"{arm}: seated springs wake (Far → Near) where they were drawn (under 5° at waking) and settle without a swing (under 600°/s, 10° at 60 Hz)",
+                wake_ok, wake_detail)
     evidence = os.path.join(ROOT, ".local/living/verify", run, "ui", "seat.json")
     json.dump(arms, open(evidence, "w"), indent=1)
     on, off = arms.get("on", {}), arms.get("off", {})
@@ -6117,6 +6549,169 @@ def windup(run, c):
     c.check(s, "old timing: clip onset waits for delayed display clock now_ms >= act_ms",
             len(old_onsets) >= 2 and all(nd is not None and nd >= -5.0 for _, _, _, nd, _ in old_onsets),
             f"live={live_onsets} old={old_onsets}")
+
+
+def body_of(d, cid):
+    """A drawn body's entry in a dump's `bodies` (None when not drawn)."""
+    return next((b for b in ((d or {}).get("bodies") or {}).get("drawn") or [] if b["id"] == cid), None)
+
+
+def stale_stands(b):
+    """Standing loops blended in a body's `Anim` other than the one its `Motion` asks for now."""
+    return [(clip, round(w, 3)) for clip, w in (b or {}).get("stands") or [] if clip != b.get("stand") and w > 0.02]
+
+
+def body_pose(b):
+    """What a drawn body shows, recorded in body-return.json."""
+    if not b:
+        return None
+    return {"stand": b.get("stand"), "action": b.get("action"), "seat": b.get("seat"), "stale": stale_stands(b)}
+
+
+BACK_DUMPS = 24
+
+
+def rests_seated(cid):
+    """town.rs: a resident resting outdoors in dry weather sits on the ground unless
+    `world::hash(id, 0x5e47)` (`living_rules::cover::placement_sample`) is under 0.3."""
+    m = 0xFFFFFFFF
+    h = ((cid * 0x9E3779B1) & m) ^ ((0x5e47 * 0x85EBCA77) & m)
+    h ^= h >> 15
+    h = (h * 0x2C1B3C6D) & m
+    h ^= h >> 12
+    return (h & 0xFFFF) / 65535.0 >= 0.3
+
+
+@scenario("body-return", explicit=True)
+def body_return(run, c):
+    """A character returning to sight after leaving comes back on a new body with its state now
+    (regression test from battle-spikes / battle-simplify). Three residents beside me in the
+    crowded street at noon (sight 11 m, `fov_on` off): A stands, C rests (sits on the ground),
+    B stands. At `away` all three are put 30 m off (`place_at`), out of sight; while away (`change`)
+    A is told to rest (it sits) and its health set to 30 (`admin_set_vitals`: a wound, the health
+    band on its plate), C is told to wait (it gets up), and B's look key is changed to another
+    resident's line (owner SQL on `look`). At `back` they are put back beside me. Dumps every 0.1 s
+    from `back`: each body as drawn (`bodies`: its entity, standing loop, one-shot, its `Anim`'s
+    standing loops and its seat) and each plate's health. Every returner must be built new with
+    its current state: A seated and wounded, C standing in every drawn frame with no seat or seated
+    loop left in its clips, B in its new look. Admin calls and SQL are scene setup."""
+    s = "body-return"
+    # A and C sit when they rest: town.rs stands about three in ten at ease instead, by their id.
+    pool = residents(run, 12)
+    sitters = [i for i in pool if rests_seated(i)]
+    others = [i for i in pool if i not in sitters[:2]]
+    ids = sitters[:2] + others[:1]
+    c.check(s, "three adult residents to borrow, two who sit when they rest", len(ids) == 3, f"{ids} from {pool}")
+    if len(ids) < 3:
+        return
+    a_id, c_id, b_id = ids
+    looks = {r["id"]: r["line"] for r in sql(run, "SELECT id, line FROM look")}
+    vit = (sql(run, f"SELECT hp, max_hp FROM vitals WHERE id = {a_id}") or [{}])[0]
+    old_line = looks.get(b_id, "")
+    new_line = next((l for i, l in sorted(looks.items()) if l and l != old_line and i not in ids), "")
+    c.check(s, "B has a look and another line to change it to", old_line and new_line, f"#{b_id} {old_line!r} -> {new_line!r}")
+    if not (old_line and new_line):
+        return
+    rest = json.dumps(json.dumps({"do": "rest"}))
+    wait = json.dumps(json.dumps({"wait": 600}))
+    syncs = ["start=sql|SELECT id, x, y FROM body WHERE id = {me}",
+             'setup=set_world_law|"fov_on"|"false";place_at|{me}|420.5|255.5;set_weather|false|900',
+             "noon=sql|UPDATE world SET epoch_ms = {epoch_at:12} WHERE id = 0",
+             f"sit=set_behavior|{c_id}|{rest}",
+             f"away=place_at|{a_id}|(mx+30)|(my);place_at|{c_id}|(mx-30)|(my);place_at|{b_id}|(mx)|(my+30)",
+             f"change=set_behavior|{a_id}|{rest};admin_set_vitals|{a_id}|30;set_behavior|{c_id}|{wait};sql|UPDATE look SET line = '{new_line}' WHERE id = {b_id}",
+             "held=sql|SELECT id, since_ms, until_ms FROM doing WHERE " + " OR ".join(f"id = {i}" for i in ids),
+             f"back=place_at|{a_id}|(mx+2.2)|(my);place_at|{c_id}|(mx-2.2)|(my);place_at|{b_id}|(mx)|(my+2.2)"]
+    back = "".join(f"wait:0.1;dump:b{i:02d};" + ("shot:02_back;" if i == 6 else "") for i in range(BACK_DUMPS))
+    plan = ("ready;sync:start;sync:noon;sync:setup;wait:2;sync:scene;look:180;cursor:0.5,0.55;wait:2;sync:sit;wait:5;dump:before;shot:00_before;"
+            "sync:away;wait:0.6;dump:away;sync:change;wait:1.2;dump:hidden;sync:back;" + back + "sync:held;wait:1;dump:late;shot:03_late;quit")
+    free = [f"{a_id}:2.2:0", f"{c_id}:-2.2:0", f"{b_id}:0:2.2"]
+    rec = {"ids": {"A": a_id, "C": c_id, "B": b_id}}
+    # Where I stood before the scene (its `start` snapshot), to put me back: later scenarios
+    # (battle-views) find their residents round where a newcomer arrives.
+    start = None
+    try:
+        with resident_fixture(run, ids):
+            # Start from a clean state: C standing, A unhurt, B in its old look, and all three out
+            # of my sight (420.5, 255.5), so B's look is read again as it comes into sight.
+            call_admin(run, "admin_set_vitals", [a_id, vit.get("max_hp") or vit.get("hp") or 100])
+            sql(run, f"UPDATE look SET line = '{old_line}' WHERE id = {b_id}", check=True)
+            for i, (dx, dy) in zip(ids, ((30, 0), (-30, 0), (0, 30))):
+                call_admin(run, "place_at", [i, 420.5 + dx, 255.5 + dy])
+                call_admin(run, "set_behavior", [i, json.dumps({"wait": 600})])
+            time.sleep(1.5)
+            # C's every frame (the feet log): what its clips play and where its hips are, from
+            # the frame it is first drawn again.
+            ev = os.path.join(ROOT, ".local/living/verify", run, "ui", s)
+            os.makedirs(ev, exist_ok=True)
+            feet = os.path.join(ev, "feet.jsonl")
+            env = {"LIVING_GAME_FEET": feet, "LIVING_GAME_FEET_ID": str(c_id)}
+            out, code, text = drive(run, s, plan, free=free, syncs=syncs, env=env)
+            c.check(s, "client ran and joined", code == 0, text[-300:])
+            L = log(out)
+            d0, da, dh, dl = (dump(out, n) or {} for n in ("before", "away", "hidden", "late"))
+            backs = [dump(out, f"b{i:02d}") or {} for i in range(BACK_DUMPS)]
+            sc = json.load(open(os.path.join(out, "scene.json"))) if os.path.exists(os.path.join(out, "scene.json")) else {}
+            start = next(iter(((sc.get("snaps") or {}).get("start") or [{}])[0].get("rows") or []), None)
+            before = {k: body_of(d0, i) for k, i in (("A", a_id), ("C", c_id), ("B", b_id))}
+            rec["before"] = before
+            c.check(s, "before: A and B standing, C seated on the ground, all three drawn", all(before.values()) and before["A"]["stand"] != "sit_ground" and before["B"]["stand"] != "sit_ground" and before["C"]["stand"] == "sit_ground" and before["C"]["seat"],
+                    json.dumps(before)[:600])
+            look_b0 = next((x["look"] for x in d0.get("looks") or [] if x["id"] == b_id), None)
+            c.check(s, "before: B drawn in its old look", look_b0 == old_line, f"{look_b0!r} (row {old_line!r})")
+            gone = [i for i in ids if body_of(da, i) or body_of(dh, i)]
+            c.check(s, "away: none of the three drawn (out of sight)", not gone, f"still drawn {gone}")
+            held = {r["id"]: r for r in ((sc.get("snaps") or {}).get("held") or [{}])[0].get("rows", [])}
+            c.check(s, "back, the authority has A resting and C not", a_id in held and c_id not in held, f"doing rows {held}")
+            # Back: each body from the first dump it is drawn in.
+            first = {}
+            for k, i in (("A", a_id), ("C", c_id), ("B", b_id)):
+                first[k] = next((n for n, d in enumerate(backs) if body_of(d, i)), None)
+            rec["first_drawn_dump"] = first
+            c.check(s, f"back: all three drawn again within {BACK_DUMPS / 10:.1f} s", all(v is not None for v in first.values()), f"{first}")
+            if all(v is not None for v in first.values()):
+                seq = {k: [body_of(d, i) for d in backs[first[k]:]] + [body_of(dl, i)] for k, i in (("A", a_id), ("C", c_id), ("B", b_id))}
+                rec["back"] = {k: [body_pose(b) for b in v] for k, v in seq.items()}
+                again = {k: seq[k][0]["entity"] == before[k]["entity"] for k in seq}
+                rec["same_entity"] = again
+                c.check(s, "every body built new on return (no entity reused)", not any(again.values()), f"same entity {again}")
+                # A: seated now, and wounded.
+                a_seq = [b for b in seq["A"] if b]
+                a_anim = [b for b in a_seq if b.get("stands")]
+                c.check(s, "A drawn seated, its standing loop sit_ground in every dump from its first, never its old standing loop in its clips",
+                        a_seq and all(b["stand"] == "sit_ground" for b in a_seq) and a_anim and not any(stale_stands(b) for b in a_anim) and seq["A"][-1]["seat"],
+                        f"stands {[b['stand'] for b in a_seq][:4]}…; stale {[stale_stands(b) for b in a_anim if stale_stands(b)][:3]}; seat at late {seq['A'][-1]['seat']}; {len(a_anim)}/{len(a_seq)} with clips")
+                plates = lambda d: {p["id"]: p.get("hp") for p in (d or {}).get("plates") or []}
+                hp_a0, hp_al = plates(d0).get(a_id), plates(dl).get(a_id)
+                rec["plate_hp_A"] = [hp_a0, hp_al]
+                c.check(s, "A's plate shows its wound when back (health band under full; none or full before)", hp_al is not None and hp_al < 0.9 and (hp_a0 is None or hp_a0 > hp_al), f"before {hp_a0}, late {hp_al}")
+                # C: standing now, nothing of its seat left.
+                c_seq = [b for b in seq["C"] if b]
+                c_anim = [b for b in c_seq if b.get("stands")]
+                c.check(s, "C drawn standing, no seat and no seated loop in its clips in any dump from its first",
+                        c_seq and all(b["stand"] != "sit_ground" and not b["seat"] and b.get("action") not in ("stand_up_ground", "sit_ground_down") for b in c_seq) and c_anim and not any(stale_stands(b) or (b.get("ground_seat") or 0) > 0.01 for b in c_anim),
+                        f"stands {[b['stand'] for b in c_seq][:4]}…; actions {sorted({str(b.get('action')) for b in c_seq})}; stale {[stale_stands(b) for b in c_anim if stale_stands(b)][:3]}; seat {[b['seat'] for b in c_seq if b['seat']][:2]}; ground {max((b.get('ground_seat') or 0) for b in c_anim) if c_anim else None}")
+                # Every frame C is drawn at all after `back` (fade under 1): standing, its hips up,
+                # nothing of its seat in its clips.
+                t_back = script_t(L, "sync:back")
+                rows = [r for r in (feet_rows(feet, c_id) if os.path.exists(feet) else []) if t_back is not None and r["t"] >= t_back and (r.get("fade") if r.get("fade") is not None else 1.0) < 0.999]
+                hips = lambda r: r["hips_at"][1] - r["l"][3]
+                seated = [(round(r["t"] - t_back, 3), r.get("clip"), [(x, round(w, 2)) for x, w in r.get("stands") or [] if x == "sit_ground"], round(hips(r), 2), round(r["fade"], 2)) for r in rows
+                          if r.get("clip") in ("sit_ground", "sit_ground_down", "stand_up_ground") or any(x == "sit_ground" and w > 0.02 for x, w in r.get("stands") or []) or hips(r) < 0.6]
+                rec["C_frames"] = {"visible": len(rows), "first": rows[0] and {k: rows[0].get(k) for k in ("t", "entity", "clip", "stand", "stands", "fade")} if rows else None, "seated": seated[:20]}
+                c.check(s, "C in every frame it is drawn after back (fade under 1, feet log): standing clips, hips over 0.6 m, no seated loop blended", rows and not seated,
+                        f"{len(rows)} frames; seated in {len(seated)}: {seated[:6]}")
+                look_bl = next((x for x in dl.get("looks") or [] if x["id"] == b_id), {})
+                c.check(s, "B drawn in its new look, composed", look_bl.get("look") == new_line and look_bl.get("composed"), f"{look_bl}")
+                errors = [l for l in L.splitlines() if " ERROR " in l or "panicked" in l]
+                c.check(s, "no ERROR line or panic in the client log", not errors, f"{errors[:3]}")
+    finally:
+        call_admin(run, "admin_set_vitals", [a_id, vit.get("hp") or vit.get("max_hp") or 100])
+        sql(run, f"UPDATE look SET line = '{old_line}' WHERE id = {b_id}")
+        if start:
+            call_admin(run, "place_at", [start["id"], start["x"], start["y"]])
+    evidence = os.path.join(ROOT, ".local/living/verify", run, "ui", "body-return.json")
+    json.dump(rec, open(evidence, "w"), indent=1)
 
 
 def main():

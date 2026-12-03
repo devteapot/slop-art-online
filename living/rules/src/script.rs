@@ -180,6 +180,33 @@ pub struct TargetFacts {
     pub sex: String,
 }
 
+impl TargetFacts {
+    /// Another creature or a thing as an actor perceives it when deciding what it can do
+    /// (perception parity: `can` under the `perceived_can_on` law, and the game client's
+    /// choices, the same rule for both): what it carries or holds is not seen, so it is assumed to
+    /// hold what is asked of it (`item` × `qty`, at least one) and the authority's own check
+    /// refuses truthfully when it does not; what it knows, its body's sex and when it was last
+    /// hurt are not perceived (none, unknown, long ago).
+    pub fn perceived(mut self, item: &str, qty: u32) -> TargetFacts {
+        self.inv.clear();
+        if !item.is_empty() {
+            self.inv.push((item.to_string(), qty.max(1)));
+        }
+        self.knows.clear();
+        self.sex.clear();
+        self.hurt_ago = 1e9;
+        self
+    }
+}
+
+/// How long ago `who` was seen to yield (ms), from the lines one was told (kind, subject, when):
+/// the newest `yield` line whose subject is `who` (a yield is seen by whoever watches, and told
+/// to the one yielded to). `None` when none was seen. The same rule for a mind's character (its
+/// `experience`) and a player's client (`my_experience`).
+pub fn yielded_seen(lines: impl IntoIterator<Item = (String, u32, u64)>, who: u32, now: u64) -> Option<f32> {
+    lines.into_iter().filter(|(k, s, _)| k == "yield" && *s == who).map(|(_, _, at)| at).max().map(|at| now.saturating_sub(at) as f32)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SkillCtx {
     pub gaze_band: crate::sight::GazeBand,
@@ -212,12 +239,18 @@ pub struct SkillCtx {
     pub records: Vec<crate::records::RecordFacts>,
     /// The record at hand: the one falling due (`on_expire`).
     pub record: Option<crate::records::RecordFacts>,
-    /// What an answer (accept, decline) names: a trade offer's id, a record's id (0: none).
+    /// What an answer (accept, decline) names: a trade offer's id, a record's id, or a family
+    /// offer's id (0: none).
     pub offer_id: u64,
     pub record_id: u64,
+    pub bond_id: u64,
     /// The trade offer at hand (filled only for a law that reads it): the one the act names, or,
     /// when that one is gone or none is named, the target's standing offer to the actor.
     pub offer: Option<OfferFacts>,
+    /// The family (courting) offer at hand (filled only for a law that reads it): the one the
+    /// act names, or, when none is named, a standing family offer between the actor and the
+    /// target (incoming from target first, else outgoing to target).
+    pub bond: Option<BondFacts>,
 }
 
 /// A trade offer as the rules see it (`a.offer`): `#{ id, from, to, give, give_qty, want,
@@ -231,6 +264,17 @@ pub struct OfferFacts {
     pub give_qty: u32,
     pub want: String,
     pub want_qty: u32,
+    pub open: bool,
+    pub left_s: f32,
+}
+
+/// A family (courting) offer as the rules see it (`a.bond`): `#{ id, from, to, open, left_s }`.
+/// `open` is false once `bond_window_s` has passed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BondFacts {
+    pub id: u64,
+    pub from: u32,
+    pub to: u32,
     pub open: bool,
     pub left_s: f32,
 }
@@ -407,9 +451,9 @@ pub enum Effect {
     /// Accept the target's trade offer to the actor: the one with this id, or (0) the one
     /// standing.
     Accept { offer: u64 },
-    /// End the target's trade offer to the actor without a trade: the one with this id, or (0)
-    /// the one standing.
-    Decline { offer: u64 },
+    /// End a trade offer (`offer`, or 0 for the one standing) or a family offer (`bond`,
+    /// non-zero: decline an incoming one or withdraw one's own).
+    Decline { offer: u64, bond: u64 },
     Found,
     Join,
     Welcome,
@@ -581,6 +625,19 @@ pub struct Laws {
     /// `far_cap`'s trim) and the rest of its sight is counted in `seen_throng`; its pins and
     /// focus (`human_heed`) weigh in its picks. Off by default, until its own play-test.
     pub heed_players: bool,
+    /// Perception parity for `outsider`, relation-filtered `count`, and `heed` candidate relations
+    /// (off by default).
+    pub outsider_parity: bool,
+    /// The learned-body pilot's plumbing (docs/NEURAL_BODY.md, "Built (pilot plumbing)"): off, a
+    /// graph's `delegate` leaf is refused at install and nothing about bodies runs. On, a delegated
+    /// leaf hands its character's movement and combat inputs to a body controller session (the
+    /// player input path, under one writer and a short lease) while it is active.
+    pub body_delegate_on: bool,
+    /// A body session's lease (ms): with no beat or accepted input for this long, it lapses and its
+    /// held inputs are let go as a key release would.
+    pub body_lease_ms: f32,
+    /// The longest a body brief may hold (seconds).
+    pub body_brief_max_s: f32,
     pub cover_sight_on: bool,
     /// How far a character sees ground by day (metres): the cells of `known_ground` it marks
     /// (docs/MOVEMENT_MIND.md, step 3). At night, its own sight.
@@ -615,6 +672,28 @@ pub struct Laws {
     /// character, or a menace at it, by someone it perceives (`perception::threat_seen` over the
     /// scene's creatures); off, any move aimed at it (`activity.victim`), seen or not.
     pub perceived_threat_on: bool,
+    /// What a graph's `holds` (and a mind's scene) knows of a store's contents (perception
+    /// parity): on, only what the character saw inside it, beside it now or on a visit
+    /// (`seen_store`; never looked into: it may hold anything); off, the store's true contents.
+    pub perceived_holds_on: bool,
+    /// Where a graph's sound is (perception parity): on, a sound heard and not seen (the target
+    /// `sound`, and an unseen speaker turned to) is where a player's `heard_sounds` row says,
+    /// its compass way and distance band (`sight::heard_point`); off, exactly where it is.
+    pub perceived_sound_on: bool,
+    /// Facts a player has no view of (perception parity, docs/PERCEPTION_PARITY_AUDIT.md, the
+    /// private tables): on, no one is told "you alone know how to …" from a scan of everyone's
+    /// know-how, and a person never smells (scent stays an animal's sense, whatever a seed's
+    /// species say). Off, as before.
+    pub perceived_private_on: bool,
+    /// Where a graph's `commotion` (target and weight) is (perception parity): on, a fight or a
+    /// death the character perceives (`town::commotion_seen`: the spot in its sight, field and
+    /// line, or someone in its scene visibly fighting); off, any within its sight radius.
+    pub perceived_commotion_on: bool,
+    /// What a graph's `can` decides on (perception parity): on, the context as the actor
+    /// perceives it (`act::can`: `TargetFacts::perceived`, the band of another's health, a yield
+    /// seen, whoever struck it only in sight; a predator's `dares` counts only the people it
+    /// sees); off, the truth, as `act::begin` reads it.
+    pub perceived_can_on: bool,
     /// Whom one fights (relation-fight, docs/WORLD_RULES.md "Whom one fights"): on, a graph's
     /// `relation: enemy`/`friend` takes what the character said (`relation_fight`), then a clear
     /// personal relation, then the community's stance, and minds are told so; off, any personal
@@ -642,6 +721,12 @@ pub struct Laws {
     /// replayed as N2 ("What just happened is shown beside what you perceive. …", the reason's
     /// section headed "# What just happened" where it stands).
     pub think_framing: bool,
+    /// Perception parity for mind prompts: off, prompts carry the full scene and background as
+    /// before; on, minds' prompts omit or degrade what a player of the same character cannot
+    /// perceive (others' hunger, "about to release" timing, private rhythm/join_request, structure
+    /// contents, others' yielded timer, far kinship, and the global know_how `sole` scan). Bond
+    /// offers stay: a player sees its own both ways (`my_bond_offers`).
+    pub prompt_parity: bool,
     /// A person's scene says whom a line said now would reach, at each way of speaking, among
     /// the people they perceive (earshot, docs/COMMUNICATION.md §17): a mind's deliberation scene
     /// ("who would hear you now") and a player's `my_earshot`. On as shipped (since earshot-on);
@@ -949,6 +1034,9 @@ impl Default for Laws {
             familiar_limit: 2_048.0,
             familiar_regard: false,
             heed_players: false,
+            body_delegate_on: false,
+            body_lease_ms: 750.0,
+            body_brief_max_s: 300.0,
             cover_sight_on: false,
             ground_sight_m: 24.0,
             known_cells_pass: 0.0,
@@ -960,6 +1048,11 @@ impl Default for Laws {
             renew_in_place: true,
             stranger_by_name: false,
             perceived_threat_on: false,
+            perceived_holds_on: false,
+            perceived_sound_on: false,
+            perceived_private_on: false,
+            perceived_commotion_on: false,
+            perceived_can_on: false,
             relation_fight_on: true,
             cues_on: false,
             cue_cooldown_s: 600.0,
@@ -969,6 +1062,8 @@ impl Default for Laws {
             first_sight_gap_s: 300.0,
             heard_first_rethinks: false,
             think_framing: false,
+            outsider_parity: false,
+            prompt_parity: false,
             cue_check_s: 1.0,
             witness_wake_ms: 500.0,
             far_cap: 0.0,
@@ -3333,6 +3428,9 @@ impl Scripts {
             familiar_limit: g("familiar_limit", l.familiar_limit).clamp(16.0, 65_536.0),
             familiar_regard: flag("familiar_regard", l.familiar_regard),
             heed_players: flag("heed_players", l.heed_players),
+            body_delegate_on: flag("body_delegate_on", l.body_delegate_on),
+            body_lease_ms: g("body_lease_ms", l.body_lease_ms).clamp(100.0, 10_000.0),
+            body_brief_max_s: g("body_brief_max_s", l.body_brief_max_s).clamp(1.0, 3_600.0),
             cover_sight_on: flag("cover_sight_on", l.cover_sight_on),
             ground_sight_m: g("ground_sight_m", l.ground_sight_m).clamp(0.0, 256.0),
             known_cells_pass: g("known_cells_pass", l.known_cells_pass).clamp(0.0, 100_000.0),
@@ -3344,6 +3442,11 @@ impl Scripts {
             renew_in_place: flag("renew_in_place", l.renew_in_place),
             stranger_by_name: flag("stranger_by_name", l.stranger_by_name),
             perceived_threat_on: flag("perceived_threat_on", l.perceived_threat_on),
+            perceived_holds_on: flag("perceived_holds_on", l.perceived_holds_on),
+            perceived_sound_on: flag("perceived_sound_on", l.perceived_sound_on),
+            perceived_private_on: flag("perceived_private_on", l.perceived_private_on),
+            perceived_commotion_on: flag("perceived_commotion_on", l.perceived_commotion_on),
+            perceived_can_on: flag("perceived_can_on", l.perceived_can_on),
             relation_fight_on: flag("relation_fight_on", l.relation_fight_on),
             cues_on: flag("cues_on", l.cues_on),
             cue_cooldown_s: g("cue_cooldown_s", l.cue_cooldown_s).clamp(0.0, 86_400.0),
@@ -3353,6 +3456,8 @@ impl Scripts {
             first_sight_gap_s: g("first_sight_gap_s", l.first_sight_gap_s).clamp(0.0, 3_600.0),
             heard_first_rethinks: flag("heard_first_rethinks", l.heard_first_rethinks),
             think_framing: flag("think_framing", l.think_framing),
+            outsider_parity: flag("outsider_parity", l.outsider_parity),
+            prompt_parity: flag("prompt_parity", l.prompt_parity),
             cue_check_s: g("cue_check_s", l.cue_check_s).clamp(0.1, 60.0),
             witness_wake_ms: g("witness_wake_ms", l.witness_wake_ms).clamp(0.0, 10_000.0),
             far_cap: g("far_cap", l.far_cap).clamp(0.0, 10_000.0),
@@ -3668,7 +3773,7 @@ pub enum ValueOnly {
 /// value changes nothing a full install derives beyond what [`Scripts::apply_overrides`] and the
 /// authority refresh for its class. A script that reads one elsewhere makes it an ordinary law
 /// for that world ([`Scripts::value_only`]).
-pub const VALUE_ONLY: [(&str, ValueOnly); 37] = [
+pub const VALUE_ONLY: [(&str, ValueOnly); 40] = [
     ("cue_transport_on", ValueOnly::Delivery),
     ("near_tier_on", ValueOnly::Delivery),
     // battle-views: where a player's motion copies live (`frame.rs`, `seen_body_copy`).
@@ -3728,6 +3833,11 @@ pub const VALUE_ONLY: [(&str, ValueOnly); 37] = [
     ("familiar_regard", ValueOnly::Delivery),
     // seen-structures-remains: per-block cap on fragmented remains ranges (seen_structures.rs).
     ("seen_ranges_max_pairs", ValueOnly::Delivery),
+    // the learned-body pilot's plumbing (docs/NEURAL_BODY.md): read by the install checks, the
+    // body reducers and the tick's lease pass at their next call.
+    ("body_delegate_on", ValueOnly::Delivery),
+    ("body_lease_ms", ValueOnly::Delivery),
+    ("body_brief_max_s", ValueOnly::Delivery),
 ];
 
 /// The functions a value-only law may be named in: the constants (`laws`, an overlay's
@@ -4166,7 +4276,7 @@ fn effect(d: Dynamic) -> Result<Effect, String> {
         "plant" => Effect::Plant,
         "offer" => Effect::Offer,
         "accept" => Effect::Accept { offer: n("offer").max(0.0) as u64 },
-        "decline" => Effect::Decline { offer: n("offer").max(0.0) as u64 },
+        "decline" => Effect::Decline { offer: n("offer").max(0.0) as u64, bond: n("bond").max(0.0) as u64 },
         "found" => Effect::Found,
         "join" => Effect::Join,
         "welcome" => Effect::Welcome,
@@ -4196,6 +4306,28 @@ fn effect(d: Dynamic) -> Result<Effect, String> {
         "witness" => Effect::Witness { text: s("text"), salience: m.get("salience").and_then(number).unwrap_or(0.4).clamp(0.0, 1.0) as f32 },
         other => return Err(format!("unknown effect op `{other}`")),
     })
+}
+
+#[cfg(test)]
+mod perceived_tests {
+    use super::{yielded_seen, TargetFacts};
+
+    #[test]
+    fn a_perceived_target_holds_what_is_asked_and_hides_what_it_knows() {
+        let t = TargetFacts { inv: vec![("meat".into(), 3), ("spear".into(), 1)], knows: vec!["fire".into()], sex: "female".into(), hurt_ago: 5.0, hp: 40.0, ..Default::default() };
+        let p = t.clone().perceived("berries", 2);
+        assert_eq!(p.inv, vec![("berries".to_string(), 2)]);
+        assert!(p.knows.is_empty() && p.sex.is_empty() && p.hurt_ago >= 1e9 && p.hp == 40.0);
+        assert_eq!(t.clone().perceived("meat", 0).inv, vec![("meat".to_string(), 1)]);
+        assert!(t.perceived("", 0).inv.is_empty());
+    }
+
+    #[test]
+    fn a_yield_is_seen_by_its_newest_line_about_that_one() {
+        let lines = vec![("yield".to_string(), 7, 1_000), ("attacked".to_string(), 7, 4_000), ("yield".to_string(), 7, 2_500), ("yield".to_string(), 8, 3_000)];
+        assert_eq!(yielded_seen(lines.clone(), 7, 5_000), Some(2_500.0));
+        assert_eq!(yielded_seen(lines, 9, 5_000), None);
+    }
 }
 
 #[cfg(test)]
@@ -4692,6 +4824,36 @@ mod tests {
         let on = Scripts::new(&with_world_laws(src, &[("think_framing".into(), serde_json::json!(true))])).unwrap();
         on.validate().unwrap();
         assert!(on.laws().think_framing);
+    }
+
+    /// Perception parity for outsider/throng/heed relations: off by default, a world may turn it on.
+    #[test]
+    fn outsider_parity_is_the_world_s_law() {
+        let src = include_str!("../../scripts/skills.rhai");
+        let shipped = Scripts::new(src).unwrap();
+        assert!(!shipped.laws().outsider_parity);
+        let about: std::collections::HashMap<String, String> = shipped.laws_about().into_iter().collect();
+        assert!(about["outsider_parity"].contains("as before"), "{about:?}");
+        let on = Scripts::new(&with_world_laws(src, &[("outsider_parity".into(), serde_json::json!(true))])).unwrap();
+        on.validate().unwrap();
+        assert!(on.laws().outsider_parity);
+        let about_on: std::collections::HashMap<String, String> = on.laws_about().into_iter().collect();
+        assert!(about_on["outsider_parity"].contains("known or visible"), "{about_on:?}");
+    }
+
+    /// Perception parity for mind prompts: off by default, a world may turn it on.
+    #[test]
+    fn prompt_parity_is_the_world_s_law() {
+        let src = include_str!("../../scripts/skills.rhai");
+        let shipped = Scripts::new(src).unwrap();
+        assert!(!shipped.laws().prompt_parity);
+        let about: std::collections::HashMap<String, String> = shipped.laws_about().into_iter().collect();
+        assert!(about["prompt_parity"].contains("as before"), "{about:?}");
+        let on = Scripts::new(&with_world_laws(src, &[("prompt_parity".into(), serde_json::json!(true))])).unwrap();
+        on.validate().unwrap();
+        assert!(on.laws().prompt_parity);
+        let about_on: std::collections::HashMap<String, String> = on.laws_about().into_iter().collect();
+        assert!(about_on["prompt_parity"].contains("player of the same character"), "{about_on:?}");
     }
 
     /// A line overtaken by someone else's (first-sight-crowd): off by default, a world may set it.
@@ -5809,13 +5971,49 @@ fn hum_spec() {{ #{{ target: false }} }}")).err().unwrap_or_default();
         // ... a trade offer is ended, its maker told what was declined.
         for c in [SkillCtx { offer_id: 41, ..dec.clone() }, SkillCtx { records: vec![], ..dec.clone() }] {
             let fx = s.done("decline", &c).unwrap();
-            assert_eq!(fx[0], Effect::Decline { offer: 41 }, "{fx:?}");
+            assert_eq!(fx[0], Effect::Decline { offer: 41, bond: 0 }, "{fx:?}");
             assert!(tells(&fx).iter().any(|(to, t)| *to == 1 && t == "{actor} declined your offer of 2 fish for 1 hide."), "{fx:?}");
         }
         // ... and with nothing standing the engine is asked, and refuses.
-        assert_eq!(s.done("decline", &SkillCtx { records: vec![], offer: None, ..dec.clone() }).unwrap(), vec![Effect::Decline { offer: 0 }]);
-        // The rules read the offer only for the skills that answer.
+        assert_eq!(s.done("decline", &SkillCtx { records: vec![], offer: None, ..dec.clone() }).unwrap(), vec![Effect::Decline { offer: 0, bond: 0 }]);
+        // ... a family (bond) offer: receiver declines it (by id or unnamed), maker withdraws their own.
+        let bond = |id: u64, from: u32, to: u32, open: bool| Some(BondFacts { id, from, to, open, left_s: if open { 60.0 } else { 0.0 } });
+        let incoming_bond = SkillCtx { bond: bond(7, 1, 9, true), ..dec.clone() };
+        // Named bond wins even while terms and a trade offer stand.
+        assert_eq!(s.check("decline", &SkillCtx { bond_id: 7, ..incoming_bond.clone() }), Ok(()));
+        let fx = s.done("decline", &SkillCtx { bond_id: 7, ..incoming_bond.clone() }).unwrap();
+        assert_eq!(fx[0], Effect::Decline { offer: 0, bond: 7 }, "{fx:?}");
+        assert!(tells(&fx).iter().any(|(to, t)| *to == 1 && t == "{actor} declined your offer to start a family."), "{fx:?}");
+        assert!(tells(&fx).iter().any(|(to, t)| *to == 9 && t == "declined {target}'s offer to start a family"), "{fx:?}");
+        assert!(fx.iter().any(|e| matches!(e, Effect::Witness { .. })), "{fx:?}");
+        // Unnamed falls through to incoming bond when no terms or trade stand.
+        let fx = s.done("decline", &SkillCtx { records: vec![], offer: None, ..incoming_bond.clone() }).unwrap();
+        assert_eq!(fx[0], Effect::Decline { offer: 0, bond: 7 }, "{fx:?}");
+        // Maker withdraws their own outgoing bond offer (by id or unnamed).
+        let outgoing_bond = SkillCtx { bond: bond(8, 9, 1, true), ..dec.clone() };
+        assert_eq!(s.check("decline", &SkillCtx { bond_id: 8, ..outgoing_bond.clone() }), Ok(()));
+        for c in [SkillCtx { bond_id: 8, ..outgoing_bond.clone() }, SkillCtx { records: vec![], offer: None, ..outgoing_bond.clone() }] {
+            let fx = s.done("decline", &c).unwrap();
+            assert_eq!(fx[0], Effect::Decline { offer: 0, bond: 8 }, "{fx:?}");
+            assert!(tells(&fx).iter().any(|(to, t)| *to == 1 && t == "{actor} withdrew their offer to start a family."), "{fx:?}");
+            assert!(tells(&fx).iter().any(|(to, t)| *to == 9 && t == "withdrew your offer to start a family with {target}"), "{fx:?}");
+            assert!(!fx.iter().any(|e| matches!(e, Effect::Witness { .. })), "{fx:?}");
+        }
+        // Truthful bond refusals: gone, not yours, wrong person, expired, multiple named.
+        let bref = |bond_id: u64, b: Option<BondFacts>| s.check("decline", &SkillCtx { bond_id, bond: b, records: vec![], offer: None, ..dec.clone() }).err().unwrap_or_default();
+        assert_eq!(bref(7, None), "that offer is gone");
+        assert_eq!(bref(7, bond(9, 1, 9, true)), "that offer is gone");
+        assert_eq!(bref(7, bond(7, 2, 3, true)), "that offer is not yours");
+        assert_eq!(bref(7, bond(7, 2, 9, true)), "that offer is not with them");
+        assert_eq!(bref(7, bond(7, 9, 2, true)), "that offer is not with them");
+        assert_eq!(bref(7, bond(7, 1, 9, false)), "that offer has expired");
+        assert_eq!(bref(7, bond(7, 9, 1, false)), "that offer has expired");
+        assert_eq!(bref(0, bond(7, 1, 9, false)), "that offer has expired");
+        assert_eq!(s.check("decline", &SkillCtx { offer_id: 41, bond_id: 7, ..incoming_bond.clone() }).unwrap_err(), "name one thing to answer: the offer, the proposal or the family offer");
+        assert_eq!(s.check("decline", &SkillCtx { record_id: 5, bond_id: 7, ..incoming_bond.clone() }).unwrap_err(), "name one thing to answer: the offer, the proposal or the family offer");
+        // The rules read the offer/bond only for the skills that answer.
         assert!(s.skill_reads("accept", "offer", false) && s.skill_reads("decline", "offer", true) && !s.skill_reads("give", "offer", true));
+        assert!(s.skill_reads("decline", "bond", false) && s.skill_reads("decline", "bond", true) && !s.skill_reads("accept", "bond", true) && !s.skill_reads("give", "bond", true));
         // A proposal to the reader names its id, for the answer.
         assert!(s.record_text(&proposal(5, "offered", true, 1, "to")).unwrap().ends_with("accept or decline (toward them, record 5)"));
     }

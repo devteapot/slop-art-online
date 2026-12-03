@@ -35,7 +35,7 @@
 //! look-dev's 1.4 and 3.6 m/s with their clips' own lengths.
 //!
 //! `LIVING_GAME_FEET=<file>` writes, every frame, where your character's toes and ankles (an
-//! animal's paw tips: `LIVING_GAME_PLAYER=beast:wolf` in look-dev) are and the ground under them, the hips' place (`hips_at`), the clip that shows most and, through `anim.rs`, the shared phase and
+//! animal's paw tips: `LIVING_GAME_PLAYER=beast:wolf` in look-dev) are and the ground under them, the hips' place (`hips_at`), the head's pitch (`head_pitch`), the clip that shows most and, through `anim.rs`, the shared phase and
 //! each foot's marker contact (JSON lines), for measuring foot slide
 //! (`living/tools/foot_slide.py`) and checking markers.
 
@@ -751,7 +751,7 @@ fn record(
     roam: Res<crate::envs::Roam>,
     scene: Option<NonSend<crate::world::Scene>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
-    (input, net, cam): (Option<Res<crate::controls::Input>>, Option<NonSend<crate::net::Net>>, Option<Res<crate::camera::Cam>>),
+    (input, net, cam, fades): (Option<Res<crate::controls::Input>>, Option<NonSend<crate::net::Net>>, Option<Res<crate::camera::Cam>>, Query<&crate::fade::Fade>),
     mut feet: Local<HashMap<Entity, Tracked>>,
     mut spine: Local<HashMap<Entity, [Option<Entity>; 3]>>,
 ) {
@@ -828,6 +828,14 @@ fn record(
             "hips_at": at[0].and_then(|b| bones.get(b).ok()).map(|(_, g)| g.translation().to_array()),
             "chest_yaw": bone_yaw(at[1]),
             "head_yaw": bone_yaw(at[2]),
+            // The head's pitch as drawn (degrees above level, + up), the gaze that clip levelling
+            // sets (docs/CHARACTERS.md, "The head's level"): the elevation of the face's forward,
+            // the bone's −Z as in the file (VRM 0.x faces −Z; +Z, the yaws' axis, is the back of
+            // the head, whose elevation is the pitch negated).
+            "head_pitch": at[2].and_then(|b| bones.get(b).ok()).map(|(_, g)| {
+                let f = g.rotation() * Vec3::NEG_Z;
+                f.y.atan2(f.x.hypot(f.z)).to_degrees()
+            }),
             "id": id,
             "look": look.filter(|_| is_me),
             "heading": mine.and_then(|(_, h)| h).map(|h| h.to_degrees()),
@@ -850,6 +858,12 @@ fn record(
             "eye_clearance": cam.as_ref().map(|c| c.ground_clearance),
             "seg": scene.as_ref().map(|s| [s.mine_seg.0 as f64, s.mine_seg.1 as f64, s.mine_seg.2 as f64]),
             "clip": anim.map_or("", |a| a.showing()),
+            // The standing loop asked for, and the standing loops its clips blend now with their
+            // weights; how faded the body is (1 not drawn, `fade.rs`); the entity drawn.
+            "stand": motions.get(e).ok().map(|m| m.stand),
+            "stands": anim.map(|a| a.stands()),
+            "fade": fades.get(e).ok().map(|f| f.level),
+            "entity": e.to_bits(),
             // The shared phase, the gaits and their weights, and each foot's marker contact.
             "phase": anim.map(|a| a.phase),
             "gaits": anim.map(|a| a.gaits()),

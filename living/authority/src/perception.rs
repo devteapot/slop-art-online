@@ -307,6 +307,31 @@ pub fn in_sight(ctx: &ReducerContext, map: &Map, observer: u32, eye: (f32, f32),
     living_rules::sight::sees(map, eye, heading, at, dist, &senses, glow, keep)
 }
 
+/// Same as [`in_sight`] with `kept = false`, sharing `target`'s resolved glow across a loop of
+/// observers (`target_glow` stays `None` until an observer whose gaze allows glow asks for it).
+#[allow(clippy::too_many_arguments)]
+pub fn in_sight_with_glow(
+    ctx: &ReducerContext,
+    map: &Map,
+    observer: u32,
+    eye: (f32, f32),
+    heading: f32,
+    target: u32,
+    at: (f32, f32),
+    dist: f32,
+    w: &World,
+    now: u64,
+    target_glow: &mut Option<f32>,
+) -> bool {
+    let senses = common::senses_of(ctx, observer, w, now);
+    let glow = if target != 0 && senses.gaze.is_none_or(|gaze| gaze.glow > 0.0) {
+        *target_glow.get_or_insert_with(|| common::glow_of(ctx, target, w, now))
+    } else {
+        0.0
+    };
+    living_rules::sight::sees(map, eye, heading, at, dist, &senses, glow, None)
+}
+
 /// Whether character `observer` sees creature `target` where it stands now (its own sight, the
 /// light on the target, a clear line). Itself it always sees; without either body, no.
 pub fn sees_creature(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> bool {
@@ -544,6 +569,12 @@ thread_local! {
 /// "Module memory and rollback"); also bumps the transaction's shared answers.
 pub fn knowledge_changed(ctx: &ReducerContext, id: Option<u32>) {
     answers_changed();
+    bump_knowledge_epoch(ctx, id);
+}
+
+/// Record a committed knowledge-epoch bump without flushing unrelated entries in `ANSWERS`
+/// (paired with [`answers_changed_for`] when only one dying character's rows change).
+pub fn bump_knowledge_epoch(ctx: &ReducerContext, id: Option<u32>) {
     let key = id.unwrap_or(0);
     match ctx.db.knowledge_epoch().id().find(key) {
         Some(mut r) => {
@@ -620,6 +651,20 @@ pub fn answers_changed() {
     }
     ANSWERS_GEN.with(|g| g.set(g.get() + 1));
     ANSWERS_BUMPS.with(|b| b.set(b.get() + 1));
+}
+
+/// Narrow invalidation when `id` dies: removes only cached entries involving `id` (as observer
+/// or target) rather than flushing every other observer/target pair in this transaction.
+pub fn answers_changed_for(id: u32) {
+    if marks_dropped() {
+        return;
+    }
+    ANSWERS.with(|a| {
+        let mut a = a.borrow_mut();
+        a.known.retain(|&(o, t), _| o != id && t != id);
+        a.techniques.remove(&id);
+        a.regard.retain(|&(o, t, _, _), _| o != id && t != id);
+    });
 }
 
 /// The transaction's answers, cleared when the transaction or the generation changed; `None`
@@ -723,6 +768,18 @@ pub fn revealed(ctx: &ReducerContext, observer: u32, target: u32, now: u64) -> V
 pub fn regard(ctx: &ReducerContext, observer: &Character, target: &Character, now: u64) -> Regard {
     let sc = common::scripts(ctx);
     let dist = regard_dist(ctx, &sc, observer.id, target.id, now);
+    regard_with_dist_sc(ctx, &sc, observer, target, dist, now)
+}
+
+/// Same as [`regard`] when the caller already computed `dist` as [`regard_dist`] does (whole
+/// metres rounded up, or 0 when `observer == target`, `!regard_reads_dist()`, or either body is
+/// absent).
+pub fn regard_with_dist(ctx: &ReducerContext, observer: &Character, target: &Character, dist: u16, now: u64) -> Regard {
+    let sc = common::scripts(ctx);
+    regard_with_dist_sc(ctx, &sc, observer, target, dist, now)
+}
+
+fn regard_with_dist_sc(ctx: &ReducerContext, sc: &Rc<Scripts>, observer: &Character, target: &Character, dist: u16, now: u64) -> Regard {
     let key = (observer.id, target.id, dist, now);
     let cached = with_answers(ctx, |a, check| a.regard.get(&key).copied().map(|v| {
         a.hits += 1;
@@ -739,7 +796,7 @@ pub fn regard(ctx: &ReducerContext, observer: &Character, target: &Character, no
         return v;
     }
     let knows = known_techniques(ctx, observer.id);
-    let v = regard_with(ctx, &sc, observer, &knows, target, now, dist, knows_name(ctx, observer, target));
+    let v = regard_with(ctx, sc, observer, &knows, target, now, dist, knows_name(ctx, observer, target));
     with_answers(ctx, |a, _| {
         a.computed += 1;
         a.regard.insert(key, v);
@@ -821,7 +878,7 @@ pub fn unnamed(t: &Character, far: bool) -> String {
 }
 
 /// Build and dress as seen: from the settlement round the character's home.
-fn dress(ctx: &ReducerContext, c: &Character) -> (String, String) {
+pub(crate) fn dress(ctx: &ReducerContext, c: &Character) -> (String, String) {
     let key = (c.home_x.to_bits(), c.home_y.to_bits());
     if let Some(d) = DRESS.with(|d| d.borrow().get(&key).cloned()) {
         return d;
@@ -849,7 +906,7 @@ pub fn project(ctx: &ReducerContext, observer: &Character, target: &Character, n
 
 /// A projection's health fields under precision `precision`: the band (255 where the law hides
 /// health), and exact health and its maximum where granted (-1 otherwise).
-fn health_fields(seen: Option<HealthSeen>) -> (u8, f32, f32) {
+pub fn health_fields(seen: Option<HealthSeen>) -> (u8, f32, f32) {
     match seen {
         None => (255, -1.0, -1.0),
         Some(HealthSeen { band, exact: None }) => (band, -1.0, -1.0),
@@ -902,6 +959,18 @@ fn health_as(ctx: &ReducerContext, precision: Precision, id: u32, now: u64) -> O
 /// How `observer` refers to `id` (the projection's label).
 pub fn label(ctx: &ReducerContext, observer: &Character, id: u32, now: u64) -> String {
     labels(ctx, observer, &[id], now).pop().unwrap_or_default()
+}
+
+/// How `observer` refers to `id` when `id` is not being seen at a distance (an out-of-sight
+/// refusal, or a dealing's `tell` when the other party walked off): by name when known
+/// (`knows_name`, or same non-person species), else as a stranger or by kind (`stranger`),
+/// else "someone". Never applies the visual-distance `far` blur.
+pub fn label_known(ctx: &ReducerContext, observer: &Character, id: u32) -> String {
+    match ctx.db.character().id().find(id) {
+        Some(t) if t.id == observer.id || knows_name(ctx, observer, &t) || (observer.kind != "person" && observer.kind == t.kind) => t.name,
+        Some(t) => stranger(&t.kind, t.stage),
+        None => "someone".into(),
+    }
 }
 
 /// How `observer` refers to each of `ids`, its know-how read once.
@@ -1180,7 +1249,8 @@ pub fn sweep(ctx: &ReducerContext, now: u64, tick: u64) -> Swept {
     // Heed for players off: every `seen_throng` row goes, in this tick (nothing read while none
     // can exist).
     crate::throng::off_tick(ctx);
-    let humans = crate::combat::humans(ctx);
+    // The people's characters and live body controller sessions (docs/NEURAL_BODY.md).
+    let humans = crate::combat::viewers(ctx);
     if humans.is_empty() {
         return Swept { ids: Vec::new(), health: HashMap::new() };
     }
@@ -1255,6 +1325,17 @@ pub fn sweep(ctx: &ReducerContext, now: u64, tick: u64) -> Swept {
 fn turn_before(id: u32, now: u64) -> u64 {
     let phase = (id as u64).wrapping_mul(37) % SWEEP_GROUPS * SWEEP_MS / SWEEP_GROUPS;
     now - (now + SWEEP_MS - phase) % SWEEP_MS
+}
+
+/// Work out a body controller session's perceived set now, as `sweep_now` does for a player
+/// (docs/NEURAL_BODY.md): its first frame has what its character perceives. No lines are staged for
+/// it (a body controller reads perceptions, not the character's lines).
+pub fn sweep_viewer_now(ctx: &ReducerContext, id: u32, viewer: Identity, now: u64) {
+    crate::combat::clear_feed(ctx, viewer);
+    LAST.with(|l| l.borrow_mut().insert(id, turn_before(id, now)));
+    PROJECTED.with(|p| p.borrow_mut().remove(&id));
+    KEPT.with(|k| k.borrow_mut().remove(&id));
+    sweep_one(ctx, id, viewer, &common::world(ctx), &common::map(ctx), now, None);
 }
 
 /// Work out one player's perceived set now (also right after a join or a return).
@@ -1433,6 +1514,9 @@ fn sweep_one(ctx: &ReducerContext, id: u32, viewer: Identity, w: &World, map: &M
     drop(hearing);
     // What it remembers of resources here (talk-places): the look a mind takes at its noticing.
     crate::stock::look(ctx, &me, here, || sight, now);
+    if common::laws(ctx).perceived_holds_on {
+        crate::stores::look(ctx, me.id, here, now);
+    }
     let sight_rows = common::detail_span("sweep.rows");
     let rows_out = common::detail_span("rows.out");
     for p in &rows {
@@ -2343,7 +2427,7 @@ pub fn gone(ctx: &ReducerContext, id: u32) {
     if rows.is_empty() {
         return;
     }
-    let players: HashMap<Identity, u32> = crate::combat::humans(ctx).into_iter().map(|(c, who)| (who, c)).collect();
+    let players: HashMap<Identity, u32> = crate::combat::viewers(ctx).into_iter().map(|(c, who)| (who, c)).collect();
     for p in rows {
         if let Some(viewer) = players.get(&p.viewer) {
             crate::frame::drop_copies(ctx, *viewer, p.viewer, id);
@@ -2377,8 +2461,9 @@ pub fn introduce(ctx: &ReducerContext, observer: u32, known: u32, now: u64) -> b
 /// membership row goes. One row per other member, gone when that member dies (`forget_dead`).
 pub fn remember_member(ctx: &ReducerContext, dead: u32, community: u32, now: u64) {
     for m in ctx.db.membership().community().filter(community).map(|m| m.member).collect::<Vec<_>>() {
-        if m != dead {
-            introduce(ctx, m, dead, now);
+        if m != dead && ctx.db.acquaintance().by_pair().filter((m, dead)).next().is_none() {
+            ctx.db.acquaintance().insert(Acquaintance { id: 0, observer: m, known: dead, since_ms: now });
+            bump_knowledge_epoch(ctx, Some(m));
         }
     }
 }
@@ -2410,7 +2495,12 @@ pub(crate) fn current(ctx: &ViewContext) -> Option<Character> {
     let me = ctx.sender();
     match ctx.db.player().identity().find(me) {
         Some(p) => ctx.db.character().id().find(p.character).filter(|c| c.controller == me && !c.ai),
-        None => ctx.db.character().controller().filter(me).filter(|c| !c.ai).max_by_key(|c| (c.alive, c.id)),
+        None => match ctx.db.body_session().identity().find(me).filter(|s| s.live) {
+            // A live body controller session perceives as its character (docs/NEURAL_BODY.md):
+            // the same views a player reads answer it with that character.
+            Some(s) => ctx.db.character().id().find(s.actor).filter(|c| c.ai && c.controller == s.controller),
+            None => ctx.db.character().controller().filter(me).filter(|c| !c.ai).max_by_key(|c| (c.alive, c.id)),
+        },
     }
 }
 
@@ -2679,6 +2769,24 @@ pub fn my_senses(ctx: &ViewContext) -> Vec<CharacterSenses> {
     living(ctx).and_then(|c| ctx.db.character_senses().id().find(c.id)).into_iter().collect()
 }
 
+/// The grass of the map chunks round my living character (perception parity: how grazed a
+/// chunk is can be seen, and a graph's `nearest grass` reads it within its sight): the `pasture`
+/// rows of every chunk within its sight (`character_senses`; 16 m without a row) of where its
+/// body is, the chunks a graph's search from there reads. A chunk without a row was never grazed:
+/// it holds `pasture_per_tile` per grass or forest tile the map shows. A client reckons the grass
+/// left now as the authority does (`common::pasture_now`): `amount`, plus `max / pasture_per_tile
+/// × pasture_regen` (the laws in force) per minute of growing time since `at_ms`
+/// (`living_rules::growing_ms`), at most `max`; under 1, grazed bare. Point lookups only (at
+/// most 49 under Cullet's 48 m day sight); it re-runs when my body, my senses or one of those
+/// rows changes.
+#[spacetimedb::view(accessor = seen_pasture, public, primary_key = chunk)]
+pub fn seen_pasture(ctx: &ViewContext) -> Vec<Pasture> {
+    let Some(c) = living(ctx) else { return Vec::new() };
+    let Some(b) = ctx.db.body().id().find(c.id) else { return Vec::new() };
+    let sight = ctx.db.character_senses().id().find(c.id).map_or(living_rules::map::CHUNK as f32, |s| s.sight);
+    living_rules::map::chunks_around(b.x, b.y, sight).into_iter().filter_map(|k| ctx.db.pasture().chunk().find(k)).collect()
+}
+
 /// Whom a line I said now would reach, at each way of speaking (`character_earshot`): the
 /// people my living character perceives, and the same in words. One point lookup; it re-runs
 /// when the row changes (someone steps into or out of a way's reach, a label changes), at most
@@ -2709,6 +2817,13 @@ pub fn my_experience(ctx: &ViewContext) -> Vec<Experience> {
 #[spacetimedb::view(accessor = my_places, public, primary_key = id)]
 pub fn my_places(ctx: &ViewContext) -> Vec<Place> {
     living(ctx).map(|c| ctx.db.place().actor().filter(c.id).collect()).unwrap_or_default()
+}
+
+/// What my living characters saw inside stores (perception parity, `perceived_holds_on`; empty
+/// while the law is off): one point read by actor.
+#[spacetimedb::view(accessor = my_seen_stores, public, primary_key = id)]
+pub fn my_seen_stores(ctx: &ViewContext) -> Vec<SeenStore> {
+    living(ctx).map(|c| ctx.db.seen_store().actor().filter(c.id).collect()).unwrap_or_default()
 }
 
 /// What my living characters carry.
