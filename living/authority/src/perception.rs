@@ -295,16 +295,62 @@ pub struct MyCommunity {
 /// `kept`: the target is already seen (the keep margins on distance and angle). Players'
 /// perceived sets, minds' percepts and scenes, behaviour graphs, witnesses, the combat feed and
 /// a player's aimed act all see by this.
+/// Whether `eye` (facing `heading`, with `senses`) sees `at` (`dist` away) when the target's glow
+/// is in `[0.0, max_glow]`, asking `glow` only when unlit sight (`0.0`) says false and `max_glow`
+/// says true. Calls `off_facing` at most once.
+#[allow(clippy::too_many_arguments)]
+fn sees_lazy_glow(
+    map: &Map,
+    eye: (f32, f32),
+    heading: f32,
+    at: (f32, f32),
+    dist: f32,
+    senses: &living_rules::sight::Senses,
+    max_glow: f32,
+    kept: Option<f32>,
+    glow: impl FnOnce() -> f32,
+) -> bool {
+    let keep = kept.unwrap_or(0.0);
+    let in_reach = match senses.field {
+        None => {
+            if dist <= senses.bound(senses.sight + keep) {
+                true
+            } else if max_glow > 0.0 && dist <= senses.bound(senses.sight.max(max_glow) + keep) {
+                let g = glow();
+                g > 0.0 && dist <= senses.bound(senses.sight.max(g) + keep)
+            } else {
+                false
+            }
+        }
+        Some(f) => {
+            if dist <= senses.bound(f.near_m.min(senses.sight) + keep) {
+                true
+            } else {
+                let off = living_rules::sight::off_facing(eye, heading, at);
+                if dist <= living_rules::sight::reach(senses, off, 0.0, kept) {
+                    true
+                } else if max_glow > 0.0 && dist <= living_rules::sight::reach(senses, off, max_glow, kept) {
+                    let g = glow();
+                    g > 0.0 && dist <= living_rules::sight::reach(senses, off, g, kept)
+                } else {
+                    false
+                }
+            }
+        }
+    };
+    in_reach && map.sight_clear(eye, at)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn in_sight(ctx: &ReducerContext, map: &Map, observer: u32, eye: (f32, f32), heading: f32, target: u32, at: (f32, f32), dist: f32, w: &World, now: u64, kept: bool) -> bool {
     let senses = common::senses_of(ctx, observer, w, now);
-    let glow = if target != 0 && senses.gaze.is_none_or(|gaze| gaze.glow > 0.0) {
-        common::glow_of(ctx, target, w, now)
+    let max_glow = if target != 0 {
+        senses.gaze.map_or_else(|| common::scripts(ctx).reach().glow, |g| g.glow)
     } else {
         0.0
     };
     let keep = kept.then(|| common::laws(ctx).keep_seen_m);
-    living_rules::sight::sees(map, eye, heading, at, dist, &senses, glow, keep)
+    sees_lazy_glow(map, eye, heading, at, dist, &senses, max_glow, keep, || common::glow_of(ctx, target, w, now))
 }
 
 /// Same as [`in_sight`] with `kept = false`, sharing `target`'s resolved glow across a loop of
@@ -381,7 +427,7 @@ pub struct Sensing {
     heading: f32,
     gather: f32,
     hearing: f32,
-    lit: bool,
+    max_glow: f32,
     senses: living_rules::script::Senses,
     map: Rc<Map>,
     w: World,
@@ -403,6 +449,7 @@ impl Sensing {
         let w = common::world(ctx);
         let senses = common::senses_of(ctx, id, &w, now);
         let (gather, lit) = common::gather_radius(ctx, &senses, 0.0);
+        let max_glow = if lit { senses.gaze.map_or_else(|| common::scripts(ctx).reach().glow, |g| g.glow) } else { 0.0 };
         // Facing matters only with a field (one body lookup then), and only then is anything heard.
         let field = senses.field.is_some();
         let heading = if field { ctx.db.body().id().find(id).map_or(0.0, |b| common::facing_at(&b, now)) } else { 0.0 };
@@ -418,7 +465,7 @@ impl Sensing {
             (cands, Vec::new())
         };
         let seen = vec![0; cands.len()];
-        Sensing { cands, order, rest: None, seen, at, heading, gather, hearing, lit, senses, map, w }
+        Sensing { cands, order, rest: None, seen, at, heading, gather, hearing, max_glow, senses, map, w }
     }
 
     /// The `k`-th nearest candidate (an index into `cands`), ordering only as far as `k`.
@@ -455,8 +502,8 @@ impl Sensing {
     fn sees(&mut self, ctx: &ReducerContext, i: usize, now: u64) -> bool {
         if self.seen[i] == 0 {
             let c = &self.cands[i];
-            let glow = if self.lit { common::glow_of(ctx, c.id, &self.w, now) } else { 0.0 };
-            let s = c.dist <= self.gather && living_rules::sight::sees(&self.map, self.at, self.heading, c.pos, c.dist, &self.senses, glow, None);
+            let s = c.dist <= self.gather
+                && sees_lazy_glow(&self.map, self.at, self.heading, c.pos, c.dist, &self.senses, self.max_glow, None, || common::glow_of_at(ctx, c.id, c.pos, &self.w, now));
             common::diag(|| "scene:sight_tests", 1);
             self.seen[i] = if s { 1 } else { 2 };
         }
@@ -1196,6 +1243,56 @@ mod doing_tests {
         assert_eq!(l, "walk south");
         assert_eq!(moving_label(true, (10.0, 10.0), std::f32::consts::PI, []), "run west");
     }
+
+    #[test]
+    fn sees_lazy_glow_matches_sees_and_skips_unneeded_glow() {
+        use living_rules::map::{Map, Terrain};
+        use living_rules::sight::{Field, Gaze, GazeBand, Senses};
+        let map = Map {
+            w: 128,
+            h: 128,
+            tiles: vec![Terrain::Grass as u8; 128 * 128],
+            blocked: Default::default(),
+            cover: None,
+            opaque: Default::default(),
+            nav: Default::default(),
+        };
+        let field = Field { focal_deg: 70.0, side_deg: 110.0, side_share: 1.0 / 3.0, near_m: 2.0, margin_deg: 10.0 };
+        let gaze = Gaze { band: GazeBand::Middle, ceiling: 48.0, ground: 24.0, glow: 48.0 };
+        let sense_variants = [
+            (Senses::round(14.0, 12.0), 48.0f32),
+            (Senses { sight: 14.0, hearing: 12.0, field: Some(field), gaze: None }, 48.0),
+            (Senses { sight: 14.0, hearing: 12.0, field: Some(field), gaze: Some(gaze) }, 48.0),
+            (Senses { sight: 32.0, hearing: 12.0, field: Some(field), gaze: Some(gaze) }, 48.0),
+            (Senses { sight: 14.0, hearing: 12.0, field: Some(field), gaze: Some(Gaze { glow: 0.0, ..gaze }) }, 0.0),
+        ];
+        let eye = (64.0f32, 64.0f32);
+        let heading = 0.4f32;
+        let mut skipped = 0usize;
+        let mut asked = 0usize;
+        for (senses, max_glow) in sense_variants {
+            for kept in [None, Some(2.0f32)] {
+                for deg_step in 0..36 {
+                    let ang = heading + (deg_step as f32 * 10.0).to_radians();
+                    for dist in [1.0f32, 3.0, 8.0, 14.0, 15.5, 28.0, 35.0, 48.0, 50.0] {
+                        let at = (eye.0 + dist * ang.cos(), eye.1 + dist * ang.sin());
+                        for g in [0.0f32, 10.0, 28.0, 48.0] {
+                            let actual_glow = g.min(max_glow);
+                            let mut called = false;
+                            let lazy = super::sees_lazy_glow(&map, eye, heading, at, dist, &senses, max_glow, kept, || {
+                                called = true;
+                                actual_glow
+                            });
+                            let direct = living_rules::sight::sees(&map, eye, heading, at, dist, &senses, actual_glow, kept);
+                            assert_eq!(lazy, direct, "mismatch senses={senses:?} kept={kept:?} deg={} dist={dist} g={actual_glow}", deg_step * 10);
+                            if called { asked += 1; } else { skipped += 1; }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(skipped > asked, "expected lazy glow to skip majority of candidates (skipped={skipped}, asked={asked})");
+    }
 }
 
 // ---- the perceived set ---------------------------------------------------------------------
@@ -1425,6 +1522,7 @@ fn sweep_one(ctx: &ReducerContext, id: u32, viewer: Identity, w: &World, map: &M
     // in that direction (the field, when the world's law gives one), the light on it, and a
     // clear line. A creature already seen keeps the margins (`keep_seen_m`, the field's angle).
     let (gather, lit) = common::gather_radius(ctx, &senses, keep);
+    let max_glow = if lit { senses.gaze.map_or_else(|| common::scripts(ctx).reach().glow, |g| g.glow) } else { 0.0 };
     drop(setup);
     let sight_span = common::detail_span("sight.player_candidates");
     let mut candidates = 0u64;
@@ -1438,14 +1536,16 @@ fn sweep_one(ctx: &ReducerContext, id: u32, viewer: Identity, w: &World, map: &M
     let crowd = common::creatures_near_filed(ctx, here, reach, now);
     let sight_chunks = (gather < reach).then(|| living_rules::map::chunks_around(here.0, here.1, gather));
     drop(gathering);
+    let mut glow_reader = (max_glow > 0.0).then(|| common::GlowReader::new(ctx, now));
     for (c, chunk) in &crowd {
         if c.id == id || c.dist > gather || sight_chunks.as_ref().is_some_and(|k| !k.contains(chunk)) {
             continue;
         }
         candidates += 1;
-        let glow = if lit { common::glow_of(ctx, c.id, w, now) } else { 0.0 };
         let kept = had.contains(&c.id).then_some(keep);
-        if living_rules::sight::sees(map, here, heading, c.pos, c.dist, &senses, glow, kept) {
+        if sees_lazy_glow(map, here, heading, c.pos, c.dist, &senses, max_glow, kept, || {
+            glow_reader.as_mut().map_or(0.0, |g| g.glow_of_at(ctx, c.id, c.pos, w))
+        }) {
             seen.insert(c.id);
             near.insert(c.id, c.dist);
         }
