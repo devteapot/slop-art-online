@@ -6,152 +6,9 @@ use crate::tables::*;
 use crate::common::{self, dist, direction, pos};
 use serde_json::{json, Map as JMap, Value};
 use spacetimedb::{ReducerContext, Table};
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 
 /// Experiences kept per character (older ones leave the hot window).
 const WINDOW: usize = 400;
-
-/// Rollback-safe per-observer cache of `experience` row IDs for `told_inner`'s `WINDOW` prune
-/// (`BTreeMap`: no `RandomState`). Across transactions, a single O(1) `experience().id().find`
-/// of `probe` (an uncommitted insert from the prior transaction) verifies atomically whether the
-/// prior transaction committed; on rollback (or if `probe` was cleared), every observer touched
-/// in that transaction is dropped and reloaded from SpacetimeDB on its next `window_due`.
-struct ExpIdCache {
-    tx: i64,
-    dirty: BTreeSet<u32>,
-    probe: Option<(u32, u64)>,
-    ids: BTreeMap<u32, Vec<u64>>,
-}
-
-impl ExpIdCache {
-    const fn new() -> Self {
-        Self { tx: 0, dirty: BTreeSet::new(), probe: None, ids: BTreeMap::new() }
-    }
-
-    fn sync_with(&mut self, now_tx: i64, probe_exists: impl FnOnce(u64) -> bool) {
-        if self.tx == now_tx {
-            return;
-        }
-        if !self.dirty.is_empty() {
-            let committed = self.probe.is_some_and(|(_, pid)| probe_exists(pid));
-            if !committed {
-                for obs in &self.dirty {
-                    self.ids.remove(obs);
-                }
-            }
-            self.dirty.clear();
-            self.probe = None;
-        }
-        self.tx = now_tx;
-    }
-
-    fn sync(&mut self, ctx: &ReducerContext) {
-        self.sync_with(common::stamp(ctx), |pid| ctx.db.experience().id().find(pid).is_some());
-    }
-}
-
-thread_local! {
-    static EXP_IDS: RefCell<ExpIdCache> = const { RefCell::new(ExpIdCache::new()) };
-}
-
-/// Drop `observer`'s cached experience IDs when rows are deleted outside `told_inner`
-/// (`act::forget_dead`, `mind::mind_consolidated`).
-pub fn forget_exp_cache(ctx: &ReducerContext, observer: u32) {
-    EXP_IDS.with(|c| {
-        let mut c = c.borrow_mut();
-        c.sync(ctx);
-        c.ids.remove(&observer);
-        if c.probe.is_some_and(|(o, _)| o == observer) {
-            c.probe = None;
-        }
-    });
-}
-
-fn exp_ids_fresh(ctx: &ReducerContext, observer: u32) -> Vec<u64> {
-    let mut ids: Vec<u64> = ctx.db.experience().observer().filter(observer).map(|p| p.id).collect();
-    ids.sort_unstable();
-    ids
-}
-
-fn exp_record_insert(ctx: &ReducerContext, observer: u32, row_id: u64) {
-    let check = common::laws(ctx).regard_cache_check;
-    let checked_vec: Option<Vec<u64>> = EXP_IDS.with(|c| {
-        let mut c = c.borrow_mut();
-        c.sync(ctx);
-        let snap = if let Some(v) = c.ids.get_mut(&observer) {
-            v.push(row_id);
-            Some(if check { Some(v.clone()) } else { None })
-        } else {
-            None
-        };
-        if let Some(s) = snap {
-            c.dirty.insert(observer);
-            c.probe = Some((observer, row_id));
-            return s;
-        }
-        None
-    });
-    if let Some(cached) = checked_vec {
-        let fresh = exp_ids_fresh(ctx, observer);
-        let ok = cached == fresh;
-        common::note_cache_check(common::CacheKind::ExpIds, ok);
-        if !ok {
-            log::error!(
-                "tick cache check: ExpIdCache(observer={observer}, insert={row_id}) len cached={} fresh={}",
-                cached.len(),
-                fresh.len()
-            );
-        }
-    }
-}
-
-fn exp_prune_window(ctx: &ReducerContext, observer: u32, just_inserted_id: u64) {
-    let check = common::laws(ctx).regard_cache_check;
-    let (to_delete, pre_cached): (Vec<u64>, Option<Vec<u64>>) = EXP_IDS.with(|c| {
-        let mut c = c.borrow_mut();
-        c.sync(ctx);
-        let was_hit = c.ids.contains_key(&observer);
-        if !was_hit {
-            if c.ids.len() >= 1024 {
-                c.ids.clear();
-            }
-            let ids = exp_ids_fresh(ctx, observer);
-            c.ids.insert(observer, ids);
-            c.dirty.insert(observer);
-            c.probe = Some((observer, just_inserted_id));
-        }
-        let v = c.ids.get_mut(&observer).unwrap();
-        let snap = if check && was_hit { Some(v.clone()) } else { None };
-        let drop_ids = if v.len() > WINDOW {
-            let cut = v.len() - WINDOW;
-            let drop_ids: Vec<u64> = v.drain(..cut).collect();
-            c.dirty.insert(observer);
-            c.probe = Some((observer, just_inserted_id));
-            drop_ids
-        } else {
-            Vec::new()
-        };
-        (drop_ids, snap)
-    });
-    if let Some(cached) = pre_cached {
-        let fresh = exp_ids_fresh(ctx, observer);
-        let ok = cached == fresh;
-        common::note_cache_check(common::CacheKind::ExpIds, ok);
-        if !ok {
-            log::error!(
-                "tick cache check: ExpIdCache(observer={observer}, prune) len cached={} fresh={}",
-                cached.len(),
-                fresh.len()
-            );
-        }
-    }
-    for id in to_delete {
-        ctx.db.experience().id().delete(id);
-        crate::speech::forget_line(ctx, id);
-    }
-}
 
 /// Write an experience row for `observer`; its id, or `None` when nobody would read it.
 pub fn percept(ctx: &ReducerContext, observer: &Character, now: u64, kind: &str, subject: u32, object: u32, at: (f32, f32), text: String, salience: f32) -> Option<u64> {
@@ -230,7 +87,6 @@ fn told_inner(ctx: &ReducerContext, observer: &Character, is_human: bool, now: u
         salience,
     });
     crate::latency::nav(ctx, observer.id, "experience_written", row.id, format_args!("{kind} {subject} {object}"));
-    exp_record_insert(ctx, observer.id, row.id);
     common::count(|k| k.percepts += 1);
     // A player's line reaches its client at the character's next frame (`frame.rs`).
     if is_human {
@@ -238,7 +94,14 @@ fn told_inner(ctx: &ReducerContext, observer: &Character, is_human: bool, now: u
     }
     // Bound the per-character window (checked periodically, not on every insert).
     if crate::det::window_due(ctx, row.id) {
-        exp_prune_window(ctx, observer.id, row.id);
+        let mut ids: Vec<u64> = ctx.db.experience().observer().filter(observer.id).map(|p| p.id).collect();
+        if ids.len() > WINDOW {
+            ids.sort_unstable();
+            for id in &ids[..ids.len() - WINDOW] {
+                ctx.db.experience().id().delete(*id);
+                crate::speech::forget_line(ctx, *id);
+            }
+        }
     }
     common::diag(|| format!("percept:{kind}"), 1);
     if salience >= 0.6 {
@@ -360,8 +223,6 @@ struct WitnessCtx<'a> {
     has_b: bool,
     heed_on: bool,
     reads_dist: bool,
-    sc: Rc<living_rules::script::Scripts>,
-    is_night: bool,
     subject_ch: Option<Character>,
     object_ch: Option<Character>,
     subject_pos: Option<(f32, f32)>,
@@ -370,10 +231,9 @@ struct WitnessCtx<'a> {
 
 impl<'a> WitnessCtx<'a> {
     #[allow(clippy::too_many_arguments)]
-    fn new(ctx: &ReducerContext, w: &World, now: u64, at: (f32, f32), kind: &'a str, subject: u32, object: u32, template: &'a str, salience: f32, owned: Option<&'a str>) -> Self {
+    fn new(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &'a str, subject: u32, object: u32, template: &'a str, salience: f32, owned: Option<&'a str>) -> Self {
         let sc = common::scripts(ctx);
         let reads_dist = sc.regard_reads_dist();
-        let is_night = common::night(ctx, w, now);
         let subject_ch = if subject != 0 { ctx.db.character().id().find(subject) } else { None };
         let object_ch = if object != 0 { ctx.db.character().id().find(object) } else { None };
         let subject_pos = if reads_dist && subject != 0 { ctx.db.body().id().find(subject).map(|b| pos(&b, now)) } else { None };
@@ -391,8 +251,6 @@ impl<'a> WitnessCtx<'a> {
             has_b: template.contains("{b}"),
             heed_on: crate::heed::on(ctx),
             reads_dist,
-            sc,
-            is_night,
             subject_ch,
             object_ch,
             subject_pos,
@@ -434,7 +292,7 @@ impl<'a> WitnessCtx<'a> {
         } else {
             match &self.subject_ch {
                 Some(t) => {
-                    let r = crate::perception::regard_with_dist_hoisted(ctx, &self.sc, self.is_night, c, t, self.dist_to(c.id, t.id, eye, self.subject_pos), now);
+                    let r = crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.subject_pos), now);
                     reg_a = Some(r);
                     if r.name { t.name.clone() } else { crate::perception::unnamed(t, r.far) }
                 }
@@ -449,7 +307,7 @@ impl<'a> WitnessCtx<'a> {
         } else {
             match &self.object_ch {
                 Some(t) => {
-                    let r = crate::perception::regard_with_dist_hoisted(ctx, &self.sc, self.is_night, c, t, self.dist_to(c.id, t.id, eye, self.object_pos), now);
+                    let r = crate::perception::regard_with_dist(ctx, c, t, self.dist_to(c.id, t.id, eye, self.object_pos), now);
                     reg_b = Some(r);
                     if r.name { t.name.clone() } else { crate::perception::unnamed(t, r.far) }
                 }
@@ -531,12 +389,11 @@ fn witnessed_as(ctx: &ReducerContext, now: u64, at: (f32, f32), kind: &str, subj
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
-    let wctx = WitnessCtx::new(ctx, &w, now, at, kind, subject, object, template, salience, owned);
-    let senses_reader = common::SensesReader::new(ctx, &w, now);
+    let wctx = WitnessCtx::new(ctx, now, at, kind, subject, object, template, salience, owned);
     let mut target_glow: Option<f32> = None;
     for (c, near) in minds_near_full(ctx, at, r, now, exclude) {
         let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
-        if !crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
+        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
             continue;
         }
         wctx.tell(ctx, &c, eye);
@@ -562,8 +419,7 @@ pub fn witnessed_death(
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
-    let wctx = WitnessCtx::new(ctx, &w, now, at, "death", subject, object, template, salience, None);
-    let senses_reader = common::SensesReader::new(ctx, &w, now);
+    let wctx = WitnessCtx::new(ctx, now, at, "death", subject, object, template, salience, None);
 
     // Check whether `fold_sight` can be reused verbatim: same `at`, no intervening body writes,
     // and identical target glow (evaluated here, after inventory deletion, when glow mattered).
@@ -613,7 +469,7 @@ pub fn witnessed_death(
                 }
                 DeathCand::Untested { ch, near } => {
                     let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
-                    if !crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, ch.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
+                    if !crate::perception::in_sight_with_glow(ctx, &map, ch.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
                         continue;
                     }
                     if any_viewers && ch.id != object {
@@ -630,7 +486,7 @@ pub fn witnessed_death(
                 }
                 DeathCand::InstinctOnly(near) => {
                     if let Some(all) = all_witnesses.as_mut() {
-                        if crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
+                        if crate::perception::in_sight_with_glow(ctx, &map, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
                             all.push((near.id, near.pos));
                         }
                     }
@@ -652,7 +508,7 @@ pub fn witnessed_death(
             let is_mind = ch.as_ref().is_some_and(|c| !common::instinct_only(ctx, c));
             if !is_mind {
                 if let Some(all) = all_witnesses.as_mut() {
-                    if crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
+                    if crate::perception::in_sight_with_glow(ctx, &map, near.id, near.pos, near.facing, subject, at, near.dist, &w, now, &mut target_glow) {
                         all.push((near.id, near.pos));
                     }
                 }
@@ -660,7 +516,7 @@ pub fn witnessed_death(
             }
             let c = ch.unwrap();
             let Some((eye, heading)) = eye_heading(ctx, &near, now) else { continue };
-            if !crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
+            if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, subject, at, near.dist, &w, now, &mut target_glow) {
                 continue;
             }
             if any_viewers && c.id != object {
@@ -683,8 +539,6 @@ pub fn witnessed_death(
     // reloading all 216 bodies from SpacetimeDB.
     let human_onlookers = if !any_viewers {
         Some(Vec::new())
-    } else if !common::any_body_written(now) {
-        Some(human_onlookers.into_iter().map(|(cid, v, _)| (cid, v)).collect())
     } else {
         let written_viewers: Vec<(u32, spacetimedb::Identity)> = crate::combat::viewers(ctx)
             .into_iter()
@@ -701,7 +555,7 @@ pub fn witnessed_death(
                 }
                 let p = pos(&b, now);
                 let d = dist(at, p);
-                if d <= r && crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, cid, p, common::facing_at(&b, now), subject, at, d, &w, now, &mut target_glow) {
+                if d <= r && crate::perception::in_sight_with_glow(ctx, &map, cid, p, common::facing_at(&b, now), subject, at, d, &w, now, &mut target_glow) {
                     human_onlookers.push((cid, viewer, d));
                 }
             }
@@ -1012,25 +866,7 @@ pub fn noise(ctx: &ReducerContext, at: (f32, f32), loudness: f32, range: f32, ex
     if loudness <= 0.0 || loudness < l.wake_loudness {
         return;
     }
-    let sleeping_acts = common::sleeping_acts(ctx);
-    let has_slumber = ctx.db.slumber().count() > 0;
-    if !has_slumber && sleeping_acts.is_empty() {
-        return;
-    }
-    let mut sleepers: BTreeSet<u32> = sleeping_acts.iter().copied().collect();
-    if has_slumber {
-        for s in ctx.db.slumber().iter() {
-            sleepers.insert(s.actor);
-        }
-    }
-    for near in common::creatures_near(ctx, at, range.min(l.wake_reach), now) {
-        if !sleepers.contains(&near.id) || exclude.contains(&near.id) {
-            continue;
-        }
-        let Some(c) = ctx.db.character().id().find(near.id) else { continue };
-        if common::instinct_only(ctx, &c) {
-            continue;
-        }
+    for (c, _) in minds_near(ctx, at, range.min(l.wake_reach), now, exclude) {
         if asleep(ctx, c.id) {
             let dir = ctx.db.body().id().find(c.id).map(|b| direction(pos(&b, now), at)).unwrap_or("nearby");
             request_waking(ctx, c.id, &told(&c, dir), now, Wake::Sound);
@@ -1937,37 +1773,5 @@ mod tests {
         assert_eq!(rendered(took, "a stranger", "Bortha", false), "A stranger took 4 berries from Bortha's storage");
         assert_eq!(rendered(took, "a stranger", "Bortha", true), "A stranger took 4 berries from your storage");
         assert_eq!(rendered("{a} gives in, guard down and hands raised", "a child", "", false), "A child gives in, guard down and hands raised");
-    }
-
-    #[test]
-    fn exp_id_cache_drops_dirty_observers_on_rollback_and_keeps_on_commit() {
-        let mut c = ExpIdCache::new();
-        c.sync_with(10, |_| true);
-        c.ids.insert(1, vec![1, 2, 3]);
-        c.ids.insert(2, vec![10]);
-        // Tx 20 mutates observer 1 with probe (1, 4), then commits.
-        c.sync_with(20, |_| true);
-        c.ids.get_mut(&1).unwrap().push(4);
-        c.dirty.insert(1);
-        c.probe = Some((1, 4));
-        // Tx 30 sees probe 4 exists -> observer 1 kept.
-        c.sync_with(30, |pid| pid == 4);
-        assert_eq!(c.ids.get(&1).map(|v| v.as_slice()), Some(&[1, 2, 3, 4][..]));
-        // Tx 30 mutates observer 1 with probe (1, 5) and rolls back.
-        c.ids.get_mut(&1).unwrap().push(5);
-        c.dirty.insert(1);
-        c.probe = Some((1, 5));
-        // Tx 40 sees probe 5 missing -> dirty observer 1 dropped, clean observer 2 kept.
-        c.sync_with(40, |_| false);
-        assert!(!c.ids.contains_key(&1));
-        assert_eq!(c.ids.get(&2).map(|v| v.as_slice()), Some(&[10][..]));
-        // Tx 40 mutates observer 2, then forgets observer 2 (clearing probe) -> tx 50 drops any remaining dirty observer safely.
-        c.ids.insert(3, vec![30]);
-        c.dirty.insert(3);
-        c.probe = Some((2, 99));
-        c.ids.remove(&2);
-        c.probe = None;
-        c.sync_with(50, |_| true);
-        assert!(!c.ids.contains_key(&3));
     }
 }

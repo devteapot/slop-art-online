@@ -1435,37 +1435,20 @@ pub fn show_doing(ctx: &ReducerContext, viewer: u32, who: Identity, body: u32, n
 /// A creature left a viewer's scene, or died: its copies in both tiers go.
 pub fn drop_copies(ctx: &ReducerContext, viewer: u32, who: Identity, body: u32) {
     let k = key(viewer, body);
-    let cs = copy_state(ctx, who);
-    if cs.public {
-        if ctx.db.seen_body_copy().count() > 0 {
-            ctx.db.seen_body_copy().viewer_body().delete((who, body));
-        }
+    if public_of(ctx, who) {
+        drop_public(ctx, who, body);
     } else {
-        if ctx.db.motion_seen().count() > 0 {
-            ctx.db.motion_seen().id().delete(k);
-        }
-        if ctx.db.motion_near().count() > 0 {
-            ctx.db.motion_near().id().delete(k);
-        }
+        ctx.db.motion_seen().id().delete(k);
+        ctx.db.motion_near().id().delete(k);
     }
-    if cs.fighters {
-        if ctx.db.seen_fighter_copy().count() > 0 {
-            ctx.db.seen_fighter_copy().id().delete(k);
-        }
+    if fighters_public(ctx, who) {
+        ctx.db.seen_fighter_copy().id().delete(k);
     } else {
-        if ctx.db.fighter_seen().count() > 0 {
-            ctx.db.fighter_seen().id().delete(k);
-        }
-        if ctx.db.fighter_near().count() > 0 {
-            ctx.db.fighter_near().id().delete(k);
-        }
+        ctx.db.fighter_seen().id().delete(k);
+        ctx.db.fighter_near().id().delete(k);
     }
-    if ctx.db.doing_seen().count() > 0 {
-        ctx.db.doing_seen().id().delete(k);
-    }
-    if ctx.db.doing_near().count() > 0 {
-        ctx.db.doing_near().id().delete(k);
-    }
+    ctx.db.doing_seen().id().delete(k);
+    ctx.db.doing_near().id().delete(k);
 }
 
 /// Whether viewer `who`'s fighter copies are in `seen_fighter_copy` (views step 3).

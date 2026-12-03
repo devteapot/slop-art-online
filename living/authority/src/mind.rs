@@ -863,9 +863,6 @@ pub fn mind_consolidated(ctx: &ReducerContext, actor: u32, upto: u64) -> Result<
     // were away (its window still holds only the last 400).
     if !crate::presence::played(ctx, actor) {
         let done: Vec<u64> = ctx.db.experience().observer().filter(actor).filter(|e| e.id <= upto).map(|e| e.id).collect();
-        if !done.is_empty() {
-            crate::perceive::forget_exp_cache(ctx, actor);
-        }
         for id in done {
             ctx.db.experience().id().delete(id);
         }

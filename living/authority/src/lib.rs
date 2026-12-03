@@ -329,12 +329,9 @@ fn rename_techniques(ctx: &ReducerContext) {
         let new = renamed(&k.technique).unwrap_or_default();
         if ctx.db.know_how().by_actor_technique().filter((k.actor, new.as_str())).next().is_some() {
             ctx.db.know_how().id().delete(k.id);
-            crate::perception::techniques_changed(ctx, Some(k.actor));
             crate::perception::answers_changed();
         } else {
-            let actor = k.actor;
             ctx.db.know_how().id().update(KnowHow { technique: new, ..k });
-            crate::perception::techniques_changed(ctx, Some(actor));
             crate::perception::answers_changed();
         }
         n += 1;
@@ -703,7 +700,6 @@ pub fn spawn_battle_sides(ctx: &ReducerContext, n: u32, sides: u32) -> Result<()
         let id = seed::spawn_creature(ctx, &format!("{}{}", letters[side], made / sides as u32 + 1), "person", ctx.database_identity(), false, p, now);
         common::inv_add(ctx, id as u64, "spear", 1);
         ctx.db.membership().insert(Membership { id: 0, community: ids[side], member: id, since_ms: now });
-        crate::perception::membership_changed(ctx, Some(id));
         // Block and dodge alternate within each side by the fighter's index in its side, so every
         // side gets an even mix (within one). By id parity, as `spawn_battle` does, consecutive
         // ids put one whole side on block and the other on dodge (docs/BATTLE_LAWS.md).
@@ -799,7 +795,6 @@ pub fn spawn_battle_sides_layout(ctx: &ReducerContext, n: u32, sides: u32, layou
             let id = seed::spawn_creature(ctx, &format!("{}{}", letters[side], j + 1), "person", ctx.database_identity(), false, p, now);
             common::inv_add(ctx, id as u64, "spear", 1);
             ctx.db.membership().insert(Membership { id: 0, community: ids[side], member: id, since_ms: now });
-        crate::perception::membership_changed(ctx, Some(id));
             let defend = if j % 2 == 0 { "dodge" } else { "block" };
             let graph = format!(
                 r#"{{"first":{{"label":"combat","children":[{{"if":{{"cond":{{"threatened":true}},"then":{{"do":{{"skill":"{defend}"}}}}}}}},{{"do":{{"skill":"attack","target":{{"nearest":{{"kind":"person","relation":"enemy"}}}}}}}}]}}}}"#
@@ -847,7 +842,6 @@ pub fn spawn_skirmish(ctx: &ReducerContext, n: u32, spacing: f32) -> Result<(), 
         common::inv_add(ctx, id as u64, "arrow", 40);
         common::learn(ctx, id, "wound_tending", "skirmish", now);
         ctx.db.membership().insert(Membership { id: 0, community: sides[side], member: id, since_ms: now });
-        crate::perception::membership_changed(ctx, Some(id));
         crate::perception::knowledge_changed(ctx, None);
         let graph = format!(
             r#"{{"first":{{"label":"combat","children":[
