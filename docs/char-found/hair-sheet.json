@@ -1,17 +1,17 @@
 {
-  "commit": "7c7f5c1d0bccc1fd009ca274abfe44e8dda0552d",
+  "commit": "270d55f2831ee0b7c6a3e59016e50beb02deacf8",
   "light_hour": 11,
   "inputs_sha256": {
-    "near/base.glb": "b1a716d2895e3f6ce94d871632d3a699acb1a2424e5c3a19edb9b1e93434cae7",
-    "near/woman.glb": "e43ddb3dea736076f7eefd8c84ee412fd981198119b3b5dc1d9c87a33c0e60a5",
-    "near/man.glb": "5bb737fd9906c4177fe998edfd37a719d997071e8c5e4cf95910439b305fa0f4",
-    "near/elder.glb": "9ea1f3b7f620999519b83151d76862123a8fd54a845b500ea14c4db4ee082075",
-    "near/child.glb": "25db0cf0c34cd72e0cb93dafed8fe943c1be646d68999a37ec8a3d87b6729065",
-    "far/base.glb": "05839c211f9f2beaba79007358d86f2f0b7c4b0c71f9eb7c76da9dd8dacfeed8",
-    "far/woman.glb": "ab3094155c0e73680b6bea9f8c2f4b833be98a3617ff5976e39ba18ca0623f8f",
-    "far/man.glb": "c03d27966d35c2757b5e14f75bed1cd0aeb286594e824ae50b39545b6db835d5",
-    "far/elder.glb": "1323fe432d73cd8101b72e04676b43a0dbbf7e9bfd5f5bd16f4316220c366dc7",
-    "far/child.glb": "286678f38d3928ccf80b224893023bae6ce0b5c7d42650c57200b215b0db47aa"
+    "near/base.glb": "610022205a57369d476e7c557c896d7e3e759faedf9217c4432d0e731510cd7a",
+    "near/woman.glb": "f6cef248753ecaa38f6906755e967a3250def6b318dff51605ad162bf29faf1d",
+    "near/man.glb": "73113b468d0f1cce431b57f7498dc60b36faff53ee04af657640f7d30a835d30",
+    "near/elder.glb": "ee721f1c549cc331301a4b0cb37a1c0da73b4942e39b6beb9652cf6aa8fa77b1",
+    "near/child.glb": "4f1e66f23f040bfca6e26b49e8c0d58ba7edd4dbbe7e5494306c7820e16d1295",
+    "far/base.glb": "19c5324a2a2b92c692eedc6f9a7ea7a0193920b1fb19c15c12c17d134331014f",
+    "far/woman.glb": "26ab962aaedd1b00abd51905fb937bc83e9c47c6e49cb9eb204f9fadd251cb36",
+    "far/man.glb": "68878f03cd992d6a1b4f7f73ee60ca6d2d38acf618870dcac8ba3fa02bb4e845",
+    "far/elder.glb": "041cd011c7fed7b33eeed10370bc80d7ed2aa3c4ef4e0be9d32b84869f20576e",
+    "far/child.glb": "076c60fa171a7256c1d6e35a9b1ce37e5892ec3865d7aa5cfc35d473d3ca3f91"
   },
   "extreme_frames": {
     "idle": {
@@ -50,9 +50,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         718,
-        220,
+        218,
         1070,
-        572
+        570
       ],
       "sheet_xy_px": [
         8,
@@ -87,10 +87,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        716,
-        171,
-        1068,
-        523
+        714,
+        152,
+        1066,
+        504
       ],
       "sheet_xy_px": [
         664,
@@ -126,9 +126,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         720,
-        716,
+        713,
         1072,
-        1068
+        1065
       ],
       "sheet_xy_px": [
         1320,
@@ -145,9 +145,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         772,
-        220,
+        218,
         1124,
-        572
+        570
       ],
       "sheet_xy_px": [
         8,
@@ -163,9 +163,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        761,
+        762,
         328,
-        1113,
+        1114,
         680
       ],
       "sheet_xy_px": [
@@ -183,9 +183,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         770,
-        171,
+        152,
         1122,
-        523
+        504
       ],
       "sheet_xy_px": [
         664,
@@ -201,9 +201,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        724,
+        722,
         302,
-        1076,
+        1074,
         654
       ],
       "sheet_xy_px": [
@@ -221,9 +221,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         762,
-        716,
+        713,
         1114,
-        1068
+        1065
       ],
       "sheet_xy_px": [
         1320,
@@ -240,9 +240,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         660,
-        222,
+        220,
         1280,
-        842
+        840
       ],
       "sheet_xy_px": [
         8,
@@ -258,9 +258,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        648,
+        650,
         330,
-        1268,
+        1270,
         950
       ],
       "sheet_xy_px": [
@@ -277,10 +277,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        657,
-        173,
-        1277,
-        793
+        658,
+        153,
+        1278,
+        773
       ],
       "sheet_xy_px": [
         664,
@@ -296,9 +296,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        601,
+        600,
         302,
-        1221,
+        1220,
         922
       ],
       "sheet_xy_px": [
@@ -315,10 +315,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        648,
-        718,
-        1268,
-        1338
+        650,
+        714,
+        1270,
+        1334
       ],
       "sheet_xy_px": [
         1320,
@@ -335,9 +335,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         657,
-        224,
+        223,
         1277,
-        844
+        843
       ],
       "sheet_xy_px": [
         8,
@@ -353,9 +353,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        642,
+        643,
         333,
-        1262,
+        1263,
         953
       ],
       "sheet_xy_px": [
@@ -373,9 +373,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         654,
-        174,
+        153,
         1274,
-        794
+        773
       ],
       "sheet_xy_px": [
         664,
@@ -411,9 +411,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         648,
-        719,
+        717,
         1268,
-        1339
+        1337
       ],
       "sheet_xy_px": [
         1320,
@@ -430,9 +430,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         633,
-        237,
+        236,
         1253,
-        857
+        856
       ],
       "sheet_xy_px": [
         8,
@@ -467,10 +467,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        630,
-        190,
-        1250,
-        810
+        633,
+        177,
+        1253,
+        797
       ],
       "sheet_xy_px": [
         664,
@@ -486,9 +486,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        578,
+        575,
         325,
-        1198,
+        1195,
         945
       ],
       "sheet_xy_px": [
@@ -505,10 +505,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        628,
-        725,
-        1248,
-        1345
+        630,
+        723,
+        1250,
+        1343
       ],
       "sheet_xy_px": [
         1320,
@@ -525,9 +525,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         584,
-        266,
+        264,
         1204,
-        886
+        884
       ],
       "sheet_xy_px": [
         8,
@@ -562,10 +562,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        578,
-        219,
-        1198,
-        839
+        580,
+        204,
+        1200,
+        824
       ],
       "sheet_xy_px": [
         664,
@@ -581,9 +581,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        532,
+        530,
         351,
-        1152,
+        1150,
         971
       ],
       "sheet_xy_px": [
@@ -600,10 +600,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        593,
-        743,
-        1213,
-        1363
+        594,
+        739,
+        1214,
+        1359
       ],
       "sheet_xy_px": [
         1320,
@@ -620,9 +620,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         586,
-        217,
+        215,
         1206,
-        837
+        835
       ],
       "sheet_xy_px": [
         8,
@@ -638,9 +638,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        580,
+        582,
         327,
-        1200,
+        1202,
         947
       ],
       "sheet_xy_px": [
@@ -657,10 +657,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        584,
-        169,
-        1204,
-        789
+        574,
+        161,
+        1194,
+        781
       ],
       "sheet_xy_px": [
         664,
@@ -696,9 +696,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         589,
-        714,
+        711,
         1209,
-        1334
+        1331
       ],
       "sheet_xy_px": [
         1320,
@@ -714,10 +714,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        627,
-        224,
-        1247,
-        844
+        626,
+        223,
+        1246,
+        843
       ],
       "sheet_xy_px": [
         8,
@@ -733,9 +733,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        617,
+        618,
         333,
-        1237,
+        1238,
         953
       ],
       "sheet_xy_px": [
@@ -752,10 +752,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        630,
-        174,
-        1250,
-        794
+        621,
+        152,
+        1241,
+        772
       ],
       "sheet_xy_px": [
         664,
@@ -771,9 +771,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        598,
+        596,
         301,
-        1218,
+        1216,
         921
       ],
       "sheet_xy_px": [
@@ -791,9 +791,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         624,
-        719,
+        717,
         1244,
-        1339
+        1337
       ],
       "sheet_xy_px": [
         1320,
@@ -810,9 +810,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         748,
-        202,
+        200,
         1100,
-        554
+        552
       ],
       "sheet_xy_px": [
         8,
@@ -828,9 +828,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        740,
+        742,
         313,
-        1092,
+        1094,
         665
       ],
       "sheet_xy_px": [
@@ -847,10 +847,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        749,
-        153,
-        1101,
-        505
+        744,
+        147,
+        1096,
+        499
       ],
       "sheet_xy_px": [
         664,
@@ -866,9 +866,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        719,
+        716,
         296,
-        1071,
+        1068,
         648
       ],
       "sheet_xy_px": [
@@ -885,10 +885,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        744,
-        704,
-        1096,
-        1056
+        742,
+        701,
+        1094,
+        1053
       ],
       "sheet_xy_px": [
         1320,
@@ -905,9 +905,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         752,
-        202,
+        200,
         1104,
-        554
+        552
       ],
       "sheet_xy_px": [
         8,
@@ -923,9 +923,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        744,
+        747,
         313,
-        1096,
+        1099,
         665
       ],
       "sheet_xy_px": [
@@ -942,10 +942,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        751,
-        153,
-        1103,
-        505
+        743,
+        146,
+        1095,
+        498
       ],
       "sheet_xy_px": [
         664,
@@ -961,9 +961,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        718,
+        716,
         296,
-        1070,
+        1068,
         648
       ],
       "sheet_xy_px": [
@@ -981,9 +981,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         746,
-        704,
+        701,
         1098,
-        1056
+        1053
       ],
       "sheet_xy_px": [
         1320,
@@ -1000,9 +1000,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         772,
-        220,
+        218,
         1124,
-        572
+        570
       ],
       "sheet_xy_px": [
         8,
@@ -1018,9 +1018,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        760,
+        762,
         330,
-        1112,
+        1114,
         682
       ],
       "sheet_xy_px": [
@@ -1037,10 +1037,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        770,
-        171,
-        1122,
-        523
+        766,
+        155,
+        1118,
+        507
       ],
       "sheet_xy_px": [
         664,
@@ -1056,9 +1056,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        726,
+        723,
         303,
-        1078,
+        1075,
         655
       ],
       "sheet_xy_px": [
@@ -1076,9 +1076,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         762,
-        716,
+        713,
         1114,
-        1068
+        1065
       ],
       "sheet_xy_px": [
         1320,
@@ -1095,9 +1095,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         584,
-        266,
+        264,
         1204,
-        886
+        884
       ],
       "sheet_xy_px": [
         8,
@@ -1113,9 +1113,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        581,
+        580,
         374,
-        1201,
+        1200,
         994
       ],
       "sheet_xy_px": [
@@ -1132,10 +1132,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        579,
-        219,
-        1199,
-        839
+        580,
+        207,
+        1200,
+        827
       ],
       "sheet_xy_px": [
         664,
@@ -1151,9 +1151,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        533,
+        530,
         353,
-        1153,
+        1150,
         973
       ],
       "sheet_xy_px": [
@@ -1170,10 +1170,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        593,
-        743,
-        1213,
-        1363
+        594,
+        739,
+        1214,
+        1359
       ],
       "sheet_xy_px": [
         1320,
@@ -1190,9 +1190,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         626,
-        224,
+        222,
         1246,
-        844
+        842
       ],
       "sheet_xy_px": [
         8,
@@ -1227,10 +1227,10 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        630,
-        174,
-        1250,
-        794
+        620,
+        154,
+        1240,
+        774
       ],
       "sheet_xy_px": [
         664,
@@ -1246,9 +1246,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.74,
       "crop_px": [
-        598,
+        596,
         301,
-        1218,
+        1216,
         921
       ],
       "sheet_xy_px": [
@@ -1266,9 +1266,9 @@
       "tile_metres": 0.74,
       "crop_px": [
         624,
-        720,
+        717,
         1244,
-        1340
+        1337
       ],
       "sheet_xy_px": [
         1320,
@@ -1305,15 +1305,15 @@
       "shot": "idle@1/three-quarter",
       "head_py": [
         "--hair",
-        "bob"
+        "tail"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        771,
+        760,
         220,
-        1123,
+        1112,
         572
       ],
       "sheet_xy_px": [
@@ -1328,15 +1328,15 @@
       "shot": "idle@1/three-quarter",
       "head_py": [
         "--hair",
-        "tail"
+        "long"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        762,
+        769,
         220,
-        1114,
+        1121,
         572
       ],
       "sheet_xy_px": [
@@ -1345,22 +1345,22 @@
       ]
     },
     {
-      "mix": "elder",
+      "mix": "base",
       "view": "three-quarter",
       "level": "near",
       "shot": "idle@1/three-quarter",
       "head_py": [
-        "--hair-set",
-        "bald=0"
+        "--hair",
+        "spiky"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        746,
-        297,
-        1098,
-        649
+        772,
+        213,
+        1124,
+        565
       ],
       "sheet_xy_px": [
         992,
@@ -1368,22 +1368,22 @@
       ]
     },
     {
-      "mix": "elder",
+      "mix": "base",
       "view": "three-quarter",
       "level": "near",
       "shot": "idle@1/three-quarter",
       "head_py": [
-        "--hair-set",
-        "bald=0.5,recede=0.3"
+        "--hair",
+        "mop"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        746,
-        302,
-        1098,
-        654
+        772,
+        217,
+        1124,
+        569
       ],
       "sheet_xy_px": [
         1320,
@@ -1420,15 +1420,15 @@
       "shot": "idle@1/135:0",
       "head_py": [
         "--hair",
-        "bob"
+        "tail"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        771,
+        766,
         220,
-        1123,
+        1118,
         572
       ],
       "sheet_xy_px": [
@@ -1443,20 +1443,181 @@
       "shot": "idle@1/135:0",
       "head_py": [
         "--hair",
+        "long"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        770,
+        220,
+        1122,
+        572
+      ],
+      "sheet_xy_px": [
+        664,
+        5150
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "spiky"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        773,
+        213,
+        1125,
+        565
+      ],
+      "sheet_xy_px": [
+        992,
+        5150
+      ]
+    },
+    {
+      "mix": "base",
+      "view": "back three-quarter",
+      "level": "near",
+      "shot": "idle@1/135:0",
+      "head_py": [
+        "--hair",
+        "mop"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        217,
+        1124,
+        569
+      ],
+      "sheet_xy_px": [
+        1320,
+        5150
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair-set",
+        "bald=0"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        747,
+        297,
+        1099,
+        649
+      ],
+      "sheet_xy_px": [
+        8,
+        5504
+      ]
+    },
+    {
+      "mix": "elder",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair-set",
+        "bald=0.5,recede=0.3"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        747,
+        302,
+        1099,
+        654
+      ],
+      "sheet_xy_px": [
+        336,
+        5504
+      ]
+    },
+    {
+      "mix": "woman",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "long"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        765,
+        328,
+        1117,
+        680
+      ],
+      "sheet_xy_px": [
+        664,
+        5504
+      ]
+    },
+    {
+      "mix": "man",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
+        "short"
+      ],
+      "drawn_as": "clip",
+      "capture_px_per_m": 837.2092895507812,
+      "tile_metres": 0.42,
+      "crop_px": [
+        772,
+        171,
+        1124,
+        523
+      ],
+      "sheet_xy_px": [
+        992,
+        5504
+      ]
+    },
+    {
+      "mix": "child",
+      "view": "three-quarter",
+      "level": "near",
+      "shot": "idle@1/three-quarter",
+      "head_py": [
+        "--hair",
         "tail"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        764,
-        220,
-        1116,
-        572
+        754,
+        716,
+        1106,
+        1068
       ],
       "sheet_xy_px": [
-        664,
-        5150
+        1320,
+        5504
       ]
     },
     {
@@ -1478,8 +1639,8 @@
         648
       ],
       "sheet_xy_px": [
-        992,
-        5150
+        8,
+        5858
       ]
     },
     {
@@ -1501,18 +1662,18 @@
         654
       ],
       "sheet_xy_px": [
-        1320,
-        5150
+        336,
+        5858
       ]
     },
     {
       "mix": "woman",
-      "view": "three-quarter",
+      "view": "back three-quarter",
       "level": "near",
-      "shot": "idle@1/three-quarter",
+      "shot": "idle@1/135:0",
       "head_py": [
         "--hair",
-        "bob"
+        "long"
       ],
       "drawn_as": "clip",
       "capture_px_per_m": 837.2092895507812,
@@ -1524,15 +1685,15 @@
         680
       ],
       "sheet_xy_px": [
-        8,
-        5504
+        664,
+        5858
       ]
     },
     {
-      "mix": "woman",
-      "view": "three-quarter",
+      "mix": "man",
+      "view": "back three-quarter",
       "level": "near",
-      "shot": "idle@1/three-quarter",
+      "shot": "idle@1/135:0",
       "head_py": [
         "--hair",
         "short"
@@ -1542,170 +1703,9 @@
       "tile_metres": 0.42,
       "crop_px": [
         770,
-        328,
+        171,
         1122,
-        680
-      ],
-      "sheet_xy_px": [
-        336,
-        5504
-      ]
-    },
-    {
-      "mix": "man",
-      "view": "three-quarter",
-      "level": "near",
-      "shot": "idle@1/three-quarter",
-      "head_py": [
-        "--hair",
-        "bob"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        772,
-        171,
-        1124,
         523
-      ],
-      "sheet_xy_px": [
-        664,
-        5504
-      ]
-    },
-    {
-      "mix": "child",
-      "view": "three-quarter",
-      "level": "near",
-      "shot": "idle@1/three-quarter",
-      "head_py": [
-        "--hair",
-        "bob"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        761,
-        716,
-        1113,
-        1068
-      ],
-      "sheet_xy_px": [
-        992,
-        5504
-      ]
-    },
-    {
-      "mix": "child",
-      "view": "three-quarter",
-      "level": "near",
-      "shot": "idle@1/three-quarter",
-      "head_py": [
-        "--hair",
-        "tail"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        755,
-        716,
-        1107,
-        1068
-      ],
-      "sheet_xy_px": [
-        1320,
-        5504
-      ]
-    },
-    {
-      "mix": "woman",
-      "view": "back three-quarter",
-      "level": "near",
-      "shot": "idle@1/135:0",
-      "head_py": [
-        "--hair",
-        "bob"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        767,
-        328,
-        1119,
-        680
-      ],
-      "sheet_xy_px": [
-        8,
-        5858
-      ]
-    },
-    {
-      "mix": "woman",
-      "view": "back three-quarter",
-      "level": "near",
-      "shot": "idle@1/135:0",
-      "head_py": [
-        "--hair",
-        "short"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        768,
-        328,
-        1120,
-        680
-      ],
-      "sheet_xy_px": [
-        336,
-        5858
-      ]
-    },
-    {
-      "mix": "man",
-      "view": "back three-quarter",
-      "level": "near",
-      "shot": "idle@1/135:0",
-      "head_py": [
-        "--hair",
-        "bob"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        769,
-        171,
-        1121,
-        523
-      ],
-      "sheet_xy_px": [
-        664,
-        5858
-      ]
-    },
-    {
-      "mix": "child",
-      "view": "back three-quarter",
-      "level": "near",
-      "shot": "idle@1/135:0",
-      "head_py": [
-        "--hair",
-        "bob"
-      ],
-      "drawn_as": "clip",
-      "capture_px_per_m": 837.2092895507812,
-      "tile_metres": 0.42,
-      "crop_px": [
-        760,
-        716,
-        1112,
-        1068
       ],
       "sheet_xy_px": [
         992,
@@ -1725,9 +1725,9 @@
       "capture_px_per_m": 837.2092895507812,
       "tile_metres": 0.42,
       "crop_px": [
-        754,
+        752,
         716,
-        1106,
+        1104,
         1068
       ],
       "sheet_xy_px": [
