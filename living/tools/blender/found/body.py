@@ -205,10 +205,12 @@ def generate(args):
     anchors = {}
     if args.outfit != "none":
         faces, anchors = pattern(faces, args.outfit)
+        if args.outfit == "tunic":
+            MATERIALS["overcloth"] = {"madder":"#824747","woad":"#35586c","moss":"#4a6146"}[args.palette]
         MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}
-    faces = [([ids[k] for k in face], "band" if face[0][:2] == ("T", 2) else m) for face, m in faces]
+    faces = [([ids[k] for k in face], "band" if args.outfit == "none" and face[0][:2] == ("T", 2) else m) for face, m in faces]
 
     def coords(params):
         verts = full(params, joints)
