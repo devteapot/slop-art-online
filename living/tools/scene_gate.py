@@ -114,7 +114,11 @@ LIVING_GATE_PASSES (the recorded render passes' cache; default
 ~/slop-mq/render-passes.json when ~/slop-mq exists), LIVING_GATE_PASSES_BRANCH (render-passes),
 LIVING_GATE_SMOKE_ASSETS (render-smoke's cache; default ~/.cache/slop-render-smoke),
 LIVING_GATE_LOAD_WARN (the 1-minute load average over which a render or render-smoke run is
-warned about, at its start or end; default 8).
+warned about, at its start or end; default 8), LIVING_GATE_RENDER_LOCK (opt-in exclusive render
+lock around the render group only: a lock file path, or 1 to use SLOP_RENDER_LOCK /
+~/.local/state/slop-build/render.lock; unset or 0 disables it; touches <lock>.pending while
+waiting so shared holders queue behind it; callers must not also wrap scene_gate.py in flock -x
+on the same lock or it deadlocks).
 State: ~/.local/state/slop-merge/scene-gate/.
 Exit: 0 passed, skipped, or scenes failed only where main fails too; 1 genesis failed, or a
 scene failed only on the branch (or could not be judged on main), or render cases needed here
@@ -123,6 +127,7 @@ No case uses Neo4j (the minds cases run LIVING_NEO4J=off). It never touches a da
 verify-gate-<this run>-*: not the paid verify-trial-* batches, nor sao-living_*.
 """
 import concurrent.futures
+from contextlib import contextmanager
 import datetime
 import fnmatch
 import json
@@ -570,6 +575,73 @@ _GLOBS = {}
 
 def glob_match(path, globs):
     return any((_GLOBS.get(g) or _GLOBS.setdefault(g, glob_re(g))).match(path) for g in globs)
+
+
+def render_lock_path(env=None):
+    """Opt-in render lock path from LIVING_GATE_RENDER_LOCK: a path, or '1' to use SLOP_RENDER_LOCK
+    (default ~/.local/state/slop-build/render.lock). Unset, empty or '0' disables locking."""
+    env = os.environ if env is None else env
+    val = (env.get("LIVING_GATE_RENDER_LOCK") or "").strip()
+    if not val or val == "0":
+        return None
+    if val == "1":
+        return Path(env.get("SLOP_RENDER_LOCK") or HOME / ".local/state/slop-build/render.lock")
+    return Path(val)
+
+
+def render_pending_path(lock):
+    """The pending marker beside a render lock (<stem>.pending, matching render_shared.sh)."""
+    name = str(lock)
+    return Path((name[:-5] if name.endswith(".lock") else name) + ".pending")
+
+
+@contextmanager
+def render_lock_exclusive(env=None, tag=""):
+    """Hold the render lock exclusively around the render group when opted in via
+    LIVING_GATE_RENDER_LOCK. Protocol (shared with render_shared.sh and
+    living/tools/blender/found/render_lock.py):
+    1. touch render.pending beside the lock so new shared holders queue behind us;
+    2. flock exclusive on render.lock, logging a line when waiting;
+    3. remove render.pending once acquired;
+    4. yield for the render group's cases only;
+    5. release the lock (and ensure render.pending is gone) on return, failure or exception.
+    """
+    lock = render_lock_path(env)
+    if lock is None:
+        yield
+        return
+    import fcntl
+    pending = render_pending_path(lock)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    pending_created = False
+    fd = None
+    try:
+        pending.touch()
+        pending_created = True
+        fd = os.open(lock, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            label = f" ({tag})" if tag else ""
+            say(f"render{label}: waiting for in-flight render work ({lock})")
+            start = time.monotonic()
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            waited = time.monotonic() - start
+            say(f"render{label}: acquired render lock after {waited:.0f} s")
+        try:
+            pending.unlink()
+        except FileNotFoundError:
+            pass
+        pending_created = False
+        yield
+    finally:
+        if pending_created:
+            try:
+                pending.unlink()
+            except FileNotFoundError:
+                pass
+        if fd is not None:
+            os.close(fd)
 
 
 # The host's 1-minute load average at the start and end of each render group and render-smoke
@@ -1463,11 +1535,12 @@ class Runner:
             env = self.render_env()
             uv = shutil.which("uv")
             check = [uv, "run", "--no-project", "--with", "pillow", "--with", "numpy", "python"] if uv else [sys.executable]
-            start = load1()
-            try:
-                self.render_seeds(root, cases, tag, t0, res, log, env, check)
-            finally:
-                self.note_load("render", tag, start)
+            with render_lock_exclusive(self.env, tag):
+                start = load1()
+                try:
+                    self.render_seeds(root, cases, tag, t0, res, log, env, check)
+                finally:
+                    self.note_load("render", tag, start)
             return res
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             return {c: (False, f"render setup: {e}", time.time() - t0) for c in cases}
