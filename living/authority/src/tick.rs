@@ -411,6 +411,7 @@ fn spoil(ctx: &ReducerContext, now: u64) {
 fn grew(ctx: &ReducerContext, c: &Character, stage: u8, now: u64) {
     let Some(mut row) = ctx.db.character().id().find(c.id) else { return };
     row.stage = stage;
+    common::invalidate_char_brief(ctx, c.id);
     ctx.db.character().id().update(row);
     // Players who see them see a new stage ("a child", "an old stranger").
     crate::perception::character_changed(c.id);
@@ -526,6 +527,7 @@ fn housekeeping_body(ctx: &ReducerContext) -> Result<(), String> {
     let _timer = common::span("housekeeping");
     common::report_scenes();
     crate::perception::report_answers(ctx);
+    common::report_tick_caches(ctx);
     crate::perception::report_kept(ctx);
     common::report_diag();
     crate::town::refresh_weather(ctx, now);

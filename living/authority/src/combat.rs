@@ -45,6 +45,16 @@ thread_local! {
     /// it holds for it alone: if it failed, its rows were rolled back, and module memory is not
     /// (docs/PERCEPTION.md, "Module memory and rollback"), so the next transaction reads again.
     static HUMANS_CHANGED: std::cell::Cell<i64> = const { std::cell::Cell::new(i64::MIN) };
+    /// Character currently mid-`act::die` (between `character.alive = false` and `remove_human`,
+    /// where `combat::died` still queries `human(ctx, id)` to flush/forget the dying viewer).
+    /// Keyed by transaction stamp so a failed death never leaks across transactions.
+    static DYING_HUMAN: std::cell::Cell<(i64, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Mark `id` as entering `act::die` so `regard_cache_check` knows `HUMANS` intentionally retains
+/// `id` until `combat::died` calls `remove_human`.
+pub(crate) fn begin_death(ctx: &ReducerContext, id: u32) {
+    DYING_HUMAN.with(|d| d.set((common::stamp(ctx), id)));
 }
 
 /// Who is a player changed in this transaction (a join, a death, a hand-over).
@@ -53,11 +63,66 @@ pub fn invalidate_humans(ctx: &ReducerContext) {
     HUMANS_CHANGED.with(|c| c.set(common::stamp(ctx)));
 }
 
+/// Remove a dying character from the cached living-humans map in place while still marking the
+/// transaction dirty (`HUMANS_CHANGED = now`), so rollback safety across transactions is preserved
+/// without forcing a full living-character scan inside the same death tick.
+fn remove_human(ctx: &ReducerContext, id: u32) {
+    let now = common::stamp(ctx);
+    DYING_HUMAN.with(|d| {
+        if d.get().1 == id {
+            d.set((0, 0));
+        }
+    });
+    let prev_changed = HUMANS_CHANGED.with(|c| c.replace(now));
+    HUMANS.with(|h| remove_human_entry(&mut h.borrow_mut(), prev_changed, now, id));
+    if common::laws(ctx).regard_cache_check {
+        let db = ctx.database_identity();
+        let admin = common::world(ctx).admin;
+        let fresh: HashMap<u32, Identity> = ctx
+            .db
+            .character()
+            .alive()
+            .filter(true)
+            .filter(|c| !c.ai && c.controller != db && c.controller != admin)
+            .map(|c| (c.id, c.controller))
+            .collect();
+        let cached = HUMANS.with(|h| h.borrow().as_ref().map(|(_, m)| m.clone()));
+        if let Some(cached) = cached {
+            let ok = cached == fresh;
+            common::note_cache_check(common::CacheKind::Humans, ok);
+            if !ok {
+                log::error!("tick cache check: HUMANS(after remove_human={id}) cached len={} != fresh len={}", cached.len(), fresh.len());
+            }
+        }
+    }
+}
+
+fn remove_human_entry(h: &mut Option<(i64, HashMap<u32, Identity>)>, prev_changed: i64, now: i64, id: u32) {
+    if h.as_ref().is_some_and(|(read, _)| *read == prev_changed && *read != now) {
+        *h = None;
+        return;
+    }
+    if let Some((read, map)) = h.as_mut() {
+        map.remove(&id);
+        *read = now;
+    }
+}
+
+/// Character id of a player-equivalent viewer given their identity (`perception::gone`), without
+/// cloning the whole `viewers` map on every death.
+pub fn viewer_id_by_identity(ctx: &ReducerContext, who: Identity) -> Option<u32> {
+    human(ctx, 0);
+    if let Some(id) = HUMANS.with(|h| h.borrow().as_ref().and_then(|(_, m)| m.iter().find(|(_, v)| **v == who).map(|(id, _)| *id))) {
+        return Some(id);
+    }
+    crate::delegation::viewers(ctx).into_iter().find(|(_, v)| *v == who).map(|(id, _)| id)
+}
+
 /// The player of character `id`, if a person controls it (alive, not a mind's).
 pub fn human(ctx: &ReducerContext, id: u32) -> Option<Identity> {
     let now = common::stamp(ctx);
     let changed = HUMANS_CHANGED.with(|c| c.get());
-    HUMANS.with(|h| {
+    let out = HUMANS.with(|h| {
         let mut h = h.borrow_mut();
         if h.as_ref().is_some_and(|(read, _)| *read == changed && *read != now) {
             *h = None;
@@ -72,7 +137,21 @@ pub fn human(ctx: &ReducerContext, id: u32) -> Option<Identity> {
             (now, ctx.db.character().alive().filter(true).filter(|c| !c.ai && c.controller != db && c.controller != admin).map(|c| (c.id, c.controller)).collect())
         });
         map.get(&id).copied()
-    })
+    });
+    if id != 0 && common::laws(ctx).regard_cache_check {
+        let mid_death = DYING_HUMAN.with(|d| d.get() == (now, id));
+        if !mid_death {
+            let db = ctx.database_identity();
+            let admin = common::world(ctx).admin;
+            let fresh = ctx.db.character().id().find(id).filter(|c| c.alive && !c.ai && c.controller != db && c.controller != admin).map(|c| c.controller);
+            let ok = out == fresh;
+            common::note_cache_check(common::CacheKind::Humans, ok);
+            if !ok {
+                log::error!("tick cache check: HUMANS(id={id}) cached {out:?} != fresh {fresh:?}");
+            }
+        }
+    }
+    out
 }
 
 /// Who perceives as a player for character `id`: its person, else the identity of a live body
@@ -753,36 +832,64 @@ fn strike(ctx: &ReducerContext, m: &Missile, victim: u32, at: (f32, f32), now: u
 pub fn died(ctx: &ReducerContext, id: u32, killer: u32, at: (f32, f32), now: u64, unseen: bool, sight: Option<&crate::perceive::DeathWitnesses>) {
     let _detail = common::detail_span("combat.died");
     show_with_onlookers(ctx, now, Seen { kind: seen::DEATH, actor: id, target: killer, at, far_target: unseen, ..Default::default() }, sight.and_then(|s| s.human_onlookers.as_deref()));
-    if human(ctx, id).is_some() {
+    let dead_viewer = human(ctx, id);
+    if let Some(viewer) = dead_viewer {
+        let feed_on = common::laws(ctx).combat_feed_on;
+        let emit_witness = |cid: u32, cpos: (f32, f32)| {
+            let row = ctx.db.combat_seen().insert(CombatSeen {
+                id: 0,
+                viewer,
+                expires_ms: now + DEATH_SEEN_MS,
+                at_ms: now,
+                kind: seen::WITNESS,
+                actor: cid,
+                target: id,
+                skill: 0,
+                x: cpos.0,
+                y: cpos.1,
+                dx: 0.0,
+                dy: 0.0,
+                amount: 0.0,
+                ms: 0,
+                note: String::new(),
+            });
+            if feed_on {
+                ctx.db.combat_feed().insert(CombatFeed::of(&row));
+            }
+            crate::frame::fed(id, viewer, now + DEATH_SEEN_MS, row.id);
+        };
         if let Some(all) = sight.and_then(|s| s.all_witnesses.as_deref()) {
             for &(cid, cpos) in all {
-                show_to(ctx, id, now, Seen { kind: seen::WITNESS, actor: cid, target: id, at: cpos, ..Default::default() });
+                emit_witness(cid, cpos);
             }
         } else {
             common::diag(|| "sight:death_scan", 1);
             let w = common::world(ctx);
             let r = crate::perception::widest_sight(ctx, &w, now);
             let map = common::map(ctx);
+            let senses_reader = common::SensesReader::new(ctx, &w, now);
             let mut target_glow: Option<f32> = None;
             for c in common::creatures_near(ctx, at, r, now) {
-                if c.id == id || !crate::perception::in_sight_with_glow(ctx, &map, c.id, c.pos, c.facing, id, at, c.dist, &w, now, &mut target_glow) {
+                if c.id == id || !crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, c.id, c.pos, c.facing, id, at, c.dist, &w, now, &mut target_glow) {
                     continue;
                 }
-                show_to(ctx, id, now, Seen { kind: seen::WITNESS, actor: c.id, target: id, at: c.pos, ..Default::default() });
+                emit_witness(c.id, c.pos);
             }
         }
     }
     ctx.db.fighter().id().delete(id);
     crate::frame::fought(id);
     ctx.db.readiness().id().delete(id);
-    for m in ctx.db.missile().iter().filter(|m| m.owner == id).map(|m| m.id).collect::<Vec<_>>() {
-        ctx.db.missile().id().delete(m);
+    if ctx.db.missile().count() > 0 {
+        for m in ctx.db.missile().iter().filter(|m| m.owner == id).map(|m| m.id).collect::<Vec<_>>() {
+            ctx.db.missile().id().delete(m);
+        }
     }
-    if let Some(viewer) = human(ctx, id) {
+    if let Some(viewer) = dead_viewer {
         crate::perception::forget(ctx, id, viewer);
     }
     crate::perception::gone(ctx, id);
-    invalidate_humans(ctx);
+    remove_human(ctx, id);
 }
 
 // ---- the rules' numbers for clients ------------------------------------------------------
@@ -994,5 +1101,20 @@ mod committed_tests {
         assert!(!committed(&sc, &act("dodge", 0)) && committed(&sc, &act("jump", 0)));
         assert!(held_by(&sc, &act("dodge", 0), "block").is_ok() && held_by(&sc, &act("dodge", 0), "wait").is_ok());
         assert!(held_by(&sc, &act("jump", 0), "block").is_err());
+    }
+
+    #[test]
+    fn remove_human_drops_stale_map_after_prior_dirty_tx_rollback() {
+        let mut map = super::HashMap::new();
+        map.insert(5, super::Identity::from_byte_array([5; 32]));
+        map.insert(6, super::Identity::from_byte_array([6; 32]));
+        let mut h = Some((10, map));
+        // Tx 20 removes 5 in place (dirty at 20), then rolls back.
+        super::remove_human_entry(&mut h, 0, 20, 5);
+        assert_eq!(h.as_ref().map(|(r, m)| (*r, m.contains_key(&5), m.contains_key(&6))), Some((20, false, true)));
+        // Tx 30 removes 6 before reading; prior dirty tx 20 != 30 must clear the map instead of
+        // carrying over rolled-back removal of 5.
+        super::remove_human_entry(&mut h, 20, 30, 6);
+        assert!(h.is_none());
     }
 }

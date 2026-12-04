@@ -910,6 +910,7 @@ pub fn communities(ctx: &ReducerContext, now: u64) {
         for id in ids {
             if ctx.db.membership().member().find(id).is_none() {
                 ctx.db.membership().insert(Membership { id: 0, community: c.id, member: id, since_ms: now });
+                crate::perception::membership_changed(ctx, Some(id));
                 crate::perception::knowledge_changed(ctx, None);
             }
         }
@@ -1375,6 +1376,8 @@ pub fn spawn_sexed(ctx: &ReducerContext, name: &str, kind: &str, controller: Ide
         },
     });
     let id = c.id;
+    common::invalidate_char_brief(ctx, id);
+    crate::perception::coparents_changed(ctx, parents.0, parents.1);
     if kind == "person" {
         crate::sex::give(ctx, id, sex);
     }
@@ -2014,6 +2017,7 @@ fn town(ctx: &ReducerContext, map: &living_rules::map::Map, t: &SeedTown, layout
     }
     for id in &ids {
         ctx.db.membership().insert(Membership { id: 0, community: c.id, member: *id, since_ms: now });
+        crate::perception::membership_changed(ctx, Some(*id));
         crate::perception::knowledge_changed(ctx, None);
     }
     let what = if t.walled { format!("{} stands walled at ({:.0}, {:.0}) with {} people and {} gates", t.name, center.0, center.1, ids.len(), layout.gates.len()) } else { format!("the village of {} lies at ({:.0}, {:.0}) with {} people", t.name, center.0, center.1, ids.len()) };
@@ -2265,6 +2269,7 @@ fn settle_authored(ctx: &ReducerContext, s: &Seed, authored: &[(String, u32)], n
                 let late = want.0 != 0 && want.1 != 0 && (ch.parent_a == 0 || ch.parent_b == 0);
                 (ch.parent_a, ch.parent_b) = want;
                 ctx.db.character().id().update(ch);
+                crate::perception::coparents_changed(ctx, want.0, want.1);
                 crate::perception::answers_changed();
                 if late {
                     let mut u = || rng(ctx).gen::<f32>();

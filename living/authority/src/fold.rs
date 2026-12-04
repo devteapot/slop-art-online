@@ -60,22 +60,25 @@ pub fn blow(ctx: &ReducerContext, now: u64, attacker: u32, victim: u32, outcome:
     let w = common::world(ctx);
     let map = common::map(ctx);
     let r = crate::perception::widest_sight(ctx, &w, now);
+    let senses_reader = common::SensesReader::new(ctx, &w, now);
     let seen_by = if missile.is_some() { victim } else { attacker };
     let mut target_glow: Option<f32> = None;
     let dead_is_human = fell && crate::combat::human(ctx, victim).is_some();
     let mut onlookers = Vec::new();
     let mut death_cands = Vec::new();
-    for near in common::creatures_near(ctx, at, r, now) {
+    let near_all = common::creatures_near(ctx, at, r, now);
+    let all_bodies_current = !common::any_body_written(now);
+    for near in near_all {
         if near.id == victim {
             continue;
         }
-        let Some(c) = ctx.db.character().id().find(near.id) else {
+        let Some(brief) = common::char_brief(ctx, near.id) else {
             if dead_is_human {
                 death_cands.push(crate::perceive::DeathCand::InstinctOnly(near));
             }
             continue;
         };
-        if common::instinct_only(ctx, &c) {
+        if brief.instinct_only {
             if dead_is_human {
                 death_cands.push(crate::perceive::DeathCand::InstinctOnly(near));
             }
@@ -83,30 +86,42 @@ pub fn blow(ctx: &ReducerContext, now: u64, attacker: u32, victim: u32, outcome:
         }
         if near.id == attacker {
             if fell {
-                death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+                if let Some(c) = ctx.db.character().id().find(near.id) {
+                    death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+                }
             }
             continue;
         }
         // As `perceive::percept_seen`: only minds and players read it.
-        if !c.alive || c.stage == 0 {
+        if !brief.alive || brief.stage == 0 {
             if fell {
-                death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+                if let Some(c) = ctx.db.character().id().find(near.id) {
+                    death_cands.push(crate::perceive::DeathCand::Untested { ch: c, near });
+                }
             }
             continue;
         }
-        let Some((eye, heading)) = crate::perceive::eye_heading(ctx, &near, now) else { continue };
+        let Some((eye, heading)) = (if all_bodies_current {
+            Some((near.pos, near.facing))
+        } else {
+            crate::perceive::eye_heading(ctx, &near, now)
+        }) else {
+            continue;
+        };
         // A shot is seen where it struck (`witnessed_shot`), a blow by who struck it (`witnessed`).
-        if !crate::perception::in_sight_with_glow(ctx, &map, c.id, eye, heading, seen_by, at, near.dist, &w, now, &mut target_glow) {
+        if !crate::perception::in_sight_with_readers(ctx, &map, &senses_reader, near.id, eye, heading, seen_by, at, near.dist, &w, now, &mut target_glow) {
             continue;
         }
-        let sees_shooter = missile.is_none() || crate::perception::sees_creature(ctx, c.id, attacker, now);
-        onlookers.push(if sees_shooter { c.id } else { c.id | UNSEEN_SHOOTER });
-        if wake && (missile.is_none() || &*c.kind == "person") {
+        let sees_shooter = missile.is_none() || crate::perception::sees_creature(ctx, near.id, attacker, now);
+        onlookers.push(if sees_shooter { near.id } else { near.id | UNSEEN_SHOOTER });
+        if wake && (missile.is_none() || &*brief.kind == "person") {
             common::diag(|| "woke:fight", 1);
-            common::wake_bystander(ctx, c.id, now);
+            common::wake_bystander(ctx, near.id, now);
         }
         if fell {
-            death_cands.push(crate::perceive::DeathCand::Seen { ch: c, near, eye });
+            if let Some(c) = ctx.db.character().id().find(near.id) {
+                death_cands.push(crate::perceive::DeathCand::Seen { ch: c, near, eye });
+            }
         }
     }
     common::diag(|| "fold:blow", 1);
