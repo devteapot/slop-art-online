@@ -85,8 +85,8 @@ def plan_entries():
                "witness_fold", "cheap_check_ctx", "cheap_alarms", "cheap_warmth", "status_parts", "scene_lazy",
                "chronicle_recent", "notice_inplace", "notice_delta", "seen_remains", "regard_check", "moves",
                "known_ground", "nav_belief", "stamina", "death-names", "intents", "fov", "placement", "answers",
-               "admin_vitals", "alert_after_hit", "apart", "howl_reach", "fast_diag", "ground_goto", "relation_fight",
-               "heed", "sex_seen_bound", "familiar_regard"]
+               "bond_decline", "admin_vitals", "alert_after_hit", "apart", "howl_reach", "fast_diag", "ground_goto",
+               "relation_fight", "heed", "sex_seen_bound", "familiar_regard"]
     for s in default:
         e.append({"id": s, "seed": W, "area": "core", "cmds": SCENE(s), "scene": s})
     # Perception parity, phase 1 (each law off as shipped; the scene drives it off and on).
