@@ -3011,6 +3011,56 @@ mod cache_tests {
     use super::*;
 
     #[test]
+    fn no_uncached_script_laws_calls() {
+        use std::{collections::BTreeMap, fs, path::Path};
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let allowed = BTreeMap::from([
+            ("common.rs".to_owned(), 1), // laws: cache fill
+            ("floor.rs".to_owned(), 1),  // check
+            ("lib.rs".to_owned(), 6),    // init (1), install (4), set_world_law (1)
+        ]);
+
+        let mut found = BTreeMap::new();
+        let mut dirs = vec![root.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let source = fs::read_to_string(&path).unwrap();
+                    let production = source.split("#[cfg(test)]").next().unwrap_or("");
+                    let count = production
+                        .lines()
+                        .map(|line| line.split("//").next().unwrap_or(""))
+                        .filter(|line| {
+                            [".laws()", ".laws_with(", ".law_names("]
+                                .iter()
+                                .any(|call| line.contains(call))
+                        })
+                        .count();
+                    if count != 0 {
+                        let relative = path.strip_prefix(&root).unwrap();
+                        let name = relative
+                            .iter()
+                            .map(|part| part.to_str().unwrap())
+                            .collect::<Vec<_>>()
+                            .join("/");
+                        found.insert(name, count);
+                    }
+                }
+            }
+        }
+
+        assert_eq!(
+            found, allowed,
+            "Uncached script law call counts changed: use common::laws(ctx) instead."
+        );
+    }
+
+    #[test]
     fn ordered_write_cache_reloads_after_dirty_tx_rollback() {
         let mut c: OrderedWriteCache<u32, u32> = OrderedWriteCache::new(4);
         // Clean tx 10: populates committed value 1.
