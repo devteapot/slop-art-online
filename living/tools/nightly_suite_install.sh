@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install the nightly full suite (living/tools/nightly_suite.py; docs/TOOLING.md, "The nightly
-# suite") as a systemd user timer on the Spark. Copies the script to ~/.local/share/slop-tools/
-# (removing a worktree never breaks it) and runs it once a night with --repo REPO: it takes
+# suite") as a systemd user timer on the Spark. Installs the launcher and last good runner in
+# ~/.local/share/slop-tools/. The launcher fetches the runner from main each night; then it takes
 # battle.lock first, waits for an idle merge queue and a load under --max-load before each entry,
 # and starts no entry after --until. The default start, 04:40, follows the trial reclaim's 04:00
-# window, which needs battle.lock free. Re-run after the script changes.
+# window, which needs battle.lock free. Re-run to update the launcher or timer settings.
 # Usage: living/tools/nightly_suite_install.sh [--at HH:MM] [--until HH:MM] [--lanes N] [--repo PATH]
 #          [--print] [--uninstall]
 #   --print shows the units it would write and changes nothing.
@@ -34,7 +34,7 @@ Description=Slop nightly full suite (verify-core scenes no gate case reaches)
 [Service]
 Type=oneshot
 Environment=PATH=$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/sh -c '. $HOME/slop-sysroot/env.sh 2>/dev/null; exec $PY $DEST/nightly_suite.py run --repo $REPO --until $UNTIL --lanes $LANES'
+ExecStart=/bin/sh -c '. $HOME/slop-sysroot/env.sh 2>/dev/null; exec $PY $DEST/nightly_suite_launcher.py run --repo $REPO --cache $DEST/nightly_suite.py --until $UNTIL --lanes $LANES'
 TimeoutStartSec=12h
 KillSignal=SIGINT
 "
@@ -61,8 +61,11 @@ if [ -n "$UNINSTALL" ]; then
 fi
 "$PY" "$HERE/nightly_suite.py" selftest --repo "$REPO" --origin-main || {
   echo "nightly_suite_install: the selftest failed; nothing installed" >&2; exit 1; }
+"$PY" "$HERE/nightly_suite_launcher.py" selftest || {
+  echo "nightly_suite_install: the launcher selftest failed; nothing installed" >&2; exit 1; }
 mkdir -p "$DEST" "$UNIT"
-install -m 0755 "$HERE/nightly_suite.py" "$DEST/nightly_suite.py"
+"$PY" "$HERE/nightly_suite_launcher.py" prepare --repo "$REPO" --cache "$DEST/nightly_suite.py"
+install -m 0755 "$HERE/nightly_suite_launcher.py" "$DEST/nightly_suite_launcher.py"
 printf '%s' "$SERVICE" > "$UNIT/$NAME.service"
 printf '%s' "$TIMER" > "$UNIT/$NAME.timer"
 systemctl --user daemon-reload

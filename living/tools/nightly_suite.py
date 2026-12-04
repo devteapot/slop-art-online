@@ -312,10 +312,10 @@ def fetch_main(repo):
     return subprocess.check_output(["git", "-C", repo, "rev-parse", "origin/main"], text=True).strip()
 
 
-def checkout(repo):
-    """STATE/main: a detached worktree of the repository at origin/main (made once)."""
+def checkout(repo, sha=None):
+    """STATE/main: a detached worktree, pinned by the launcher or fetched for direct runs."""
     main = STATE / "main"
-    sha = fetch_main(repo)
+    sha = sha or fetch_main(repo)
     if not (main / ".git").exists():
         main.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "-C", repo, "worktree", "add", "--detach", str(main), sha], check=True)
@@ -441,6 +441,13 @@ def owner_of(entry_id, area):
     return owners.get(entry_id) or owners.get(area) or "unassigned"
 
 
+def runner_note(runner):
+    sha, failure = runner["commit"], runner["fallback"]
+    if failure:
+        return f"runner FALLBACK: {failure}; ran last good copy from `{sha}`"
+    return f"runner from origin/main `{sha}`"
+
+
 def write_record(day_dir, record):
     day_dir.mkdir(parents=True, exist_ok=True)
     (day_dir / "record.json").write_text(json.dumps(record, indent=1) + "\n")
@@ -449,11 +456,12 @@ def write_record(day_dir, record):
         rows.append(f"| {r['id']} | {r['seed']} | {r['status']} | {r.get('minutes', '')} | "
                     f"{'; '.join(r.get('failed') or []) or r.get('why', '')} | `{r.get('evidence', '')}` |")
     reds = [r for r in record["entries"] if r["status"] == "red"]
+    checkout_note = f"suite commit `{record['main'][:10]}`" if record["main"] else "suite checkout not recorded"
     md = [f"# Nightly suite {record['date']}", "",
-          f"origin/main `{record['main'][:10]}`; {len(record['entries'])} entries: "
+          f"{checkout_note}; {len(record['entries'])} entries: "
           f"{sum(r['status'] == 'green' for r in record['entries'])} green, {len(reds)} red, "
           f"{sum(r['status'] == 'not run' for r in record['entries'])} not run; server {record.get('server')}.", "",
-          *rows, ""]
+          *([record["runner"]["note"], ""] if "runner" in record else []), *rows, ""]
     if record.get("unplanned"):
         md += ["Scenes no entry, gate case or exclusion covers (add them): " + ", ".join(record["unplanned"]), ""]
     (day_dir / "record.md").write_text("\n".join(md))
@@ -506,15 +514,23 @@ def cmd_run(a):
             f.write(line + "\n")
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: (say("stop asked: no entry starts; running ones are interrupted"), STOP.set()))
+    runner = json.loads(os.environ.pop("SLOP_NIGHTLY_RUNNER", "null"))
+    if runner:
+        runner["note"] = runner_note(runner)
+        say(runner["note"])
+    provenance = {"runner": runner} if runner else {}
     h, m = map(int, a.until.split(":"))
     until = datetime.datetime.now().replace(hour=h, minute=m, second=0, microsecond=0)
     if until <= datetime.datetime.now():
         until += datetime.timedelta(days=1)
     with battle_lock(until, say) as held:
         if not held:
-            write_record(day_dir, {"date": date, "main": "", "entries": [], "note": "battle.lock held until the window's end"})
+            write_record(day_dir, {"date": date, "main": "", "entries": [], "note": "battle.lock held until the window's end", **provenance})
             return 0
-        root, sha = checkout(a.repo)
+        if runner:
+            # Leave provenance even if checkout, planning or server startup fails.
+            write_record(day_dir, {"date": date, "main": "", "entries": [], **provenance})
+        root, sha = checkout(a.repo, runner["commit"] if runner else None)
         entries, unplanned = plan(root)
         if a.only:
             entries = [x for x in entries if x["id"] in a.only.split(",")]
@@ -527,7 +543,7 @@ def cmd_run(a):
         env = dict(os.environ, LIVING_STDB_CONTAINER=name, LIVING_STDB_URL=f"http://127.0.0.1:{PORT}",
                    CARGO_TARGET_DIR=str(STATE / "target"))
         record = {"date": date, "main": sha, "until": a.until, "unplanned": unplanned, "entries": [], "server": name,
-                  "queue_at_start": queue_note()}
+                  "queue_at_start": queue_note(), **provenance}
         try:
             if unplanned:
                 say("UNPLANNED scenes (no entry, gate case or exclusion): " + ", ".join(unplanned))
@@ -563,7 +579,7 @@ def cmd_selftest(a):
     root = Path(a.repo)
     if not a.origin_main:
         return selftest(root)
-    # The installed runner uses its own plan against origin/main's scene and gate registries.
+    # This runner uses its own plan against origin/main's scene and gate registries.
     # Read those files at one commit without moving either the source repo or the nightly checkout.
     sha = fetch_main(a.repo)
     with tempfile.TemporaryDirectory() as directory:
