@@ -3104,15 +3104,22 @@ def nav_belief(s):
         time.sleep(2.0)
         s.act(who, {"do": "goto", "target": {"at": [g[0], g[1]]}})
         time.sleep(0.6)
-        path = s.rows(f"SELECT path FROM body WHERE id = {who}")[0]["path"]
+        body = s.rows(f"SELECT path, speed FROM body WHERE id = {who}")[0]
+        path = body["path"]
         pts = [(c["x"], c["y"]) if isinstance(c, dict) else (c[0], c[1]) for c in path]
         # Only the stretch before the obstacle tells: past it both must go round.
         out[law] = {"first_leg": pts[:6], "off_line_before_obstacle": off_line(pts, fb - 2) if pts else None, "corners": len(pts)}
         if not law:
             s.graph(who, {"wait": 120})
-    t0 = time.monotonic()
+    # The world fixture's detour is about 175 m. Budget 200 m plus 20% for
+    # steering and replans, without shortening the old window for faster walkers.
+    # The last body read is the believer's cruise speed. If it has no positive
+    # speed, let the existing arrival assertion decide within the same hard cap.
+    walk_speed = body["speed"]
+    timeout = min(240.0, max(90.0, 200.0 / walk_speed * 1.2)) if walk_speed > 0 else 240.0
+    deadline = time.monotonic() + timeout
     paths, arrived = [], False
-    while time.monotonic() - t0 < 90:
+    while time.monotonic() < deadline:
         b = s.rows(f"SELECT path FROM body WHERE id = {w_belief}")[0]["path"]
         key = json.dumps(b)
         if not paths or paths[-1] != key:
@@ -3125,6 +3132,8 @@ def nav_belief(s):
     out["replans"] = len(paths) - 1
     out["arrived"] = arrived
     out["obstacle_at_m"] = fb
+    out["walk_speed_m_s"] = walk_speed
+    out["arrival_timeout_s"] = timeout
     (s.out / f"{s.name}-walks.json").write_text(json.dumps(out, indent=2) + "\n")
     s.expect("over belief, the first leg goes straight on into the unseen (within 2 m of the line before the obstacle)",
              out[True]["off_line_before_obstacle"] is not None and out[True]["off_line_before_obstacle"] <= 2.0, out[True])
