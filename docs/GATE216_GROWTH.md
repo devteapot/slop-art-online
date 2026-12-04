@@ -1,6 +1,6 @@
 # Why the 216 gate case collapses in a 30-minute run
 
-Status: **diagnosis and mechanical fixes, 2026-11-23, Spark (X925).** The measuring code is on branches `growth-diag-main` (main's direct arm with the human-fighter driver) and `growth-fix-relay` (the recorded relay build with the fixes), never for main. The fixes are on `growth-fix`, on main `62fccc74b` (which has `humans-map`).
+Status: **first clean 30-minute Gate 216 pass on X925, 2026-12-04, with the relay prototype only.** [Section 9](#9-first-clean-30-minute-pass-relay-arm-only) records the pass. Main as shipped was not run in that window. The earlier diagnosis and mechanical fixes were measured on Spark (X925) on 2026-11-23.
 
 The gate case passes 60 s windows on X925 ([HUMAN_FIGHTER_COST.md](HUMAN_FIGHTER_COST.md) §9), but a 30-minute run degraded and then collapsed in both earlier tries: ticks/s by 5-minute block 59.7 → 58.3 → 57.3 → 56.1 → 52.8 → 16.5.
 
@@ -323,6 +323,26 @@ So the `seen_stock` difference is the sweep-order noise of the comparison itself
 - **Check-law runs don't count either.** A run with a check law on recomputes every cached answer, so its rate says nothing about the change. If such a run reads far below main's rate, the report names the number, and the law-off run settles it before merge.
 
 **Why:** `tick-tail-hotpath` was merged (main `4224f6cc9`) on an A725 micro-measure with no player input load. Its only 30-minute 216 relay run had `regard_cache_check` on and read 0.89 ticks/s. That number wasn't reported or followed up. The first law-off 216 window on main `4224f6cc9` read 41.6 and 43.5 ticks/s (relay arm, p99 about 50 ms, 35–40% of steps over 25 ms from the first minute), against 59.83 on main `ac5350370` with the same recipe (`~/slop-evidence/gate216-ticktail-20261203.tar.zst`, `~/slop-evidence/tick-tail-safety-20261203.tar.zst` `relay-30m-check/battle-viewers.json`). A bisect against the det-active-players merge (`51830c857`) follows.
+
+## 9. First clean 30-minute pass (relay arm only)
+
+Both 30-minute relay runs in the 2026-12-04 07:34–09:10 window on X925 passed with main `01bb4b9b0` plus the relay prototype fixture (`3f22b810d`), with 100 fighters and 116 walkers. The host was clean in every run, with outside X925 CPU at most 0.2 cores, GPU at 0% and no frostmarsh.
+
+The rule is all-runs. Every relay run must sustain ≥ 59.9 ticks/s, have p99 ≤ max(17.5, idle p99 + 0.5) = 18.534 ms, and have ≤ 0.5% of steps over 25 ms. Measurements used `marker_steps.py` at `e16a43e5e`, unmodified, with `--idle`.
+
+| Run | ticks/s | p99 ms | % over 25 ms | gaps over 25 ms per min | lost slots per min |
+|---|---:|---:|---:|---:|---:|
+| idle-1 | 60.00 | 18.034 | 0 | 0 | 0 |
+| relay-r1 | 59.96 | 17.998 | 0.038 | 1.37 | 2.53 |
+| relay-r2 | 59.94 | 18.011 | 0.061 | 2.20 | 3.23 |
+
+The prior 30-minute relay arm on `ac5350370` read 59.84, 59.83 and 59.83 ticks/s, failing only the ticks/s threshold. Between the two windows, `tick-tail-hotpath` and its fix merged as `95c4520aa`. Rollback-safe cross-tick caches cut death-heavy long ticks, and the fix corrected the regard hot-path guard. The change was reverted and returned the same night after a `Scripts::laws()` call on that hot path collapsed the 216 case. See [§8](#8-acceptance-rule-for-216-performance-changes-the-general-coordinator-2026-12-03).
+
+Cadence stayed flat through dusk and night, with 0–6 steps over 25 ms per minute and p99 about 18.0 ms throughout. Structures reached about 3,650 and server RSS about 1,040 MiB, with no cliff. Snapshots accounted for every lost slot (76 in relay-r1 and 97 in relay-r2), with none attributed to the module.
+
+Main as shipped, with direct client subscriptions, was not run in this window. It last read about 58.4–58.8 ticks/s. This pass holds only for the relay prototype in this case and does not establish performance at larger scale. The [relay note](MEMORY_OFF_RELAY_NOTE.md) describes the relay's path to main.
+
+Evidence is in `~/slop-evidence/gate216-30min-20261204.tar.zst` (SHA-256 `9267175bd39eee60c8ac3d75f48127e5478118360477aec72f5d05642507eb49`). Per-minute tables are in `~/gate216-30min-20261204/evidence/relay-r{1,2}-1.per-minute.md`.
 
 ## Evidence
 
