@@ -82,8 +82,15 @@ The agreed [performance contract](PERFORMANCE_CONTRACT.md) now defines acceptanc
 60 Hz active movement/combat, stable 60 FPS with higher refresh-rate support,
 specified server/network latency limits, and 2,000 active characters with a
 200-character local battle for 8 hours. The immediate 216-character/30-minute gate
-uses the same quality limits. None of these gates is accepted; historical 20 Hz
-targets and update-count averages below are earlier diagnostic evidence.
+uses the same quality limits. Historical 20 Hz targets and update-count averages
+below are earlier diagnostic evidence.
+
+The [first clean 30-minute Gate 216 pass](GATE216_GROWTH.md#9-first-clean-30-minute-pass-relay-arm-only)
+on X925 (2026-12-04) was for the relay arm only, using main `01bb4b9b0` plus the
+relay prototype fixture (`3f22b810d`) with 100 fighters and 116 walkers. Both
+relay runs met all three cadence thresholds. Main as shipped, with direct client
+subscriptions, was not run in that window and has no accepted pass. This result
+does not establish performance beyond this case.
 
 The [stack iteration (26)](PERFORMANCE_ITERATION_26.md) fixes accidental full-owner
 view activation, introduces scoped typed observer delivery and an optional personal
