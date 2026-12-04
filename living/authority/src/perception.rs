@@ -674,6 +674,8 @@ thread_local! {
     static REGARDS: RefCell<Option<(Rc<Scripts>, std::collections::BTreeMap<RegardKey, Regard>)>> = const { RefCell::new(None) };
     /// Shared empty string list for zero-alloc `knows`/`revealed` keys.
     static EMPTY_STRS: Rc<Vec<String>> = Rc::new(Vec::new());
+    /// Shared empty id list for zero-alloc `acquaintances`/`coparents` entries.
+    static EMPTY_U32S: Rc<Vec<u32>> = Rc::new(Vec::new());
     /// Build and dress by home position (settlements are static).
     static DRESS: RefCell<HashMap<(u32, u32), (String, String)>> = RefCell::new(HashMap::new());
     /// Cross-tick rollback-safe caches for the rare tables read by `knows_name`, `revealed` and
@@ -763,7 +765,7 @@ fn knowledge_epoch(ctx: &ReducerContext, id: u32) -> (u64, u64) {
     (of(0), of(id))
 }
 
-fn regard_of(sc: &Rc<Scripts>, input: RegardIn) -> Regard {
+fn regard_of(sc: &Rc<Scripts>, input: RegardIn, check: bool) -> Regard {
     let key = RegardKey {
         observer_kind: KindKey::from_str(&input.observer_kind),
         knows: if input.knows.is_empty() { EMPTY_STRS.with(Rc::clone) } else { Rc::new(input.knows) },
@@ -774,7 +776,7 @@ fn regard_of(sc: &Rc<Scripts>, input: RegardIn) -> Regard {
         night: input.night,
         dist: input.dist,
     };
-    regard_of_key(sc, key, sc.laws().regard_cache_check)
+    regard_of_key(sc, key, check)
 }
 
 fn regard_of_key(sc: &Rc<Scripts>, key: RegardKey, check: bool) -> Regard {
@@ -957,7 +959,12 @@ fn knows_name_cached(ctx: &ReducerContext, observer: &Character, target: &Charac
         v.dedup();
         v
     };
-    let acq = ACQUAINTANCES.with(|c| c.borrow_mut().get(stamp, o, || Rc::new(acq_fresh())));
+    let acq = ACQUAINTANCES.with(|c| {
+        c.borrow_mut().get(stamp, o, || {
+            let v = acq_fresh();
+            if v.is_empty() { EMPTY_U32S.with(Rc::clone) } else { Rc::new(v) }
+        })
+    });
     if check {
         let fresh = acq_fresh();
         let ok = *acq == fresh;
@@ -999,7 +1006,12 @@ fn knows_name_cached(ctx: &ReducerContext, observer: &Character, target: &Charac
         v.dedup();
         v
     };
-    let coparents = COPARENTS.with(|c| c.borrow_mut().get(stamp, o, || Rc::new(coparents_fresh())));
+    let coparents = COPARENTS.with(|c| {
+        c.borrow_mut().get(stamp, o, || {
+            let v = coparents_fresh();
+            if v.is_empty() { EMPTY_U32S.with(Rc::clone) } else { Rc::new(v) }
+        })
+    });
     if check {
         let fresh = coparents_fresh();
         let ok = *coparents == fresh;
@@ -1124,7 +1136,7 @@ pub(crate) fn regard_with_dist_hoisted(ctx: &ReducerContext, sc: &Rc<Scripts>, i
         return v;
     }
     let use_cache = cached.is_some();
-    let check = use_cache && sc.laws().regard_cache_check;
+    let check = use_cache && common::laws(ctx).regard_cache_check;
     let knows = known_techniques_inner(ctx, observer.id, use_cache, check);
     let known = knows_name(ctx, observer, target);
     let v = regard_with_night(ctx, sc, is_night, observer, knows, target, now, dist, known, use_cache, check);
@@ -1159,7 +1171,7 @@ fn regard_with_dist_sc(ctx: &ReducerContext, sc: &Rc<Scripts>, observer: &Charac
         return v;
     }
     let use_cache = cached.is_some();
-    let check = use_cache && sc.laws().regard_cache_check;
+    let check = use_cache && common::laws(ctx).regard_cache_check;
     let knows = known_techniques_inner(ctx, observer.id, use_cache, check);
     let w = common::world(ctx);
     let is_night = common::night(ctx, &w, now);
@@ -2266,7 +2278,7 @@ thread_local! {
 }
 
 /// The law's answer for `input` (its `dist` ignored) at `d` whole metres, and its band round `d`.
-fn law_band_of(sc: &Rc<Scripts>, input: &RegardIn, d: u16) -> (Regard, u16, u16) {
+fn law_band_of(sc: &Rc<Scripts>, input: &RegardIn, d: u16, check: bool) -> (Regard, u16, u16) {
     BANDS.with(|b| {
         let mut b = b.borrow_mut();
         if b.as_ref().map_or(true, |(s, _)| !Rc::ptr_eq(s, sc)) {
@@ -2288,7 +2300,7 @@ fn law_band_of(sc: &Rc<Scripts>, input: &RegardIn, d: u16) -> (Regard, u16, u16)
         let want = ((d as usize / 16 + 2) * 16).min(u16::MAX as usize + 1);
         while answers.len() < want {
             let m = answers.len() as u16;
-            answers.push(regard_of(sc, RegardIn { dist: m, ..key.clone() }));
+            answers.push(regard_of(sc, RegardIn { dist: m, ..key.clone() }, check));
         }
         let (lo, hi) = living_rules::sight::law_band(answers, d as usize);
         (answers[d as usize], lo as u16, hi as u16)
@@ -2451,6 +2463,7 @@ fn kept_sweep(ctx: &ReducerContext, me: &Character, viewer: Identity, w: &World,
     let mut inputs: Vec<RegardIn> = Vec::new();
     let mut answers: IdMap<(usize, u16), (Regard, u16, u16)> = IdMap::default();
     let mut regards: Vec<(Rc<Character>, Regard, u16, u16, bool)> = Vec::with_capacity(again.len());
+    let check_regard = common::laws(ctx).regard_cache_check;
     for body in again {
         let Some(t) = shared.character(ctx, body) else {
             v.rows.remove(&body);
@@ -2461,7 +2474,7 @@ fn kept_sweep(ctx: &ReducerContext, me: &Character, viewer: Identity, w: &World,
         let d = dist(body);
         let (r, lo, hi) = if s.revealing.contains(&t.id) {
             let input = RegardIn { observer_kind: me.kind.clone(), knows: knows.to_vec(), target_kind: t.kind.clone(), known, revealed: revealed(ctx, id, t.id, now), own, night, dist: 0 };
-            law_band_of(&sc, &input, d)
+            law_band_of(&sc, &input, d, check_regard)
         } else {
             let i = match inputs.iter().position(|x| x.target_kind == t.kind && x.known == known && x.own == own) {
                 Some(i) => i,
@@ -2470,7 +2483,7 @@ fn kept_sweep(ctx: &ReducerContext, me: &Character, viewer: Identity, w: &World,
                     inputs.len() - 1
                 }
             };
-            *answers.entry((i, d)).or_insert_with(|| law_band_of(&sc, &inputs[i], d))
+            *answers.entry((i, d)).or_insert_with(|| law_band_of(&sc, &inputs[i], d, check_regard))
         };
         regards.push((t, r, lo, hi, known));
     }

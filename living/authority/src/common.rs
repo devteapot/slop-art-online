@@ -1503,7 +1503,7 @@ pub fn senses_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> living_r
         let t = stamp(ctx);
         let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, t, id as u64, k) > 0);
         if !has_inv {
-            let band = if gaze { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
+            let band = if gaze && crate::attention::any(ctx) { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
             let v = eval_senses_base(ctx, sc_rev, l_rev, night(ctx, w, now), dark(ctx, w, now), band);
             if laws(ctx).regard_cache_check {
                 check_senses(ctx, id, w, now, v);
@@ -1531,6 +1531,7 @@ pub fn senses_of(ctx: &ReducerContext, id: u32, w: &World, now: u64) -> living_r
 /// torchless) senses answer once outside the loop while returning bit-identical values.
 pub struct SensesReader {
     plan: SensesPlan,
+    any_attention: bool,
     t: i64,
     now: u64,
     sc_rev: u32,
@@ -1546,6 +1547,7 @@ impl SensesReader {
         let sc_rev = scripts_rev(ctx);
         let l_rev = law_rev(ctx);
         let plan = senses_plan_cached(ctx, sc_rev, l_rev);
+        let any_attention = matches!(&plan, SensesPlan::Simple { gaze: true, .. }) && crate::attention::any(ctx);
         let is_night = night(ctx, w, now);
         let dark_val = dark(ctx, w, now);
         let base_band0 = match &plan {
@@ -1553,14 +1555,14 @@ impl SensesReader {
             SensesPlan::General => None,
         };
         let check = laws(ctx).regard_cache_check;
-        Self { plan, t: stamp(ctx), now, sc_rev, l_rev, is_night, dark_val, base_band0, check }
+        Self { plan, any_attention, t: stamp(ctx), now, sc_rev, l_rev, is_night, dark_val, base_band0, check }
     }
 
     pub fn senses_of(&self, ctx: &ReducerContext, id: u32, w: &World) -> living_rules::script::Senses {
-        if let SensesPlan::Simple { inv_keys, gaze } = &self.plan {
+        if let SensesPlan::Simple { inv_keys, .. } = &self.plan {
             let has_inv = inv_keys.iter().any(|k| inv_count_at(ctx, self.t, id as u64, k) > 0);
             if !has_inv {
-                let band = if *gaze { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
+                let band = if self.any_attention { crate::attention::band(ctx, id) } else { living_rules::sight::GazeBand::Middle };
                 let v = if band == living_rules::sight::GazeBand::Middle {
                     if let Some(b) = self.base_band0 {
                         b
@@ -2320,23 +2322,11 @@ pub fn sleeping_acts(ctx: &ReducerContext) -> Rc<Vec<u32>> {
     v
 }
 
-/// Call whenever an `activity` row for `id` is inserted, updated or deleted: invalidates the
-/// cached sleeper list when `new_skill` is `"sleep"`, `id` is in the cached list, or the cached
-/// list is absent or carries a stale dirty tag from an earlier transaction (rollback safety).
-pub fn maybe_invalidate_sleeping(ctx: &ReducerContext, id: u32, new_skill: Option<&str>) {
+/// Call whenever a `"sleep"` activity row is inserted, replaced, or deleted. Non-sleep activity
+/// writes do not touch `SLEEPING_ACTS`, so player combat inputs never thrash its rollback tag.
+pub fn invalidate_sleeping(ctx: &ReducerContext) {
     let t = stamp(ctx);
-    SLEEPING_ACTS.with(|c| maybe_invalidate_sleeping_cache(&mut c.borrow_mut(), t, id, new_skill));
-}
-
-fn maybe_invalidate_sleeping_cache(c: &mut OrderedWriteCache<(), Rc<Vec<u32>>>, t: i64, id: u32, new_skill: Option<&str>) {
-    let touches = new_skill == Some("sleep")
-        || match c.rows.get(&()) {
-            Some((v, tag)) => (*tag != 0 && *tag != t) || v.binary_search(&id).is_ok(),
-            None => true,
-        };
-    if touches {
-        c.invalidate(t, None);
-    }
+    SLEEPING_ACTS.with(|c| c.borrow_mut().invalidate(t, None));
 }
 
 /// A chunk's structures as cached: shared rows, so a list drawn from them (a scene's, a
@@ -3042,12 +3032,12 @@ mod cache_tests {
         // Committed DB has [7] sleeping.
         assert_eq!(*c.get(10, (), || Rc::new(vec![7])), vec![7]);
         // Tx 20 ends 7's sleep, reads [], then rolls back (DB still has [7]).
-        maybe_invalidate_sleeping_cache(&mut c, 20, 7, None);
+        c.invalidate(20, None);
         assert!(c.get(20, (), || Rc::new(vec![])).is_empty());
-        // Tx 30 ends 7's sleep BEFORE reading; stale tag from tx 20 must force invalidate(30).
-        maybe_invalidate_sleeping_cache(&mut c, 30, 7, None);
+        // Tx 30 ends 7's sleep BEFORE reading and rolls back too.
+        c.invalidate(30, None);
         assert!(c.get(30, (), || Rc::new(vec![])).is_empty());
-        // Tx 30 rolls back too; tx 40 MUST reload committed [7], never persist [].
+        // Tx 40 MUST reload committed [7], never persist [].
         assert_eq!(*c.get(40, (), || Rc::new(vec![7])), vec![7]);
     }
 

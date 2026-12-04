@@ -144,7 +144,7 @@ pub fn viewer(ctx: &ReducerContext, actor: u32) -> Option<Identity> {
 
 /// Every live session: (character, identity). A handful of rows; read while the law holds.
 pub fn viewers(ctx: &ReducerContext) -> Vec<(u32, Identity)> {
-    if !on(ctx) {
+    if !on(ctx) || ctx.db.body_session().count() == 0 {
         return Vec::new();
     }
     let mut v: Vec<(u32, Identity)> = ctx.db.body_session().iter().filter(|s| s.live).map(|s| (s.actor, s.identity)).collect();

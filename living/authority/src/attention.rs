@@ -38,6 +38,10 @@ pub fn set(ctx: &ReducerContext, id: u32, band: GazeBand, now: u64) -> Result<()
     Ok(())
 }
 
+pub fn any(ctx: &ReducerContext) -> bool {
+    ctx.db.attention().count() > 0
+}
+
 pub fn band(ctx: &ReducerContext, id: u32) -> GazeBand {
     ctx.db.attention().id().find(id).and_then(|r| GazeBand::try_from(r.band).ok()).unwrap_or_default()
 }

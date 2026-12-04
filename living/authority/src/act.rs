@@ -1396,7 +1396,9 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
                     act.target = target.to_ref();
                 }
             }
-            common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
+            if act.skill == "sleep" {
+                common::invalidate_sleeping(ctx);
+            }
             ctx.db.activity().insert(act);
             if let Some(ev) = first {
                 on_motion(ctx, id, ev, now);
@@ -1406,7 +1408,9 @@ pub fn begin_with(ctx: &ReducerContext, id: u32, node: u16, revision: u32, skill
         if moving_skill {
             // Already there: done at the next tick.
             act.ends_ms = now;
-            common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
+            if act.skill == "sleep" {
+                common::invalidate_sleeping(ctx);
+            }
             ctx.db.activity().insert(act);
             return Ok(());
         }
@@ -1490,8 +1494,11 @@ fn perform(ctx: &ReducerContext, mut act: Activity, now: u64) -> Result<(), Stri
     if shape.is_some_and(|s| s.aim == Aim::Facing) {
         crate::breath::drain(ctx, id, common::pools_of(ctx, id, now).breath.guard_per_s, now);
     }
-    common::maybe_invalidate_sleeping(ctx, id, Some(&act.skill));
-    if ctx.db.activity().id().find(id).is_some() {
+    let old = ctx.db.activity().id().find(id);
+    if act.skill == "sleep" || old.as_ref().is_some_and(|a| a.skill == "sleep") {
+        common::invalidate_sleeping(ctx);
+    }
+    if old.is_some() {
         ctx.db.activity().id().update(act);
     } else {
         ctx.db.activity().insert(act);
@@ -1589,7 +1596,9 @@ pub fn cancel_moved(ctx: &ReducerContext, a: Activity, now: u64) {
 
 fn cancel_as(ctx: &ReducerContext, a: Activity, now: u64, why: Option<&str>, code: &'static str) {
     let id = a.id;
-    common::maybe_invalidate_sleeping(ctx, id, None);
+    if a.skill == "sleep" {
+        common::invalidate_sleeping(ctx);
+    }
     ctx.db.activity().id().delete(id);
     let sc = common::scripts(ctx);
     crate::town::unshown(ctx, &sc, id, &a.skill);
@@ -1862,7 +1871,9 @@ fn finish_as(ctx: &ReducerContext, a: Activity, ok: bool, why: &str, now: u64, c
     if a.node != ORPHAN && !held(a.node) {
         routine_outcome(ctx, a.id, a.revision, a.node, ok, why, now);
     }
-    common::maybe_invalidate_sleeping(ctx, a.id, None);
+    if a.skill == "sleep" {
+        common::invalidate_sleeping(ctx);
+    }
     ctx.db.activity().id().delete(a.id);
     if a.skill == "sleep" || a.skill == "rest" {
         refresh_rates(ctx, a.id);
@@ -1874,7 +1885,9 @@ fn finish_as(ctx: &ReducerContext, a: Activity, ok: bool, why: &str, now: u64, c
 /// Advance an activity whose timer is due.
 pub fn progress(ctx: &ReducerContext, a: Activity, now: u64) {
     if ctx.db.character().id().find(a.id).map_or(true, |c| !c.alive) {
-        common::maybe_invalidate_sleeping(ctx, a.id, None);
+        if a.skill == "sleep" {
+            common::invalidate_sleeping(ctx);
+        }
         ctx.db.activity().id().delete(a.id);
         return;
     }
@@ -1978,7 +1991,9 @@ pub fn on_motion(ctx: &ReducerContext, id: u32, ev: Event, now: u64) {
         return;
     }
     if ctx.db.character().id().find(id).map_or(true, |c| !c.alive) {
-        common::maybe_invalidate_sleeping(ctx, id, None);
+        if a.skill == "sleep" {
+            common::invalidate_sleeping(ctx);
+        }
         ctx.db.activity().id().delete(id);
         return;
     }
@@ -3347,7 +3362,9 @@ fn die_unseen_with_sight(ctx: &ReducerContext, id: u32, cause: &str, now: u64, k
     ctx.db.body().id().delete(id);
     motion::remove(ctx, id);
     common::invalidate_bodies();
-    common::maybe_invalidate_sleeping(ctx, id, None);
+    if ctx.db.activity().id().find(id).is_some_and(|a| a.skill == "sleep") {
+        common::invalidate_sleeping(ctx);
+    }
     ctx.db.activity().id().delete(id);
     ctx.db.doing().id().delete(id);
     ctx.db.mind_state().id().delete(id);
