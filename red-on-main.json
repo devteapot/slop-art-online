@@ -11,18 +11,6 @@
     "skill": "verify-core",
     "times": 0
   },
-  "nightly:known_ground": {
-    "case": "nightly:known_ground",
-    "first_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
-    "first_seen": "2026-12-07T07:04:45+01:00",
-    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1207-known-ground",
-    "last_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
-    "last_seen": "2026-12-07T07:04:45+01:00",
-    "owner": "unassigned",
-    "reason": "nightly 2026-12-07: uncapped again, the rest are marked (none dropped); error: AssertionError: uncapped again, the rest are marked (none dropped): {'capped': 148, 'full': 148}",
-    "skill": "verify-core",
-    "times": 0
-  },
   "nightly:verify_steering": {
     "case": "nightly:verify_steering",
     "first_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
