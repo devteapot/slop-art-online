@@ -34,5 +34,17 @@
     "reason": "nightly 2026-12-03: human_act: goto forest then clear succeeds at the first attempt (0/4)",
     "skill": "verify-core",
     "times": 0
+  },
+  "nightly:remains": {
+    "case": "nightly:remains",
+    "first_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
+    "first_seen": "2026-12-11T06:55:39+01:00",
+    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1211-remains",
+    "last_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
+    "last_seen": "2026-12-11T06:55:39+01:00",
+    "owner": "unassigned",
+    "reason": "nightly 2026-12-11: a wander keeps its heading between waits; error: AssertionError: a wander keeps its heading between waits: {'turns': 4, 'within_1.6_rad': 4}",
+    "skill": "verify-core",
+    "times": 0
   }
 }
