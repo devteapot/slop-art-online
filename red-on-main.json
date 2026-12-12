@@ -1,4 +1,16 @@
 {
+  "nightly:dealings": {
+    "case": "nightly:dealings",
+    "first_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
+    "first_seen": "2026-12-12T06:56:01+01:00",
+    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1212-dealings",
+    "last_main": "a8f30dad150aa8b0ef47ed378c9d5d778de2c5c7",
+    "last_seen": "2026-12-12T06:56:01+01:00",
+    "owner": "unassigned",
+    "reason": "nightly 2026-12-12: error: TimeoutError: dealings: condition did not become true in 30 s",
+    "skill": "verify-core",
+    "times": 0
+  },
   "nightly:ground_goto": {
     "case": "nightly:ground_goto",
     "first_main": "849769191bacbfa7cc9cd722b85ce9fc913065a3",
