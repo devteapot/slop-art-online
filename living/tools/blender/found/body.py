@@ -257,6 +257,7 @@ def generate(args):
         MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
     if coat:
         import oilskin
+        MATERIALS["overcloth"] = "#ffffff"
         shirt_anchors = anchors.copy()
         faces = oilskin.cut(faces, anchors)
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
@@ -292,7 +293,7 @@ def generate(args):
         skin = [garment_weights(k, anchors.get(k,k), p, foundation, original)
                 for k, p, original in zip(keys, points, skin)]
     if coat:
-        skin = [oilskin.coat_weights(anchors.get(k, k), w) for k, w in zip(keys, skin)]
+        skin = [oilskin.coat_weights(k, anchors.get(k, k), w) for k, w in zip(keys, skin)]
     ob, evaluate = subdivide(points, faces, skin, args.level, panels)
 
     def surface(coords):
@@ -404,11 +405,13 @@ def generate(args):
         from clothing import fit_shirt_vent
         reference = undressed_reference(joints, names, mix, args.level)
         walking = np.array([pose_palette(doc, buf, indices, mats, "walk", t) for t in (1/6, 1/4)])
-        base += fit_shirt_vent(shaped, js, ws, names, reference, walking)
+        vent = fit_shirt_vent(shaped, js, ws, names, reference, walking)
+        base += vent
     if coat:
         leg_scale = 1 - CHILD_LEG * child
-        oilskin.trouser_rise(shaped, js, ws, triangles, MATERIALS, names,
-                             joints["J_Bip_L_UpperLeg"][2] * leg_scale, leg_scale)
+        hip = joints["J_Bip_L_UpperLeg"][2] * leg_scale
+        oilskin.trouser_rise(base, shaped, js, ws, triangles, MATERIALS, names, hip, leg_scale, args.level)
+        base[:, 0] += oilskin.vent_ease(shaped + vent, hip)
         base, normals, js, ws, targets, triangles, apron_triangles = oilskin.finish(
             base, normals, js, ws, targets, triangles, MATERIALS, mix, args.level, not args.no_apron, transform,
         )
@@ -422,7 +425,7 @@ def generate(args):
     primitives = []
     for m in range(len(MATERIALS)):
         if coat:
-            used, local, colours = oilskin.piece_indices(m, MATERIALS, triangles, base)
+            used, local, colours, extra = oilskin.piece_indices(m, MATERIALS, triangles, base)
         else:
             tri = [t for t, material in triangles if material == m]
             used, local = np.unique(np.asarray(tri).ravel(), return_inverse=True)
@@ -444,8 +447,11 @@ def generate(args):
         primitives.append(
             {"attributes": attrs, "indices": acc(local, "SCALAR", 5123), "material": m, "targets": shapes}
         )
-        if coat and apron_triangles and m == list(MATERIALS).index("top"):
-            primitives[-1]["extras"] = {"apronTriangles": apron_triangles}
+        if coat:
+            if apron_triangles and m == list(MATERIALS).index("overcloth"):
+                extra["apronTriangles"] = apron_triangles
+            if extra:
+                primitives[-1]["extras"] = extra
     doc["materials"] = [
         {
             "name": ("Foundation_" + n + ("_SKIN" if n in ("skin", "face") else "_CLOTH")),
@@ -457,6 +463,10 @@ def generate(args):
         }
         for n, c in MATERIALS.items()
     ]
+    if coat:
+        for name, (rough, metal) in oilskin.FINISHES.items():
+            slot = doc["materials"][list(MATERIALS).index(name)]
+            slot["pbrMetallicRoughness"].update(roughnessFactor=rough, metallicFactor=metal)
     if args.outfit == "tunic":
         doc["materials"][list(MATERIALS).index("top")]["extras"] = {
             "wovenBorder": [MATERIALS["top"], MATERIALS["band"]]

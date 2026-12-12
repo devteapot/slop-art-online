@@ -1,6 +1,6 @@
 """Compose the outfit photographs from outfit_shoot.py. Never rescale play views.
 
-    python3 outfit_sheet.py CAPTURES REACH docs/char-found/climb-1.png
+    python3 outfit_sheet.py CAPTURES REACH docs/char-found/climb-2.png
 
 The crop record goes in CAPTURES/manifests for outfit_evidence.py. Only the
 grey and orange-outline rows use anything but the game's own colours.
@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from body_sheet import FIGURES, GAP, Photo, W
 from cloth_sheet import at_height, feet, outlined
-from outfit_shoot import CUTS
+from outfit_shoot import CUTS, GROUND
 import render_lock
 
 NAMES = [name for name, _ in FIGURES]
@@ -218,9 +218,10 @@ def edges(captures):
                 "Level crops across the seven mixes. The last rows are the unchanged madder tunic, "
                 "including the back seam and the overlapping gold border.")
     page.section("Storm flap, collar and rolled sleeves    /    L2")
-    for i, label in ((0, "Neck and offset closure"), (1, "Profile and cuff"), (2, "Raised collar and nape"),
-                     (3, "Shoulder return"), (4, "Turned cuffs and fly")):
-        page.figures(label, "on", "near", "still", i, lambda p: at_height(p, .754, .74))
+    for i, label, y in ((0, "Neck and offset closure", .754), (1, "Profile and cuff", .625),
+                        (2, "Raised collar and nape", .754), (3, "Shoulder return", .754),
+                        (4, "Turned cuffs and fly", .625)):
+        page.figures(label, "on", "near", "still", i, lambda p: at_height(p, y, .74))
     page.section("Split tails and removable canvas    /    L2")
     for cut in ("on", "off"):
         for i, angle in ((0, "front"), (2, "back"), (3, "rear three-quarter")):
@@ -231,13 +232,92 @@ def edges(captures):
     page.figures("Run   /   flexed arm and cuff", "on", "near", "motion", 2, lambda p: at_height(p, .715, .77))
     page.figures("Ground sit   /   shin and ankle", "on", "near", "motion", 5, lambda p: feet(p, .77))
     page.section("Bindings and returns    /    L1")
-    for i, label, share, wide in ((1, "Cuff", .737, .68), (0, "Apron", .545, .55), (2, "Back ties", .545, .55)):
+    for i, label, share, wide in ((1, "Cuff", .614, .68), (0, "Apron", .545, .55), (2, "Back ties", .545, .55)):
         page.figures(label, "on", "far", "still", i, lambda p: at_height(p, share, wide))
     page.section("Main control    /    madder tunic, L2")
     page.figures("Back belt", "tunic", "near", "still", 2, lambda p: at_height(p, .56, .48))
     for group, i, title in (("still", 0, "Front"), ("details", 1, "Front three-quarter"),
                             ("details", 0, "Rear three-quarter"), ("still", 2, "Back")):
         page.figures(f"Gold hem   /   {title}", "tunic", "near", group, i, lambda p: at_height(p, .42, .56))
+    return page
+
+
+def ground(captures, reach):
+    """Matched key times and a separate whole-take mesh minimum per export."""
+    page = Page(captures, "Floor contact    /    shirt and oilskin",
+                "Orange ticks mark the sole at rest. Labels give each full clip's lowest sampled mesh height "
+                "relative to that floor. The views show fixed times.")
+    for lod in LEVEL:
+        page.section(f"Seating transition and fall    /    {LEVEL[lod]}")
+        for i, shot in enumerate(GROUND):
+            clip, time = shot.split("/")[0].split("@")
+            width, height = (2.34, 1.10) if clip == "death" else (1.45, 1.20)
+            for cut in ("shirt", "on"):
+                folder = reach.parent / ("main/shirt" if cut == "shirt" else "on") / "checks"
+                items, labels = [], []
+                for name, label in zip(NAMES, LABELS):
+                    report = json.loads((folder / f"{name}-{lod}-clips.json").read_text())
+                    mm = round(1000 * report[clip]["lowest_m"])
+                    labels.append(f"{label}   /   {mm:+d} mm")
+                    p = photograph(captures / cut / lod / "ground" / name, i)
+                    w, h = width * p.scale, height * p.scale
+                    x = np.clip(p.middle - w / 2, 0, p.image.width - w)
+                    y = p.ground + .14 * p.scale
+                    items.append((p, p.tile((x, y - h, x + w, y), (W, round(W * height / width)))))
+                page.row(f"{CUT[cut]}    /    {clip} at {time} s", items, labels)
+                # Put the reference only in the gutters. Use the actual
+                # camera metadata and the rounded crop of each photograph.
+                for (p, _), tile in zip(items, page.manifest[-1]["tiles"]):
+                    x, y, w, h = tile["frame"]
+                    left, top, right, bottom = tile["crop"]
+                    floor = y + round(h * (p.ground - top) / (bottom - top))
+                    tile["rest_floor_row"] = floor
+                    for a in (x - GAP, x + w):
+                        page.draw.line((a, floor, a + GAP - 1, floor), fill=ACCENT, width=2)
+    return page
+
+
+def finishes(captures):
+    width = 386
+    page = Page(captures, "Wax, canvas, leather and brass",
+                "Same cut and light in every pair. The control restores roughness 0.91 and zero metal. "
+                "The coat keeps the canvas matte.", cols=4, width=width)
+
+    def square(p, share, metres):
+        half = p.scale * metres / 2
+        x = p.middle
+        y = p.ground - share * (p.ground - p.top)
+        return p.tile((x - half, y - half, x + half, y + half), (width, width))
+
+    for lod in ("near", "far"):
+        page.section(f"Base in the look-dev sun    /    {LEVEL[lod]}")
+        directory = captures / "on" / lod / "finish"
+        for label, shots, make in (
+            ("Full cut", (0, 1), lambda p: level(p, 1.06, 1.96, width)),
+            ("Shoulder roll and toggles", (0, 1), lambda p: square(p, .755, .58)),
+            ("Sleeve return, buckle and apron", (0, 2), lambda p: square(p, .565, .68)),
+            ("Turned boot tops and toes", (0, 2), lambda p: square(p, .158, .66)),
+        ):
+            items, labels = [], []
+            for i in shots:
+                for mode in ("matte", "coat"):
+                    p = photograph(directory / mode, i)
+                    items.append((p, make(p)))
+                    labels.append(("Front", "Three-quarter", "Profile")[i] +
+                                  ("   /   matte control" if mode == "matte" else "   /   oilskin"))
+            page.row(label, items, labels)
+
+    page.section("Long hair over the standing collar    /    full oilskin")
+    for i, label in enumerate(("Profile", "Rear three-quarter", "Back", "Run at 0.167 s", "Ground sit at 0 s")):
+        items, labels = [], []
+        for name in ("base", "woman"):
+            for lod in ("near", "far"):
+                p = photograph(captures / "long" / lod / "collar" / name, i)
+                s = p.scale * .71
+                x, y = p.head_middle() - s / 2, p.top - .035 * p.scale
+                items.append((p, p.tile((x, y, x + s, y + s), (width, width))))
+                labels.append(f"{name.capitalize()}   /   {LEVEL[lod]}")
+        page.row(label, items, labels)
     return page
 
 
@@ -258,8 +338,8 @@ def contact(p, name, size):
 def clearance(captures, reach):
     width = 324
     page = Page(captures, "Clothed reach    /    corrected at 60 Hz",
-                "The measured poses from arm_clear.py with clearance and smoothing on. Counts show crossing "
-                "vertices at the pictured frame and the maximum over 13 samples. Close-ups retain native pixels.",
+                "arm_clear.py with clearance and smoothing on. Skin counts show the pictured frame and peak over "
+                "13 samples. The coat also has a sleeve peak. Close-ups retain native pixels.",
                 6, width)
     for name, old, joint in (("man", "tunic", "Right forearm and thigh"),
                              ("woman", "shirt", "Left hand and hip")):
@@ -269,7 +349,8 @@ def clearance(captures, reach):
         frame = results[0]["fixed_frame"]
         assert all(r["fixed_frame"] == frame and r["clip"] == clip and r["clearance"] for r in results)
         page.section(f"{name.capitalize()}    /    {joint}    /    {clip}, frame {frame}")
-        labels = [f"{CUT[cut]} {LEVEL[lod]}   ·   {r['fixed_crossings']} now, {r['peak']} peak"
+        labels = [f"{CUT[cut]} {LEVEL[lod]}   ·   {r['fixed_crossings']} now, {r['peak']} peak" +
+                  (f", {r['sleeve_peak']} sleeve" if r.get("sleeve_peak") is not None else "")
                   for (cut, lod), r in zip(cases, results)]
         for i, label, close in (
             (0, "Front", False), (2, "Three-quarter", False), (0, "Front detail", True),
@@ -290,13 +371,15 @@ def main():
         parser.add_argument(arg, type=Path)
     pages = {"near": lambda c: stills(c, "near"), "far": lambda c: stills(c, "far"),
              "motion": lambda c: motion(c, "near"), "motion-far": lambda c: motion(c, "far"),
-             "turns": turns, "grey": grey, "crowd": crowd, "edges": edges, "reach": clearance}
+             "turns": turns, "grey": grey, "crowd": crowd, "edges": edges,
+             "reach": lambda c: clearance(c, args.reach), "ground": lambda c: ground(c, args.reach),
+             "finishes": finishes}
     parser.add_argument("--only", choices=pages, nargs="+", default=list(pages))
     args = parser.parse_args()
     for name in args.only:
         output = args.output if name == "near" else args.output.with_stem(f"{args.output.stem}-{name}")
         with render_lock.shared(f"outfit compose {name}"):
-            page = clearance(args.captures, args.reach) if name == "reach" else pages[name](args.captures)
+            page = pages[name](args.captures)
             page.save(output)
             photograph.cache_clear()
 

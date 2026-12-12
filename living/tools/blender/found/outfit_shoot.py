@@ -2,8 +2,8 @@
 
     python3 outfit_shoot.py ASSETS CAPTURES REACH
 
-ASSETS lives under living/game/assets/view, with none, tunic, shirt, on and off
-subdirectories as made by mixes.sh and builds.sh. REACH contains the matching
+ASSETS lives under living/game/assets/view, with none, tunic, shirt, on, off
+and long subdirectories as made by outfit_batch.sh. REACH contains the matching
 held poses from outfit_reach.py. Use a fresh directory for each run. A completed
 capture with the same inputs can be reused after interruption.
 """
@@ -20,6 +20,7 @@ from cloth_probe import reach_copy
 from cloth_sheet import REACH_FRAME
 from head_sheet import sha256
 from outfit_crowd import crowd
+from pack_play import read_glb, write_glb
 import render_lock
 
 NAMES = tuple(name for name, _ in FIGURES)
@@ -39,6 +40,12 @@ CORRECTED = ("corrected@0.5/front", "corrected@0.5/-45:0", "corrected@0.5/45:0",
 CROWD = ("middle@180", "middle@40")
 CUTS = ("tunic", "shirt", "on", "off")
 MIXED = ("on", "shirt", "off", "tunic", "on")
+FINISH = ("idle@1/front", "idle@1/45:0", "idle@1/90:0")
+FINISH_SLOTS = {"wax": "Foundation_top_CLOTH", "leather": "Foundation_shoes_CLOTH",
+                "brass": "Foundation_band_CLOTH"}
+COLLAR = ("idle@1/90:0", "idle@1/135:0", "idle@1/180:0",
+          "run@0.167/115:0", "sit_ground@0/135:0")
+GROUND = ("sit_ground_down_f@1.933/135:0", "sit_ground_down_f@2.333/135:0", "death@2.733/90:0")
 
 
 def capture(folder, files, shots, frame=(METRES, EYE), bind=False):
@@ -92,6 +99,29 @@ def stage(files, folder, raised):
     return staged
 
 
+def finishes(source, folder):
+    """Same model, same colours. Change only the material factors for the controls.
+
+    The isolated draws and the second unmodified pass measure the highlights
+    in the viewer. Only the complete model and all-matte control go on the sheet.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    for mode in ("coat", "matte", *FINISH_SLOTS, "repeat"):
+        dest = folder / (mode + ".glb")
+        if mode in ("coat", "repeat"):
+            shutil.copyfile(source, dest)
+        else:
+            doc, buf = read_glb(source)
+            for m in doc["materials"]:
+                if m["name"].endswith("_CLOTH") and m["name"] != FINISH_SLOTS.get(mode):
+                    m["pbrMetallicRoughness"].update(roughnessFactor=.91, metallicFactor=0)
+            write_glb(dest, doc, buf)
+        shutil.copyfile(source.with_suffix(".face.png"), dest.with_suffix(".face.png"))
+        files.append(dest)
+    return files
+
+
 def shoot(assets, captures, reach, cuts):
     if not assets.is_relative_to(VIEW.resolve()):
         raise ValueError(f"expected source files under {VIEW}")
@@ -116,6 +146,20 @@ def shoot(assets, captures, reach, cuts):
             with render_lock.shared(f"outfit reach copy {cut} {lod}"):
                 staged = stage(files, props / cut / lod / "stretch", True)
             capture(out / "stretch", staged, RAISED, REACH_FRAME)
+
+    if "ground" in cuts:
+        for cut in ("shirt", "on"):
+            for lod in ("near", "far"):
+                files = [assets / cut / lod / (name + ".glb") for name in NAMES]
+                capture(captures / cut / lod / "ground", files, GROUND, (2.65, .66))
+    if "finish" in cuts:
+        for lod in ("near", "far"):
+            group = Path("on") / lod / "finish"
+            with render_lock.shared(f"outfit finish controls {lod}"):
+                staged = finishes(assets / "on" / lod / "base.glb", props / group)
+            capture(captures / group, staged, FINISH)
+            files = [assets / "long" / lod / (name + ".glb") for name in ("base", "woman")]
+            capture(captures / "long" / lod / "collar", files, COLLAR)
 
     if "crowd" in cuts:
         with render_lock.shared("outfit stage crowd"):
@@ -146,7 +190,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("assets", "captures", "reach"):
         parser.add_argument(field, type=Path)
-    jobs = ("none", *CUTS, "crowd", "solver")
+    jobs = ("none", *CUTS, "crowd", "solver", "finish", "ground")
     parser.add_argument("--only", choices=jobs, nargs="+", default=jobs)
     args = parser.parse_args()
     shoot(args.assets.resolve(), args.captures.resolve(), args.reach.resolve(), args.only)

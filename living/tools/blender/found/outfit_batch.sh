@@ -5,7 +5,7 @@
 #   # After generating and checking the files, run the last four commands
 #   # printed below to photograph, compose and record the study.
 # A third argument runs just one step in an existing study. Run prepare first,
-# then generate-CUT for all five cuts, check-CUT for all five and finally pack.
+# then generate-CUT for all five cuts, check-CUT for all five, long and pack.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 base=${1:?baseline revision}
@@ -72,12 +72,16 @@ check_cut() {
   [[ ! -e $dir/checks && -d $dir/work && -d $assets/none && ! -e $work/check-$cut.log ]]
   "$tool/checks.sh" "$assets/$cut" "$dir/work" "$dir/checks" | tee "$work/check-$cut.log"
   mkdir -p "$folder/probe"
+  if [[ $cut == on ]]; then mkdir -p "$folder/hair"; fi
   for lod in near far; do
     mkdir -p "$work/nearest/$cut/$lod"
     for mix in "${mixes[@]}"; do
       file=$assets/$cut/$lod/$mix.glb
       if [[ $cut != none ]]; then
         blender_step "$tool/cloth_probe.py" "$file" "$folder/probe/$lod-$mix.json" "$assets/none/$lod/$mix.glb"
+      fi
+      if [[ $cut == on ]]; then
+        blender_step "$tool/cloth_probe.py" "$file" "$folder/hair/$lod-$mix.json" --hair-motion
       fi
       if [[ $mix == man && $cut != shirt ]]; then clip=sit_ground
       elif [[ $mix == woman && $cut != tunic ]]; then clip=sword_slash
@@ -87,6 +91,48 @@ check_cut() {
       if [[ $lod == near || $cut == on || $cut == off ]]; then
         blender_step "$tool/outfit_reach.py" "$file" "$work/reach/$cut/$lod/$mix.glb" --case "$mix"
       fi
+    done
+  done
+}
+
+long_hair() {
+  # Same cutter, head and hands as the seven-body run. Vary only the
+  # hairstyle for the collar check and count a matching undressed control.
+  local pass dir dest level lod mix body mid file
+  local -a opts
+  [[ ! -e $assets/long && ! -e $work/long && ! -e $work/repeat/long ]]
+  mkdir -p "$work/long/hair" "$work/long/probe"
+  for pass in coat repeat bare; do
+    mkdir -p "$work/long/$pass-work"
+    case $pass in
+      coat) dir=$work/on; dest=$assets/long ;;
+      repeat) dir=$work/repeat/on; dest=$work/repeat/long ;;
+      bare) dir=$work/main/none; dest=$work/long/bare ;;
+    esac
+    for level in 2 1; do
+      lod=near
+      opts=()
+      if [[ $level == 1 ]]; then lod=far; opts+=(--far); fi
+      mkdir -p "$dest/$lod"
+      for mix in base woman; do
+        body=$dir/work/$mix-body-l$level.glb
+        mid=$work/long/$pass-work/$mix-l$level.glb
+        file=$dest/$lod/$mix.glb
+        locked long_head python3 "$tool/head.py" "$body" "$mid" --hair long "${opts[@]}"
+        locked long_hands python3 "$tool/hands.py" "$mid" "$file"
+        if [[ $pass == coat ]]; then
+          blender_step "$tool/cloth_probe.py" "$file" "$work/long/hair/$lod-$mix.json" --hair-motion
+        fi
+      done
+    done
+  done
+  diff -qr "$assets/long" "$work/repeat/long"
+  FIGURES="base woman" "$tool/checks.sh" "$assets/long" "$work/long/coat-work" "$work/long/checks" \
+    | tee "$work/check-long.log"
+  for lod in near far; do
+    for mix in base woman; do
+      blender_step "$tool/cloth_probe.py" "$assets/long/$lod/$mix.glb" "$work/long/probe/$lod-$mix.json" \
+        "$work/long/bare/$lod/$mix.glb"
     done
   done
 }
@@ -113,9 +159,11 @@ case $step in
   prepare) exit 0 ;;
   generate-*) generate "${step#generate-}"; exit 0 ;;
   check-*) check_cut "${step#check-}"; exit 0 ;;
+  long) long_hair; exit 0 ;;
   all)
     for cut in "${cuts[@]}"; do generate "$cut"; done
-    for cut in "${cuts[@]}"; do check_cut "$cut"; done ;;
+    for cut in "${cuts[@]}"; do check_cut "$cut"; done
+    long_hair ;;
   pack) ;;
   *) exit 2 ;;
 esac

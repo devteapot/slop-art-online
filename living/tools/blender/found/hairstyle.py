@@ -397,6 +397,19 @@ def build(P, H, L, rows, pole, ears, back=None, centres=False):
     the body's back at a height, for the tail to stay behind. With `centres`, also the point each
     vertex is lit from: the head's axis for hair on the head, the tail's own line for a tail."""
     S = STYLES[L["style"]]
+    if L.get("stand_collar") and L["style"] == "bob":
+        # A blunt cut rests above the inner fold even in deep neck flexion.
+        S = S | {"y_side": .09, "y_back": .12}
+    if L.get("stand_collar") and L["style"] == "long":
+        # Clear the rolled edge with the side locks. Ease the extra room
+        # for neck turns in over the nape so the crown stays on the skull.
+        S = S | {"y_side": .105}
+        body_back = back
+
+        def back(y, x=None):
+            original = body_back(y, x)
+            return original if x is None else original - .10 * sstep((.60 - y) / .70)
+
     skull = Skull([0.0, P.yeq, P.zc], rows, pole, ears)
     ey = (P.ecy + P.nose_y) / 2 + 0.008
     phi_bot, phi_top, y_bot = hairline(P, H, skull, (ey, ey + 0.098 * P.ear))

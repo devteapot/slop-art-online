@@ -124,10 +124,26 @@ def selftest():
     cloth_hits = crossings(tips, triangles, [1], [2,3])
     assert bare_hits.tolist() == [6] and cloth_hits.tolist() == [6,9]
     assert split_contacts(cloth_hits, set(bare_hits)) == (1,1)
+    # The long coat substitutes a cloth forearm for skin above its cuff.
+    # Both the waxed sleeve and its leather turn count against the torso.
+    pieces = [{"material": m, "extras": {"sleeveTriangles": 1}} for m in (2, 4)]
+    sleeve = marked_faces(pieces, np.array([3, 5, 2, 4]), "sleeveTriangles")
+    assert crossings(tips, triangles, [1], sleeve).tolist() == [6, 9]
 
 
+def marked_faces(primitives, materials, field, *, tail=False):
+    """Ranges at either end of a single draw per material in the foundation."""
+    mask = np.zeros(len(materials), dtype=bool)
+    for prim in primitives:
+        count = prim.get("extras", {}).get(field, 0)
+        if count:
+            ids = np.flatnonzero(materials == prim["material"])
+            assert 0 < count <= len(ids)
+            mask[ids[-count:] if tail else ids[:count]] = True
+    return mask
 
-def load_surface(source):
+
+def load_surface(source, *, hair=False):
     doc, buf = read_glb(source)
     get = lambda i: read_accessor_np(doc, buf, i)
     cloth_ids = [
@@ -136,11 +152,14 @@ def load_surface(source):
         if m["name"] in ("Foundation_top_CLOTH", "Foundation_overcloth_CLOTH", "Foundation_band_CLOTH")
     ]
     skin_ids = [i for i, m in enumerate(doc["materials"]) if m["name"].endswith("_SKIN")]
+    keep = set(cloth_ids + skin_ids + [3, 4])
+    if hair:
+        keep = {i for i, m in enumerate(doc["materials"]) if m["name"].endswith(("_HAIR", "_CLOTH"))}
     positions, joints, weights, faces, materials = [], [], [], [], []
     offset = 0
     for mesh in doc["meshes"]:
         for part in mesh["primitives"]:
-            if part["material"] not in (cloth_ids + skin_ids + [3, 4]):
+            if part["material"] not in keep:
                 continue
             attr = part["attributes"]
             p = get(attr["POSITION"])
@@ -234,6 +253,36 @@ def bare_contacts(source):
     return at_pose
 
 
+def clip_samples(doc, get, target_index, clip):
+    """Same thirteen nearest keys for body, cloth and hair, matched by bone name."""
+    anim = next(a for a in doc["animations"] if a["name"] == clip)
+    channels = []
+    for ch in anim["channels"]:
+        target = ch["target"]
+        sampler = anim["samplers"][ch["sampler"]]
+        key = (target_index[doc["nodes"][target["node"]]["name"]], target["path"])
+        channels.append((key, get(sampler["input"]), get(sampler["output"])))
+    for t in np.linspace(0, max(ts[-1] for _, ts, _ in channels), 13):
+        yield float(t), {k: v[np.abs(ts - t).argmin()] for k, ts, v in channels}
+
+
+def hair_motion(source):
+    """Count hair crossing any garment. Do not mask overlaps present at bind."""
+    doc, get, _, _, _, faces, mats, _, _, _, nodes, _, posed, _ = load_surface(source, hair=True)
+    hair = np.isin(mats, [i for i, m in enumerate(doc["materials"]) if m["name"].endswith("_HAIR")])
+    assert hair.any() and (~hair).any()
+
+    def count(channels):
+        return len(crossings(posed(channels), faces, ~hair, hair))
+
+    target_index = {node.get("name"): i for i, node in enumerate(nodes)}
+    result = {"bind": [[0., count({})]]}
+    for clip in ("idle", "walk", "run", "sit_ground", "sword_slash", "wave", "death",
+                 "stand_up_ground", "sit_ground_down_f", "sword_overhead"):
+        result[clip] = [[round(t, 4), count(pose)] for t, pose in clip_samples(doc, get, target_index, clip)]
+    return result
+
+
 def probe(source, control=None, clips=None):
     doc, get, cloth_ids, skin_ids, points, faces, mats, indices, ws, ibm, nodes, skin, posed, owners = load_surface(source)
     control_pose = bare_contacts(control) if control else None
@@ -243,7 +292,11 @@ def probe(source, control=None, clips=None):
         animation_doc, animation_buffer = read_glb(clips)
         animation_get = lambda i: read_accessor_np(animation_doc, animation_buffer, i)
     target_index = {node.get("name"): i for i, node in enumerate(nodes)}
-    band = faces[mats == 5]
+    parts = doc["meshes"][0]["primitives"]
+    # On a waxed coat the sleeve, collar, hem and belt bindings are grouped
+    # at the start of the leather draw. The metal band draw holds the studs.
+    trim = marked_faces(parts, mats, "trimTriangles")
+    band = faces[trim if trim.any() else mats == 5]
     # Keep each connected trim island whole and identify the region by the
     # dominant skin joint. The clasp and both faces of each lined panel count.
     adjacency = {}
@@ -276,9 +329,9 @@ def probe(source, control=None, clips=None):
         # binding sits down on the thigh. Count that island in the skirt.
         if dominant == "UpperLeg" or (dominant == "Hips" and points[vertices, 1].mean() < 0.84 * hip):
             region = "skirt hem"
-        elif dominant == "UpperArm":
+        elif dominant in ("UpperArm", "LowerArm"):
             region = "sleeve trim"
-        elif dominant in ("UpperChest", "Neck"):
+        elif dominant in ("UpperChest", "Neck", "Head"):
             region = "collar"
         else:
             assert dominant in ("Hips", "Spine", "Chest"), dominant
@@ -306,15 +359,12 @@ def probe(source, control=None, clips=None):
     shell = np.isin(mats, cloth_ids) | leather_belt
     aprons = [i for i,m in enumerate(doc["materials"]) if m["name"] == "Foundation_overcloth_CLOTH"]
     skirt = (shell & (points[faces, 1].mean(1) < hip + 0.06)) | np.isin(mats,aprons)
-    # The detachable canvas and ties share the last triangles of the top
+    # The detachable canvas and ties share the last triangles of one
     # draw. Test this outer layer against the coat as well as the trousers.
-    panel = np.zeros(len(faces), dtype=bool)
-    for mesh in doc["meshes"]:
-        for prim in mesh["primitives"]:
-            count = prim.get("extras", {}).get("apronTriangles", 0)
-            if count:
-                assert 0 < count < doc["accessors"][prim["indices"]]["count"] // 3
-                panel[np.flatnonzero(mats == prim["material"])[-count:]] = True
+    panel = marked_faces(parts, mats, "apronTriangles", tail=True)
+    sleeve = marked_faces(parts, mats, "sleeveTriangles")
+    arm = np.char.endswith(owners, "Arm")
+    trunk = (shell | (mats == 3)) & ~arm[faces].any(axis=1) & ~sleeve
     skirt |= panel
     has_panel = panel.any()
     skin_mask = np.isin(mats, skin_ids)
@@ -323,22 +373,13 @@ def probe(source, control=None, clips=None):
     owners = bone_names[indices[np.arange(len(ws)), ws.argmax(axis=1)]]
     result = {}
     for clip in ("walk", "run", "sit_ground", "sword_slash", "two_arm_reach"):
-        samples = []
         if clip == "two_arm_reach":
-            samples.append((1.0, {(i, "rotation"): q for i, q in overhead(doc).items()}))
+            samples = [(1.0, {(i, "rotation"): q for i, q in overhead(doc).items()})]
         else:
-            anim = next(a for a in animation_doc["animations"] if a["name"] == clip)
-            channels = []
-            for ch in anim["channels"]:
-                s = anim["samplers"][ch["sampler"]]
-                channels.append(
-                    ((target_index[animation_doc["nodes"][ch["target"]["node"]]["name"]], ch["target"]["path"]),
-                     animation_get(s["input"]), animation_get(s["output"]))
-                )
-            for t in np.linspace(0, max(ts[-1] for _, ts, _ in channels), 13):
-                samples.append((float(t), {k: v[np.abs(ts - t).argmin()] for k, ts, v in channels}))
+            samples = clip_samples(animation_doc, animation_get, target_index, clip)
         rows = []
         panel_rows = []
+        sleeve_rows = []
         locations = []
         control_rows = []
         leg_control_rows = []
@@ -352,6 +393,8 @@ def probe(source, control=None, clips=None):
             rows.append([round(t, 4), len(hits), len(legs)])
             if has_panel:
                 panel_rows.append([round(t, 4), len(crossings(p, faces, shell & ~panel, panel))])
+            if sleeve.any():
+                sleeve_rows.append([round(t, 4), len(crossings(p, faces, trunk, sleeve))])
             eligible = []
             location = {}
             if len(hits):
@@ -392,6 +435,8 @@ def probe(source, control=None, clips=None):
         }
         if has_panel:
             result[clip]["seconds_apron_shell"] = panel_rows
+        if sleeve_rows:
+            result[clip]["seconds_sleeve_shell"] = sleeve_rows
     return result
 
 
@@ -406,5 +451,9 @@ if __name__ == "__main__":
         parser.add_argument("output", type=Path)
         parser.add_argument("control", type=Path, nargs="?")
         parser.add_argument("--clips", type=Path, help="sample this clip library by joint name on both existing exports")
+        parser.add_argument("--hair-motion", action="store_true", help="probe the hair against all garment draws")
         a = parser.parse_args(args)
-        a.output.write_text(json.dumps(probe(a.source, a.control, a.clips), indent=2) + "\n")
+        if a.hair_motion and (a.control or a.clips):
+            parser.error("--hair-motion uses the source file's own hair and clips")
+        result = hair_motion(a.source) if a.hair_motion else probe(a.source, a.control, a.clips)
+        a.output.write_text(json.dumps(result, indent=2) + "\n")

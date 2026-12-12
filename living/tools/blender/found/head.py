@@ -1048,7 +1048,9 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
         ids = glb.accessor(doc, buf, at["JOINTS_0"]).copy()
         wt = glb.accessor(doc, buf, at["WEIGHTS_0"]).copy()
         head = ids[np.arange(len(pos)), wt.argmax(1)] == head_j
-        if head.any():
+        # A raised collar can share head rotation. Only skin belongs to
+        # the disposable head or can define the replacement's bounds.
+        if head.any() and doc["materials"][prim["material"]]["name"].endswith("_SKIN"):
             deltas = [glb.accessor(doc, buf, t["POSITION"]).copy() for t in prim["targets"]]
             samples[0].append(pos[head])
             for i, d in enumerate(deltas):
@@ -1072,6 +1074,17 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
             prim["indices"] = acc(kept, "SCALAR", 5123)
         remaining.append(prim)
     body["primitives"] = remaining
+    # A coat needs a separate matte draw for the cloth beneath the wax.
+    # Reuse the slot vacated by the placeholder face. Keep all other material
+    # indices (and the order of the face and hair draws below) unchanged.
+    oilskin = doc["materials"][-1]["name"] == "Foundation_overcloth_CLOTH"
+    if oilskin:
+        slot = next(i for i, m in enumerate(doc["materials"]) if m["name"] == "Foundation_face_SKIN")
+        assert all(p["material"] != slot for p in remaining)
+        doc["materials"][slot] = doc["materials"].pop()
+        for prim in remaining:
+            if prim["material"] == len(doc["materials"]):
+                prim["material"] = slot
 
     # Head frames: world = origin + size * (head units turned to face -Z).
     def frame(sample):
@@ -1097,6 +1110,8 @@ def fit(source, output, expression=None, style=None, far=False, hair_fixed=None)
     # Hair: one style for the file, built again on every identity shape's own skull.
     style = style or hair.auto_style(mix)
     hair_layout = hair.layout(style, far) if hair.STYLES[style] else None
+    if oilskin and style in ("bob", "long"):
+        hair_layout["stand_collar"] = True
     hair_top = hair.topology(hair_layout) if hair_layout else None
     whole = [np.concatenate(w) for w in whole]
     whole.append(whole[0] + sum(mix[n] * (w - whole[0]) for n, w in zip(names, whole[1:])))

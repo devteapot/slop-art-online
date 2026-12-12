@@ -19,6 +19,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "characters")]
 import arm_clear
+from cloth_probe import crossings, marked_faces
 from pack_play import append_np_accessor, read_glb, write_glb
 
 CASES = {"man": ("sit_ground", 438), "woman": ("sword_slash", 49)}
@@ -37,9 +38,21 @@ class Record(arm_clear.Crossings):
     def __init__(self, fig):
         super().__init__(fig)
         self.poses = {}
+        # arm_clear counts skin. Probe the new cloth below the elbow
+        # separately at exactly the same instants, without changing its IK.
+        parts = [p for node in fig.nodes if "mesh" in node and "skin" in node
+                 for p in fig.doc["meshes"][node["mesh"]]["primitives"] if "JOINTS_0" in p["attributes"]]
+        mats = np.concatenate([np.full(fig.doc["accessors"][p["indices"]]["count"] // 3, p["material"])
+                               for p in parts])
+        assert len(mats) == len(fig.faces)
+        self.sleeve = marked_faces(parts, mats, "sleeveTriangles")
+        self.sleeve_hits = []
 
     def count(self, points):
         self.poses[len(self.poses)] = self.fig.last.copy()
+        if self.sleeve.any():
+            hits = crossings(points, self.fig.faces, self.shell & ~self.sleeve, self.sleeve)
+            self.sleeve_hits.append(len(hits))
         return super().count(points)
 
 
@@ -65,6 +78,10 @@ def measure(source, staged, case):
     chans = (arm_clear.interp(tracks, min(f / FPS, end)) for f in range(count))
     rows, steps, raw_steps, peak, _ = arm_clear.play(fig, cross, chans, FPS, arm_clear, True, frames)
     assert len(rows) == len(cross.poses) == len(frames)
+    if cross.sleeve.any():
+        assert len(rows) == len(cross.sleeve_hits)
+        for row, count in zip(rows, cross.sleeve_hits):
+            row["sleeve_crossings"] = count
     high = max(rows, key=lambda row: row["crossings"])
     match = next(row for row in rows if row["frame"] == fixed)
     doc, buf = read_glb(source)
@@ -79,6 +96,7 @@ def measure(source, staged, case):
         "held_sha256": hashlib.sha256(staged.read_bytes()).hexdigest(),
         "clip": clip, "fps": FPS, "frames": count, "clearance": True, "smooth": True,
         "fixed_frame": fixed, "fixed_crossings": match["crossings"],
+        "sleeve_peak": max(cross.sleeve_hits, default=None),
         "peak_frame": high["frame"], "peak": high["crossings"],
         "inside_peak_all": max(sum(r["inside"].values()) for r in rows),
         "step_max_deg": max(steps.values()), "solved_step_max_deg": max(raw_steps.values()),
