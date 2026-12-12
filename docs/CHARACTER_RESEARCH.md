@@ -1,3 +1,4 @@
+> [The second survey](CHARACTER_RESEARCH_2.md) revisits these recommendations against the clothed foundation and the December 2026 client.
 # Character research: shape spaces, anime construction and crowd cost
 
 A survey for the character generator ([CHARACTERS.md](CHARACTERS.md); `living/tools/blender/person.py` and its modules). It asks what the best existing head and body models, character creators and anime productions do that we do not, and what we would change. Research of 2026-11-11, branch `res-1`. Documentation only: nothing was downloaded into the repository and no third-party code was run.
