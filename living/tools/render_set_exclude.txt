@@ -39,6 +39,13 @@ blender/found/lineup.py
 blender/found/lineup.sh
 blender/found/live_face.py
 blender/found/mixes.sh
+blender/found/oilskin.py
+blender/found/outfit_batch.sh
+blender/found/outfit_crowd.py
+blender/found/outfit_evidence.py
+blender/found/outfit_reach.py
+blender/found/outfit_sheet.py
+blender/found/outfit_shoot.py
 blender/found/pack_play.py
 blender/found/proportions.py
 blender/found/render_lock.py

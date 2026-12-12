@@ -12,6 +12,12 @@ lock=living/tools/blender/found/render_lock.py
 tool=${TOOL:-living/tools/blender/found}
 assets=${1:-living/game/assets/view/found}
 work=${2:-.local/found/work}
+palette=${PALETTE:-madder}
+extras=()
+if [[ ${OUTFIT:-none} == oilskin ]]; then
+  palette=${PALETTE:-tide}
+  if [[ ${APRON:-1} == 0 ]]; then extras+=(--no-apron); fi
+fi
 mkdir -p "$work" "$assets/near" "$assets/far"
 # Each generation step takes the render lock shared, so a waiting gate gets in between steps.
 locked() { python3 "$lock" --what "builds $name l$level $1" -- "${@:2}"; }
@@ -19,7 +25,7 @@ for pair in heavy=1 slim=-1; do
   name=${pair%%=*}
   for level in 2 1; do
     body="$work/$name-body-l$level.glb"
-    locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset base --build "${pair#*=}" --level "$level" --outfit "${OUTFIT:-none}" --palette "${PALETTE:-madder}" >/dev/null
+    locked body blender -b -t 3 --python-exit-code 1 -P "$tool/body.py" -- "$body" --preset base --build "${pair#*=}" --level "$level" --outfit "${OUTFIT:-none}" --palette "$palette" "${extras[@]}" >/dev/null
     out="$assets/$([ "$level" = 2 ] && echo near || echo far)/$name.glb"
     # The intermediate's basename is the VRM title the head embeds.
     locked head python3 "$tool/head.py" "$body" "$work/$name-l$level.glb" $([ "$level" = 1 ] && echo --far)

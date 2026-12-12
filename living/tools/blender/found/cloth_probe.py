@@ -23,14 +23,25 @@ def overhead(doc):
     }
 
 
-def reach_copy(source, output):
+def reach_copy(source, output, *, reset=False):
     doc, buf = read_glb(source)
     t = append_np_accessor(doc, buf, np.array([0.0, 1.0]), "SCALAR", with_minmax=True)
     clip = {"name": "two_arm_reach", "samplers": [], "channels": []}
-    for node, q in overhead(doc).items():
-        a = append_np_accessor(doc, buf, np.array([q, q]), "VEC4")
+    channels = {(node, "rotation"): q for node, q in overhead(doc).items()}
+    if reset:
+        # A previous shot can leave unkeyed joints posed. Explicitly hold all
+        # remaining clip channels at bind, exactly as posed({}) does below.
+        for take in doc["animations"]:
+            for ch in take["channels"]:
+                target = ch["target"]
+                node, path = target["node"], target["path"]
+                if path in ("rotation", "translation"):
+                    default = [0, 0, 0, 1] if path == "rotation" else [0, 0, 0]
+                    channels.setdefault((node, path), doc["nodes"][node].get(path, default))
+    for (node, path), q in channels.items():
+        a = append_np_accessor(doc, buf, np.array([q, q]), "VEC4" if path == "rotation" else "VEC3")
         clip["channels"].append(
-            {"sampler": len(clip["samplers"]), "target": {"node": node, "path": "rotation"}}
+            {"sampler": len(clip["samplers"]), "target": {"node": node, "path": path}}
         )
         clip["samplers"].append({"input": t, "output": a})
     doc["animations"].append(clip)
@@ -295,6 +306,17 @@ def probe(source, control=None, clips=None):
     shell = np.isin(mats, cloth_ids) | leather_belt
     aprons = [i for i,m in enumerate(doc["materials"]) if m["name"] == "Foundation_overcloth_CLOTH"]
     skirt = (shell & (points[faces, 1].mean(1) < hip + 0.06)) | np.isin(mats,aprons)
+    # The detachable canvas and ties share the last triangles of the top
+    # draw. Test this outer layer against the coat as well as the trousers.
+    panel = np.zeros(len(faces), dtype=bool)
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            count = prim.get("extras", {}).get("apronTriangles", 0)
+            if count:
+                assert 0 < count < doc["accessors"][prim["indices"]]["count"] // 3
+                panel[np.flatnonzero(mats == prim["material"])[-count:]] = True
+    skirt |= panel
+    has_panel = panel.any()
     skin_mask = np.isin(mats, skin_ids)
     skin_coverage = covered(rest, faces, shell, skin_mask)
     leg_coverage = covered(rest, faces, skirt, mats == 3)
@@ -316,6 +338,7 @@ def probe(source, control=None, clips=None):
             for t in np.linspace(0, max(ts[-1] for _, ts, _ in channels), 13):
                 samples.append((float(t), {k: v[np.abs(ts - t).argmin()] for k, ts, v in channels}))
         rows = []
+        panel_rows = []
         locations = []
         control_rows = []
         leg_control_rows = []
@@ -327,6 +350,8 @@ def probe(source, control=None, clips=None):
             hits = outside(p, faces, shell, skin_mask, skin_coverage)
             legs = outside(p, faces, skirt, mats == 3, leg_coverage)
             rows.append([round(t, 4), len(hits), len(legs)])
+            if has_panel:
+                panel_rows.append([round(t, 4), len(crossings(p, faces, shell & ~panel, panel))])
             eligible = []
             location = {}
             if len(hits):
@@ -365,6 +390,8 @@ def probe(source, control=None, clips=None):
             "seconds_skin_leggings": rows,
             "strain_p05_p95": {k: np.percentile(v, [5, 95]).round(4).tolist() for k, v in strain.items()},
         }
+        if has_panel:
+            result[clip]["seconds_apron_shell"] = panel_rows
     return result
 
 

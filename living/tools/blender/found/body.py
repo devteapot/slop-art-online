@@ -153,6 +153,9 @@ def subdivide(points, faces, skin, level, panels=None):
     surface_names = list(MATERIALS)
     if any(mat == "skirt_side" for _, mat in faces):
         surface_names.extend(("skirt_side", "skirt_leaf", "skirt_facing"))
+    if any(mat == "storm" for _, mat in faces):
+        import oilskin
+        surface_names.extend(oilskin.PIECES)
     for name in surface_names:
         me.materials.append(bpy.data.materials.new(name))
     for poly, (_, mat) in zip(me.polygons, faces):
@@ -247,9 +250,15 @@ def generate(args):
     joints = {name: axes(mats[i].translation) for i, name in zip(indices, names)}
     faces = topology()
     anchors = {}
+    coat = args.outfit == "oilskin"
+    foundation = "shirt" if coat else args.outfit
     if args.outfit != "none":
-        faces, anchors = pattern(faces, args.outfit)
+        faces, anchors = pattern(faces, foundation)
         MATERIALS.update(zip(("top", "band", "shorts", "shoes"), PALETTES[args.palette]))
+    if coat:
+        import oilskin
+        shirt_anchors = anchors.copy()
+        faces = oilskin.cut(faces, anchors)
     keys = list(dict.fromkeys(k for face, _ in faces for k in face))
     ids = {k: i for i, k in enumerate(keys)}
     panels = {}
@@ -261,7 +270,9 @@ def generate(args):
 
     def coords(params):
         verts = full(params, joints)
-        if args.outfit != "none":
+        if coat:
+            oilskin.fit(verts, shirt_anchors, args.level)
+        elif args.outfit != "none":
             tailor(verts, anchors, args.outfit, args.level)
         return np.array([verts[k] for k in keys])
 
@@ -278,8 +289,10 @@ def generate(args):
     points = coords(BASE)
     skin = [weights(anchors.get(k, k), p, mix) for k, p in zip(keys, points)]
     if args.outfit != "none":
-        skin = [garment_weights(k, anchors.get(k,k), p, args.outfit, original)
+        skin = [garment_weights(k, anchors.get(k,k), p, foundation, original)
                 for k, p, original in zip(keys, points, skin)]
+    if coat:
+        skin = [oilskin.coat_weights(anchors.get(k, k), w) for k, w in zip(keys, skin)]
     ob, evaluate = subdivide(points, faces, skin, args.level, panels)
 
     def surface(coords):
@@ -387,11 +400,18 @@ def generate(args):
         delta = v - base
         targets.append((delta, shoulder_normals(v, n) - normals))
         shaped += mix.get(name, 0) * delta
-    if args.outfit == "shirt":
+    if foundation == "shirt":
         from clothing import fit_shirt_vent
         reference = undressed_reference(joints, names, mix, args.level)
         walking = np.array([pose_palette(doc, buf, indices, mats, "walk", t) for t in (1/6, 1/4)])
         base += fit_shirt_vent(shaped, js, ws, names, reference, walking)
+    if coat:
+        leg_scale = 1 - CHILD_LEG * child
+        oilskin.trouser_rise(shaped, js, ws, triangles, MATERIALS, names,
+                             joints["J_Bip_L_UpperLeg"][2] * leg_scale, leg_scale)
+        base, normals, js, ws, targets, triangles, apron_triangles = oilskin.finish(
+            base, normals, js, ws, targets, triangles, MATERIALS, mix, args.level, not args.no_apron, transform,
+        )
     if args.outfit == "tunic":
         from clothing import bind_skirt
         hem_height = points[ids["L", 2, 4], 2] - 0.032
@@ -401,14 +421,19 @@ def generate(args):
         )
     primitives = []
     for m in range(len(MATERIALS)):
-        tri = [t for t, material in triangles if material == m]
-        used, local = np.unique(np.asarray(tri).ravel(), return_inverse=True)
+        if coat:
+            used, local, colours = oilskin.piece_indices(m, MATERIALS, triangles, base)
+        else:
+            tri = [t for t, material in triangles if material == m]
+            used, local = np.unique(np.asarray(tri).ravel(), return_inverse=True)
         attrs = {
             "POSITION": acc(base[used], "VEC3"),
             "NORMAL": acc(normals[used], "VEC3"),
             "JOINTS_0": acc(js[used], "VEC4", 5123),
             "WEIGHTS_0": acc(ws[used], "VEC4"),
         }
+        if coat and colours is not None:
+            attrs["COLOR_0"] = acc(colours, "VEC3")
         if args.outfit == "tunic" and m == list(MATERIALS).index("top"):
             # Map signed distance to the two palette swatches in the face atlas gutter.
             u = 0.525 + 0.019 * np.clip(border_distance[used] / 0.06, -1, 1)
@@ -419,11 +444,13 @@ def generate(args):
         primitives.append(
             {"attributes": attrs, "indices": acc(local, "SCALAR", 5123), "material": m, "targets": shapes}
         )
+        if coat and apron_triangles and m == list(MATERIALS).index("top"):
+            primitives[-1]["extras"] = {"apronTriangles": apron_triangles}
     doc["materials"] = [
         {
             "name": ("Foundation_" + n + ("_SKIN" if n in ("skin", "face") else "_CLOTH")),
             "pbrMetallicRoughness": {
-                "baseColorFactor": srgb(c),
+                "baseColorFactor": srgb("#ffffff" if coat and n not in ("skin", "face") else c),
                 "metallicFactor": 0,
                 "roughnessFactor": 0.91,
             },
@@ -475,10 +502,15 @@ parser.add_argument("--level", type=int, choices=[1, 2], default=1)
 parser.add_argument("--preset", choices=list(PRESETS), default="base")
 parser.add_argument("--weight", action="append", default=[])
 parser.add_argument("--height", type=float)
-parser.add_argument("--outfit", choices=("tunic", "shirt", "none"), default="none")
-parser.add_argument("--palette", choices=PALETTES, default="madder")
+parser.add_argument("--outfit", choices=("tunic", "shirt", "oilskin", "none"), default="none")
+parser.add_argument("--palette", choices=PALETTES)
+parser.add_argument("--no-apron", action="store_true", help="omit the oilskin's detachable work apron")
 parser.add_argument("--build", type=float)
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+if args.palette is None:
+    args.palette = "tide" if args.outfit == "oilskin" else "madder"
+if args.no_apron and args.outfit != "oilskin":
+    parser.error("--no-apron requires --outfit oilskin")
 if (args.build is not None and not -1 <= args.build <= 1) or (
     args.height is not None and not 0 < args.height < float("inf")
 ):
