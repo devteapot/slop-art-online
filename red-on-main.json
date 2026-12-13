@@ -34,5 +34,17 @@
     "reason": "nightly 2026-12-03: human_act: goto forest then clear succeeds at the first attempt (0/4)",
     "skill": "verify-core",
     "times": 0
+  },
+  "nightly:look_bands": {
+    "case": "nightly:look_bands",
+    "first_main": "bd988b1cb09a45a6507f75542293bfaf7c868dce",
+    "first_seen": "2026-12-13T06:55:58+01:00",
+    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1213-look-bands",
+    "last_main": "bd988b1cb09a45a6507f75542293bfaf7c868dce",
+    "last_seen": "2026-12-13T06:55:58+01:00",
+    "owner": "unassigned",
+    "reason": "nightly 2026-12-13: PASS housekeeping reads looks through the due index; PASS look rows are iterated only in retime_all and relook; PASS his death deleted his look row",
+    "skill": "verify-core",
+    "times": 0
   }
 }
