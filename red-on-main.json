@@ -1,16 +1,4 @@
 {
-  "nightly:answers": {
-    "case": "nightly:answers",
-    "first_main": "bd988b1cb09a45a6507f75542293bfaf7c868dce",
-    "first_seen": "2026-12-13T06:55:50+01:00",
-    "last_evidence": "/home/gooning/.local/state/slop-nightly/main/.local/living/verify/core-nt1213-answers",
-    "last_main": "bd988b1cb09a45a6507f75542293bfaf7c868dce",
-    "last_seen": "2026-12-13T06:55:50+01:00",
-    "owner": "unassigned",
-    "reason": "nightly 2026-12-13: error: TimeoutError: answers: condition did not become true in 20 s",
-    "skill": "verify-core",
-    "times": 0
-  },
   "nightly:ground_goto": {
     "case": "nightly:ground_goto",
     "first_main": "849769191bacbfa7cc9cd722b85ce9fc913065a3",
